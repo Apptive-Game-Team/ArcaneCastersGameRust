@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/sim", "crates/protocol", "crates/data", "crates/server", "tools/parity"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "LicenseRef-AllRightsReserved"
+publish = false
+
+[workspace.dependencies]
+ac-sim = { path = "crates/sim" }
+ac-protocol = { path = "crates/protocol" }
+ac-data = { path = "crates/data" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tokio = { version = "1", features = ["full"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
