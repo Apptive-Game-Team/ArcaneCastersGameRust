@@ -24,7 +24,6 @@
 //! `component_interfaces!`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 
 use tracing::trace;
@@ -33,6 +32,7 @@ use super::aerial_death_fall::AerialDeathFall;
 use super::death_field::DeathField;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::magic::elemental_chart;
 use crate::game::domain::object::component::combat_death_listener::CombatDeathListener;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damage_immunity::DamageImmunity;
@@ -275,8 +275,10 @@ pub fn apply_damage(base: &MobBase, attack_info: AttackInfo) {
         ));
     }
     let defender_elements = game_object.element_total();
+    let attack_elements: Vec<ElementType> = attack_info.get_element().iter().copied().collect();
+    let defender_elements: Vec<ElementType> = defender_elements.into_iter().collect();
     let multiplier =
-        compute_pairwise_product_multiplier(attack_info.get_element(), &defender_elements);
+        elemental_chart::compute_pairwise_product_multiplier(&attack_elements, &defender_elements);
     // Java: `this.hp -= damage * multiplier`, an int compound assignment over a float: the
     // subtraction runs in float and the result is truncated back to int.
     let hp = (base.hp() as f32 - attack_info.get_damage() as f32 * multiplier) as i32;
@@ -303,61 +305,6 @@ pub fn complete_death(mob: &dyn Mob) {
         DeathField::spawn(&game_object);
     }
     mob.on_death();
-}
-
-// `ElementalChart` (J/game/domain/magic/ElementalChart.java) belongs to the magic package, which
-// another track ports. This is a private copy of the one method `Mob` uses; replace it with
-// `domain::magic::elemental_chart::compute_pairwise_product_multiplier` once that file lands.
-// row: ATK, col: DEF, indexed in ElementType declaration order.
-const ELEMENTAL_CHART: [[f32; 7]; 7] = [
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-    [1.0, 1.0, 0.5, 2.0, 1.0, 1.0, 1.0],
-    [1.0, 2.0, 1.0, 0.5, 1.0, 1.0, 1.0],
-    [1.0, 0.5, 2.0, 1.0, 2.0, 0.5, 1.0],
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-    [1.0, 0.5, 1.5, 1.5, 0.5, 1.5, 0.5],
-    [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 1.0],
-];
-
-fn element_index(element: ElementType) -> usize {
-    match element {
-        ElementType::None => 0,
-        ElementType::Fire => 1,
-        ElementType::Water => 2,
-        ElementType::Nature => 3,
-        ElementType::Lightning => 4,
-        ElementType::Rock => 5,
-        ElementType::Wind => 6,
-    }
-}
-
-fn compute_pairwise_product_multiplier(
-    atk_elements: &BTreeSet<ElementType>,
-    def_elements: &BTreeSet<ElementType>,
-) -> f32 {
-    let none = [ElementType::None];
-    let atk: Vec<ElementType> = if atk_elements.is_empty() {
-        none.to_vec()
-    } else {
-        atk_elements.iter().copied().collect()
-    };
-    let def: Vec<ElementType> = if def_elements.is_empty() {
-        none.to_vec()
-    } else {
-        def_elements.iter().copied().collect()
-    };
-    let mut sum = 0.0f32;
-    let mut count = 0;
-    for a in &atk {
-        for d in &def {
-            sum += ELEMENTAL_CHART[element_index(*a)][element_index(*d)];
-            count += 1;
-        }
-    }
-    if count == 0 {
-        return 1.0;
-    }
-    sum / count as f32
 }
 
 /// Implements `Damageable` for a mob with Java's `Mob.onDamaged` bodies. A mob that overrides
@@ -437,23 +384,4 @@ macro_rules! impl_mob_traits {
             }
         }
     };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pairwise_multiplier_averages_every_pair() {
-        let fire: BTreeSet<_> = [ElementType::Fire].into();
-        let nature: BTreeSet<_> = [ElementType::Nature].into();
-        let both: BTreeSet<_> = [ElementType::Water, ElementType::Nature].into();
-        assert_eq!(compute_pairwise_product_multiplier(&fire, &nature), 2.0);
-        assert_eq!(
-            compute_pairwise_product_multiplier(&BTreeSet::new(), &nature),
-            1.0
-        );
-        // fire vs water 0.5, fire vs nature 2.0
-        assert_eq!(compute_pairwise_product_multiplier(&fire, &both), 1.25);
-    }
 }

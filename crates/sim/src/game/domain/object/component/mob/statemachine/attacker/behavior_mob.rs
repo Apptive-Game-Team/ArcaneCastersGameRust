@@ -23,6 +23,7 @@ use crate::game::domain::object::component::mob::detector::detector::{
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::detector::target_relation;
 use crate::game::domain::object::component::mob::directive::movement_directive::MovementDirective;
+use crate::game::domain::object::component::mob::directive::rally_move_directive::RallyMoveDirective;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob::pathfinder::flow_field_navigation::FlowFieldNavigation;
 use crate::game::domain::object::component::mob::pathfinder::path_finder::{
@@ -146,6 +147,7 @@ impl BehaviorMob {
         } else {
             FlowFieldNavigation::of(&game_context)
         };
+        RallyMoveDirective::register_factory(&game_context);
         let this_mob: Weak<dyn Mob> = this.clone();
         let this_behavior: Weak<dyn AsBehaviorMob> = this.clone();
         Self {
