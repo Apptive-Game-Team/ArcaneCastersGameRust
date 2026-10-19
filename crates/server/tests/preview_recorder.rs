@@ -1,0 +1,151 @@
+//! `ProductionPreviewRecorderTest` and the offline determinism check of the preview capture.
+//!
+//! The inputs are the Java test's fixture values (`RemainingMagicPreviewTest.fixtureValue` over
+//! every object and parameter key), exported once from the Java test into
+//! `tools/parity/fixtures/preview-inputs.json`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use ac_game_server::preview::preview_capture::PreviewClip;
+use ac_game_server::preview::preview_properties::PreviewProperties;
+use ac_game_server::preview::preview_recorder::PreviewRecorder;
+use ac_sim::game::domain::magic::element_type::ElementType;
+use ac_sim::game::domain::magic::magic::BoundMagic;
+use ac_sim::game::domain::magic::magic_registry::MagicRegistry;
+use ac_sim::game::domain::object::prefab::prefab_provider::PrefabProvider;
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/parity/fixtures");
+
+fn inputs() -> BTreeMap<String, f64> {
+    let text = std::fs::read_to_string(format!("{FIXTURES}/preview-inputs.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn magics() -> BTreeMap<String, Arc<BoundMagic>> {
+    let registry = MagicRegistry::standard();
+    let names = std::fs::read_to_string(format!("{FIXTURES}/preview-magics.txt")).unwrap();
+    names
+        .lines()
+        .filter(|name| !name.is_empty())
+        .enumerate()
+        .map(|(index, name)| {
+            let implementation = registry
+                .get_bean(name)
+                .unwrap_or_else(|| panic!("magic bean {name} is not registered"));
+            (
+                name.to_string(),
+                Arc::new(BoundMagic::new(
+                    index as i64 + 1,
+                    name,
+                    ElementType::None,
+                    implementation,
+                )),
+            )
+        })
+        .collect()
+}
+
+fn recorder() -> PreviewRecorder {
+    PreviewRecorder::new(
+        Arc::new(PrefabProvider::standard()),
+        Arc::new(MagicRegistry::standard()),
+        PreviewProperties {
+            max_objects: 512,
+            max_ticks: 600,
+            max_clip_bytes: 4 * 1024 * 1024,
+        },
+    )
+    .with_rng_seed(0)
+}
+
+fn created_of_type(clip: &PreviewClip, scenario: usize, prefab: &str) -> usize {
+    clip.scenarios[scenario]
+        .frames
+        .iter()
+        .flat_map(|frame| frame.objects.create.iter())
+        .filter(|object| format!("{:?}", object.r#type) == prefab)
+        .count()
+}
+
+#[test]
+fn current_snapshot_changes_damage_and_swarm_quantity() {
+    let recorder = recorder();
+    let mut inputs = inputs();
+    let magics = magics();
+    let before = recorder.record("fire_shot", &inputs, &magics).unwrap();
+    inputs.insert("fire_shot.damage".to_string(), 250.0);
+    let after = recorder.record("fire_shot", &inputs, &magics).unwrap();
+    assert_ne!(after, before);
+    assert_eq!(after.scenarios[0].parameters["fire_shot.damage"], 250.0);
+    inputs.insert("mini_rock.quantity".to_string(), 4.0);
+    let swarm = recorder
+        .record("mini_rock_swarm", &inputs, &magics)
+        .unwrap();
+    assert_eq!(created_of_type(&swarm, 0, "MiniRock"), 4);
+}
+
+#[test]
+fn all_production_magic_scenarios_run() {
+    let recorder = recorder();
+    let inputs = inputs();
+    let magics = magics();
+    let mut failures = Vec::new();
+    let mut scenarios = 0;
+    for name in magics.keys() {
+        match recorder.record(name, &inputs, &magics) {
+            Ok(recording) => {
+                scenarios += recording.scenarios.len();
+                assert_eq!(recording.version, 2);
+                assert_eq!(&recording.magic, name);
+                for scenario in &recording.scenarios {
+                    assert!(!scenario.frames.is_empty());
+                }
+            }
+            Err(failure) => failures.push(format!("{name}: {failure}")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!(magics.len(), 85);
+    assert_eq!(scenarios, 129);
+}
+
+#[test]
+fn invalid_intervals_fail_instead_of_entering_unbounded_component_loop() {
+    let recorder = recorder();
+    let mut inputs = inputs();
+    inputs.insert("vine_colony.attack_interval".to_string(), 0.0);
+    assert!(recorder.record("vine_colony", &inputs, &magics()).is_err());
+}
+
+#[test]
+fn an_unknown_magic_has_no_scenario() {
+    assert!(
+        recorder()
+            .record("new_magic", &inputs(), &magics())
+            .is_err()
+    );
+}
+
+#[test]
+fn capturing_twice_yields_identical_json() {
+    let recorder = recorder();
+    let inputs = inputs();
+    let magics = magics();
+    for name in [
+        "fire_shot",
+        "mini_rock_swarm",
+        "meteor_shower",
+        "crater",
+        "ember_spirit_swarm",
+    ] {
+        let first =
+            serde_json::to_string(&recorder.record(name, &inputs, &magics).unwrap()).unwrap();
+        let second =
+            serde_json::to_string(&recorder.record(name, &inputs, &magics).unwrap()).unwrap();
+        assert_eq!(
+            first, second,
+            "{name} is not deterministic with a seeded RNG"
+        );
+    }
+}

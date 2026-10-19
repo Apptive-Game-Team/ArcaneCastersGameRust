@@ -5,12 +5,15 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, RETRY_AFTER};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
 use crate::app_state::{AppState, HttpResult, respond};
 use crate::auth::config::web_security_config::{RequestContext, WORDONLINE_SERVER, pre_authorize};
 use crate::exception::global_exception_handler::AppError;
+use crate::preview::magic_preview_service::{MagicPreviewService, RecordingError, hash};
 
 #[async_trait]
 pub trait MagicPreviewHooks: Send + Sync {
@@ -64,4 +67,60 @@ async fn recording(
             .await
     };
     respond(&context, result.await)
+}
+
+/// `MagicPreviewController`: the catalog and the recordings of [`MagicPreviewService`].
+pub struct MagicPreviewController {
+    service: MagicPreviewService,
+}
+
+impl MagicPreviewController {
+    pub fn new(service: MagicPreviewService) -> Self {
+        Self { service }
+    }
+}
+
+/// Java's `ResponseStatusException`. `GlobalExceptionHandler`'s `@ExceptionHandler(Exception.class)`
+/// takes it before Spring's own status resolver, so on the wire it is a 500 `error.internal`
+/// whatever the status says. Kept in one place in case that handler ever learns the status.
+fn response_status(_status: StatusCode, reason: &str) -> AppError {
+    AppError::internal(reason)
+}
+
+#[async_trait]
+impl MagicPreviewHooks for MagicPreviewController {
+    async fn catalog(&self, _context: &RequestContext) -> HttpResult {
+        let catalog = self.service.catalog();
+        Ok((
+            [(CACHE_CONTROL, "no-store"), (RETRY_AFTER, "5")],
+            axum::Json(catalog),
+        )
+            .into_response())
+    }
+
+    async fn recording(
+        &self,
+        _context: &RequestContext,
+        name: String,
+        revision: String,
+    ) -> HttpResult {
+        let bytes = self.service.recording(&name, &revision).map_err(|error| {
+            let status = match error {
+                RecordingError::Generating => StatusCode::SERVICE_UNAVAILABLE,
+                RecordingError::RevisionChanged => StatusCode::CONFLICT,
+                RecordingError::Unavailable => StatusCode::NOT_FOUND,
+            };
+            response_status(status, &error.to_string())
+        })?;
+        let etag = format!("\"{}\"", hash(&bytes));
+        Ok((
+            [
+                (CONTENT_TYPE, "application/json".to_string()),
+                (CACHE_CONTROL, "no-store".to_string()),
+                (ETAG, etag),
+            ],
+            bytes,
+        )
+            .into_response())
+    }
 }
