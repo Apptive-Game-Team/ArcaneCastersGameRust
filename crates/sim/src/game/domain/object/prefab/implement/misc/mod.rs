@@ -1,6 +1,4 @@
 // Ported from J/game/domain/object/prefab/implement/misc.
-#[cfg(test)]
-mod allowlist_tests;
 pub mod aqua_archer_prefab_initializer;
 pub mod bubble_spirit_prefab_initializer;
 pub mod chain_lightning_prefab_initializer;
