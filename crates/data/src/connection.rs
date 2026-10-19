@@ -151,6 +151,12 @@ pub async fn connect_from_env() -> DataResult<PgPool> {
     .await
 }
 
+/// The datasource health check behind `/actuator/health` (Spring's `DataSourceHealthIndicator`
+/// runs a validation query the same way).
+pub async fn is_valid(pool: &PgPool) -> bool {
+    sqlx::query("SELECT 1").execute(pool).await.is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

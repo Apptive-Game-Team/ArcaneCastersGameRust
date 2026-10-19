@@ -11,6 +11,7 @@ pub mod magic_input_handler;
 pub mod mana_charger;
 pub mod objects_info_dto_builder;
 pub mod pve;
+pub mod pve_loop;
 pub mod pve_result_checker;
 pub mod result_checker;
 pub mod session_hooks;

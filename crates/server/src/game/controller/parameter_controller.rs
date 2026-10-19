@@ -36,3 +36,31 @@ async fn invalidate_parameter_cache(
     };
     respond(&context, result.await)
 }
+
+/// `ParameterController`: clears, in Java's order, the parameter cache, the magic parser, the
+/// bot's tag lookups and the magic previews.
+pub struct ParameterController {
+    caches: Vec<std::sync::Arc<dyn crate::game::service::cache_invalidation::CacheInvalidation>>,
+}
+
+impl ParameterController {
+    pub fn new(
+        caches: Vec<
+            std::sync::Arc<dyn crate::game::service::cache_invalidation::CacheInvalidation>,
+        >,
+    ) -> Self {
+        Self { caches }
+    }
+}
+
+#[async_trait]
+impl ParameterHooks for ParameterController {
+    async fn invalidate_parameter_cache(&self, _context: &RequestContext) -> HttpResult {
+        use axum::response::IntoResponse;
+
+        for cache in &self.caches {
+            cache.invalidate_cache();
+        }
+        Ok(axum::http::StatusCode::OK.into_response())
+    }
+}

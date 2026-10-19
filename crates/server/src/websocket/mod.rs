@@ -1,5 +1,6 @@
 //! `/ws`: STOMP over WebSocket, after `WebSocketConfig` and its interceptors.
 
+pub mod frame_sink;
 pub mod jwt_channel_interceptor;
 pub mod jwt_handshake_interceptor;
 pub mod simple_broker;

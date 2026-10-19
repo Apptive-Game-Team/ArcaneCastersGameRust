@@ -144,7 +144,10 @@ fn a_match_runs_on_its_own_thread_and_ends_after_the_grace_second() {
     assert!(!handle.is_running());
 
     let left = sink.types_sent_to("/game/session-1/frameInfos/11");
-    assert_eq!(left.first().map(String::as_str), Some("sync"));
+    // A cast queued right after the first tick can be answered (magicValid) inside frame 1, before
+    // that frame's sync goes out, so only the frame stream's order is fixed.
+    let first_frame_message = left.iter().find(|t| *t == "sync" || *t == "frame");
+    assert_eq!(first_frame_message.map(String::as_str), Some("sync"));
     assert!(left.iter().any(|t| t == "frame"));
     assert!(left.iter().any(|t| t == "magicValid"));
     assert_eq!(left.iter().filter(|t| *t == "result").count(), 1);
