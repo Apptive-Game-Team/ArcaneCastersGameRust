@@ -12,7 +12,7 @@ use ac_data::bot::bot_persona::{
 use ac_sim::game::domain::bot::bot_action::BotInputHandler;
 use ac_sim::game::domain::bot::bot_agent::{BotAgent, BotSession};
 use ac_sim::game::domain::bot::bot_magic::BotMagicCatalog;
-use ac_sim::game::domain::bot::bot_persona::{BotPersona, BotTemperament, BotTier};
+use ac_sim::game::domain::bot::bot_persona::{BotBrainType, BotPersona, BotTemperament, BotTier};
 use ac_sim::game::domain::session_object::SessionObject;
 use ac_sim::game::dto::bot::bot_thought_info_dto::BotThoughtInfoDto;
 use ac_sim::game::dto::frame::emote_frame_dto::EmoteFrameDto;
@@ -81,6 +81,9 @@ pub fn to_sim_persona(persona: RecordedBotPersona) -> BotPersona {
             RecordedTemperament::Timid => BotTemperament::Timid,
             RecordedTemperament::Stoic => BotTemperament::Stoic,
         },
+        // TODO(bot track): map the recorded brain_type and llm_model once ac-data carries them.
+        brain_type: BotBrainType::Rule,
+        llm_model: None,
     }
 }
 

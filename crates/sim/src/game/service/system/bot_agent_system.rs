@@ -210,7 +210,9 @@ mod tests {
     use crate::game::domain::bot::bot_clock::SystemMillisClock;
     use crate::game::domain::bot::bot_emote_director::BotEmoteDirector;
     use crate::game::domain::bot::bot_magic::{BotMagic, BotMagicCatalog};
-    use crate::game::domain::bot::bot_persona::{BotPersona, BotTemperament, BotTier};
+    use crate::game::domain::bot::bot_persona::{
+        BotBrainType, BotPersona, BotTemperament, BotTier,
+    };
     use crate::game::domain::bot::bot_spell_stats::test_support::TestMagic;
     use crate::game::domain::bot::bot_visible_object::BotVisibleObject;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -268,6 +270,8 @@ mod tests {
             enabled: true,
             hospitality: false,
             temperament: BotTemperament::Stoic,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         };
         let magic: Arc<dyn BotMagic> =
             Arc::new(TestMagic::summon(5, "spirit", PrefabType::FireSpirit, 1));

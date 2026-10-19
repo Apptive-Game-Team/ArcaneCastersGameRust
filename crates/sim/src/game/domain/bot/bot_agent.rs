@@ -343,7 +343,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use crate::game::domain::bot::bot_magic::BotMagic;
-    use crate::game::domain::bot::bot_persona::{BotTemperament, BotTier};
+    use crate::game::domain::bot::bot_persona::{BotBrainType, BotTemperament, BotTier};
     use crate::game::domain::bot::bot_spell_stats::test_support::TestMagic;
     use crate::game::domain::bot::bot_visible_object::BotVisibleObject;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -420,6 +420,8 @@ mod tests {
             enabled: true,
             hospitality: false,
             temperament: BotTemperament::Warm,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         }
     }
 

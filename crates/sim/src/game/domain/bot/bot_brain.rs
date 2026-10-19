@@ -814,7 +814,7 @@ pub(crate) fn java_double_to_string(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::bot::bot_persona::BotTemperament;
+    use crate::game::domain::bot::bot_persona::{BotBrainType, BotTemperament};
     use crate::game::domain::bot::bot_spell_stats::test_support::TestMagic;
     use crate::game::domain::parameters::MapParameterSource;
     use std::collections::HashMap;
@@ -916,6 +916,8 @@ mod tests {
             enabled: true,
             hospitality,
             temperament: BotTemperament::Warm,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         }
     }
 
