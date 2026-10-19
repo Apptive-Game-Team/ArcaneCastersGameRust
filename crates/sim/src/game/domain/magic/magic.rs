@@ -36,6 +36,11 @@ pub trait Magic: Send + Sync + 'static {
     fn as_object_summoning(&self) -> Option<&dyn ObjectSummoningMagic> {
         None
     }
+
+    /// `this instanceof AbstractSpawnMagic`.
+    fn is_spawn_magic(&self) -> bool {
+        false
+    }
 }
 
 /// A magic bean with the `magics` row it was matched to. `name` equals the bean name, which
@@ -108,5 +113,10 @@ impl BoundMagic {
     /// `magic instanceof ObjectSummoningMagic summoning`.
     pub fn as_object_summoning(&self) -> Option<&dyn ObjectSummoningMagic> {
         self.implementation.as_object_summoning()
+    }
+
+    /// `magic instanceof AbstractSpawnMagic`.
+    pub fn is_spawn_magic(&self) -> bool {
+        self.implementation.is_spawn_magic()
     }
 }
