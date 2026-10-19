@@ -4,9 +4,7 @@ use std::rc::Rc;
 
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
-use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::mob::mob::Mob;
-use crate::game::domain::object::component::mob_status_hooks::{PlayerHealth, SpeedHolder};
+use crate::game::domain::object::component::mob::detector::target_category::TargetCategory;
 use crate::game::domain::object::component::timed_self_destroyer::TimedLifetime;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
@@ -24,39 +22,6 @@ use crate::game::dto::Master;
 pub struct RepairAura {
     base: ComponentBase,
     radius: f32,
-}
-
-/// `TargetCategory`, from `mob/detector/TargetCategory.java`. It is private here until the mob
-/// track ports the enum; replace this copy with theirs then.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TargetCategory {
-    Unit,
-    Building,
-    Player,
-    Unknown,
-}
-
-impl TargetCategory {
-    fn of(target: &GameObject) -> Self {
-        if target.has_component::<dyn PlayerHealth>() {
-            return Self::Player;
-        }
-
-        // getComponent(Mob.class): every Mob lists SpeedHolder, so the speed comes from the same
-        // component
-        if target.has_component::<dyn Mob>() {
-            return match target.get_component::<dyn SpeedHolder>() {
-                Some(mob) if mob.get_speed().borrow().total() > 0.0 => Self::Unit,
-                _ => Self::Building,
-            };
-        }
-
-        if target.has_component::<dyn Damageable>() {
-            return Self::Building;
-        }
-
-        Self::Unknown
-    }
 }
 
 impl RepairAura {

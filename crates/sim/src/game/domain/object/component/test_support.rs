@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::combat_death_listener::CombatDeathListener;
 use super::component::{Component, ComponentBase};
 use super::damageable::Damageable;
-use super::mob::mob::Mob;
+use super::mob::mob::{Mob, MobBase};
 use super::mob_status_hooks::{SpeedHolder, StunnableBehavior};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
@@ -93,25 +93,29 @@ impl GameObjectObserver for RecordingObserver {
 /// The test-local `Mob` subclass: loses hp, runs the combat death listeners and destroys the
 /// object at zero.
 pub(crate) struct TestMob {
-    base: ComponentBase,
-    hp: Cell<i32>,
-    speed: RefCell<Stat>,
+    mob: MobBase,
 }
 
 impl TestMob {
     pub fn new(game_object: &GameObject, max_hp: i32, speed: f32) -> Rc<Self> {
-        Rc::new(Self {
-            base: ComponentBase::new(game_object),
-            hp: Cell::new(max_hp),
-            speed: RefCell::new(Stat::new(speed)),
+        Rc::new_cyclic(|this: &std::rc::Weak<Self>| Self {
+            mob: MobBase::new(game_object, this.clone(), max_hp, speed),
         })
     }
 }
 
 impl Mob for TestMob {
+    fn mob_base(&self) -> &MobBase {
+        &self.mob
+    }
+
+    fn on_death(&self) {
+        self.game_object().destroy();
+    }
+
     fn apply_damage(&self, attack_info: AttackInfo) {
-        self.hp.set(self.hp.get() - attack_info.get_damage());
-        if self.hp.get() <= 0 && !self.game_object().is_destroyed() {
+        self.mob.set_hp(self.mob.hp() - attack_info.get_damage());
+        if self.mob.hp() <= 0 && !self.game_object().is_destroyed() {
             for listener in self
                 .game_object()
                 .get_components::<dyn CombatDeathListener>()
@@ -125,7 +129,7 @@ impl Mob for TestMob {
 
 impl SpeedHolder for TestMob {
     fn get_speed(&self) -> &RefCell<Stat> {
-        &self.speed
+        self.mob.speed()
     }
 }
 
@@ -141,7 +145,7 @@ impl Damageable for TestMob {
 
 impl Component for TestMob {
     fn base(&self) -> &ComponentBase {
-        &self.base
+        self.mob.component_base()
     }
 
     component_interfaces!(Mob, SpeedHolder, Damageable);
