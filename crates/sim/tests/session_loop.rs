@@ -85,7 +85,9 @@ fn a_match_runs_on_its_own_thread_and_ends_after_the_grace_second() {
             .with("tower", "range", 20.0);
         let context = GameContext::for_test_with(
             Parameters::new(Arc::new(source)),
-            Arc::new(PrefabProvider::standard()),
+            // Bare prefabs except the terrain: this test is about the loop, not the initializers,
+            // and the real ones need parameter rows it does not supply.
+            Arc::new(terrain_only_prefabs()),
         );
         context.set_tick_rate(60).unwrap();
         context.set_magic_parser(Arc::new(Magics));
@@ -169,4 +171,10 @@ fn a_match_runs_on_its_own_thread_and_ends_after_the_grace_second() {
         sink.types_sent_to("/game/session-1/frameInfos/0")
             .is_empty()
     );
+}
+
+fn terrain_only_prefabs() -> PrefabProvider {
+    let mut provider = PrefabProvider::new();
+    ac_sim::game::domain::object::prefab::implement::terrain::register(&mut provider);
+    provider
 }

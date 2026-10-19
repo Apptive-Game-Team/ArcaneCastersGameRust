@@ -167,10 +167,19 @@ impl GameContext {
         )
     }
 
-    /// A context for tests: empty parameters, a 180 s match, the standard prefab provider with
-    /// [`LenientPrefabHooks`], ids numbered from 0, and the RNG seeded with 0.
+    /// A context for tests: empty parameters, a 180 s match, [`LenientPrefabHooks`], ids numbered
+    /// from 0, and the RNG seeded with 0. Only the terrain and wall initializers are registered,
+    /// because they need no parameter rows; every other prefab stays bare so a test does not have
+    /// to supply rows for initializers it is not about. Use [`Self::for_test_with`] with
+    /// [`PrefabProvider::standard`] to run the real initializers.
     pub fn for_test() -> Rc<Self> {
-        Self::for_test_with(Parameters::empty(), Arc::new(PrefabProvider::standard()))
+        let mut provider = PrefabProvider::new();
+        crate::game::domain::object::prefab::implement::terrain::register(&mut provider);
+        provider.register(
+            "wall_prefab",
+            Arc::new(crate::game::domain::object::prefab::implement::misc::wall_prefab_initializer::WallPrefabInitializer),
+        );
+        Self::for_test_with(Parameters::empty(), Arc::new(provider))
     }
 
     pub fn for_test_with(parameters: Parameters, prefab_provider: Arc<PrefabProvider>) -> Rc<Self> {
