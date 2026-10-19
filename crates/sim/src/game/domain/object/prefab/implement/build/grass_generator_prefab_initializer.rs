@@ -3,6 +3,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::building_effect_receiver::BuildingEffectReceiver;
 use crate::game::domain::object::component::magic::grass_spread::GrassSpread;
+use crate::game::domain::object::component::magic::seed_spirit_vine_summoner::SeedSpiritVineSummoner;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -43,6 +44,7 @@ impl PrefabInitializer for GrassGeneratorPrefabInitializer {
             p.int_value(ParameterKey::Quantity),
             leaf_field_radius,
         ));
+        game_object.add_component(SeedSpiritVineSummoner::new(game_object, effect_radius));
         game_object.add_component(TimedSelfDestroyer::new(
             game_object,
             p.float_value(ParameterKey::Duration),

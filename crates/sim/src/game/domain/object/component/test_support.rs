@@ -62,6 +62,15 @@ impl Physics for FixedPhysics {
         self.objects.borrow().clone()
     }
 
+    fn raycast_all(
+        &self,
+        _origin: Vector3,
+        _direction: Vector3,
+        _max_distance: f32,
+    ) -> Vec<crate::game::util::raycast_hit::RaycastHit> {
+        Vec::new()
+    }
+
     fn overlap_box_all(&self, center: Vector3, size: Vector3) -> Vec<GameObjectRef> {
         self.box_queries.borrow_mut().push((center, size));
         self.objects.borrow().clone()
