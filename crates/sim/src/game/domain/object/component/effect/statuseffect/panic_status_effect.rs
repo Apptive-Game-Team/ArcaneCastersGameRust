@@ -1,0 +1,46 @@
+//! Port of `J/game/domain/object/component/effect/statuseffect/PanicStatusEffect.java`.
+
+use std::rc::Rc;
+
+use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
+use crate::component_interfaces;
+use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
+use crate::game::domain::object::game_object::GameObject;
+use crate::game::dto::Effect;
+use crate::status_effect_accessors;
+
+pub struct PanicStatusEffect {
+    status: StatusEffectState,
+}
+
+impl PanicStatusEffect {
+    pub fn new(owner: &GameObject, duration: f32, key: StatusEffectKey) -> Rc<Self> {
+        Rc::new(Self {
+            status: StatusEffectState::new(owner, duration, key, Some(Effect::Panic)),
+        })
+    }
+}
+
+impl BaseStatusEffect for PanicStatusEffect {
+    status_effect_accessors!(status);
+
+    fn on_attacked(&self, _attack_type: ElementType) {}
+}
+
+impl Component for PanicStatusEffect {
+    fn base(&self) -> &ComponentBase {
+        self.status.base()
+    }
+
+    fn update(&self) {
+        self.update_base();
+    }
+
+    fn on_destroy(&self) {
+        self.on_destroy_base();
+    }
+
+    component_interfaces!(BaseStatusEffect);
+}
