@@ -4,7 +4,8 @@
 //! production database: the tests insert and delete rows.
 
 use ac_data::auth::user_repository as users;
-use ac_data::bot::bot_persona::{BotPersonaRequest, BotTemperament, BotTier};
+use ac_data::bot::bot_persona::{BotBrainType, BotPersonaRequest, BotTemperament, BotTier};
+use ac_data::bot::llm_api_key_repository;
 use ac_data::bot::{bot_persona_repository, bot_persona_service};
 use ac_data::game::mmr_service::{self, ResultType};
 use ac_data::game::{
@@ -161,6 +162,8 @@ async fn bot_persona_crud_with_enum_casts() {
         enabled: None,
         hospitality: Some(true),
         temperament: None,
+        brain_type: None,
+        llm_model: None,
     };
     let created = bot_persona_service::create(&pool, &request).await.unwrap();
     assert_eq!(created.tier, BotTier::Elite);
@@ -169,6 +172,8 @@ async fn bot_persona_crud_with_enum_casts() {
     assert_eq!(created.reaction_interval_frames, 1);
     assert_eq!(created.counter_aggression, 1.0);
     assert!(created.enabled && created.hospitality);
+    assert_eq!(created.brain_type, BotBrainType::Rule);
+    assert_eq!(created.llm_model, None);
 
     let updated = bot_persona_service::update(
         &pool,
@@ -177,11 +182,42 @@ async fn bot_persona_crud_with_enum_casts() {
             tier: BotTier::Intro,
             temperament: Some(BotTemperament::Smug),
             enabled: Some(false),
+            brain_type: Some(BotBrainType::Openrouter),
+            llm_model: Some("  anthropic/claude-sonnet  ".into()),
             ..request.clone()
         },
     )
     .await
     .unwrap();
+    assert_eq!(updated.brain_type, BotBrainType::Openrouter);
+    assert_eq!(
+        updated.llm_model.as_deref(),
+        Some("anthropic/claude-sonnet")
+    );
+    let blank = bot_persona_service::update(
+        &pool,
+        user_id,
+        &BotPersonaRequest {
+            brain_type: Some(BotBrainType::Jev),
+            llm_model: Some("   ".into()),
+            ..request.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (blank.brain_type, blank.llm_model),
+        (BotBrainType::Jev, None)
+    );
+    let too_long = bot_persona_service::create(
+        &pool,
+        &BotPersonaRequest {
+            llm_model: Some("m".repeat(101)),
+            ..request.clone()
+        },
+    )
+    .await;
+    assert!(too_long.unwrap_err().to_string().contains("100"));
     assert_eq!(updated.tier, BotTier::Intro);
     assert_eq!(updated.temperament, BotTemperament::Smug);
     assert!(!updated.enabled);
@@ -510,4 +546,246 @@ async fn reference_data_reads() {
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn mmr_is_read_only_for_users_that_have_a_row() {
+    let Some(pool) = pool().await else { return };
+    let base = 9_100_000_000 + unique() % 1_000_000;
+    let (a, b, missing) = (base, base + 1, base + 2);
+    sqlx::query("INSERT INTO users(id) VALUES($1)")
+        .bind(a)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO users(id, mmr) VALUES($1, 1234)")
+        .bind(b)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let found = bot_persona_repository::find_mmr_by_user_ids(&pool, &[a, b, missing])
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!((found[&a], found[&b]), (1000, 1234));
+    assert!(
+        bot_persona_repository::find_mmr_by_user_ids(&pool, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+        .bind(vec![a, b])
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+/// `llm_api_keys` has one row per provider, so the key tests share one function instead of
+/// racing each other on the primary key.
+#[tokio::test]
+async fn llm_api_keys_and_matchable_personas() {
+    let Some(pool) = pool().await else { return };
+    sqlx::query("DELETE FROM llm_api_keys")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // readsTheEncryptedKeyForOneProvider
+    insert_key(&pool, "JEV").await;
+    let stored = llm_api_key_repository::find_stored_key(&pool, "JEV")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            stored.encrypted_key.as_str(),
+            stored.unavailable,
+            stored.unavailable_reason
+        ),
+        ("v1:abc", false, None)
+    );
+    assert!(
+        llm_api_key_repository::find_stored_key(&pool, "OPENROUTER")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // markUnavailableMakesTheKeyUnavailableUntilTheDurationPasses
+    assert_eq!(
+        llm_api_key_repository::mark_unavailable(&pool, "JEV", 60, "HTTP 402: balance empty")
+            .await
+            .unwrap(),
+        1
+    );
+    let stored = llm_api_key_repository::find_stored_key(&pool, "JEV")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.unavailable);
+    assert_eq!(
+        stored.unavailable_reason.as_deref(),
+        Some("HTTP 402: balance empty")
+    );
+    let minutes_ahead = minutes_until_unavailable_ends(&pool, "JEV").await;
+    assert!((59..=60).contains(&minutes_ahead), "{minutes_ahead}");
+    llm_api_key_repository::mark_unavailable(&pool, "JEV", 43_200, "HTTP 401: key rejected")
+        .await
+        .unwrap();
+    let days_ahead = minutes_until_unavailable_ends(&pool, "JEV").await / (60 * 24);
+    assert!((29..=30).contains(&days_ahead), "{days_ahead}");
+    assert_eq!(
+        llm_api_key_repository::mark_unavailable(&pool, "OPENROUTER", 5, "x")
+            .await
+            .unwrap(),
+        0
+    );
+
+    // anExpiredUnavailableRowReadsAsAvailable
+    sqlx::query(
+        "UPDATE llm_api_keys SET unavailable_until = CURRENT_TIMESTAMP - INTERVAL '1' MINUTE",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !llm_api_key_repository::find_stored_key(&pool, "JEV")
+            .await
+            .unwrap()
+            .unwrap()
+            .unavailable
+    );
+
+    // findMatchableHonoursBrainTypeKeyRowsAndUnavailability
+    sqlx::query("DELETE FROM llm_api_keys")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let base = -(9_200_000_000 + unique() % 1_000_000) * 10;
+    let rows = [
+        ("rule", "RULE", true, false),
+        ("rule-disabled", "RULE", false, false),
+        ("rule-hospitality", "RULE", true, true),
+        ("jev-no-key", "JEV", true, false),
+        ("openrouter-ok", "OPENROUTER", true, false),
+        ("openrouter-hospitality", "OPENROUTER", true, true),
+        ("jev-unavailable", "JEV", true, false),
+        ("jev-expired-twin", "JEV", true, false),
+    ];
+    for (offset, (name, brain, enabled, hospitality)) in rows.iter().enumerate() {
+        let id = base - offset as i64;
+        sqlx::query("INSERT INTO users(id) VALUES($1)")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO bot_personas(user_id, name, brain_type, enabled, hospitality) \
+             VALUES($1, $2, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(*name)
+        .bind(*brain)
+        .bind(*enabled)
+        .bind(*hospitality)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let sorted = |mut expected: Vec<&str>| {
+        expected.sort();
+        expected.into_iter().map(String::from).collect::<Vec<_>>()
+    };
+
+    insert_key(&pool, "OPENROUTER").await;
+    assert_eq!(
+        matchable_names(&pool, base).await,
+        sorted(vec!["rule", "openrouter-ok"])
+    );
+
+    insert_key(&pool, "JEV").await;
+    sqlx::query("UPDATE llm_api_keys SET unavailable_until = CURRENT_TIMESTAMP + INTERVAL '30' MINUTE WHERE provider = 'JEV'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        matchable_names(&pool, base).await,
+        sorted(vec!["rule", "openrouter-ok"])
+    );
+
+    sqlx::query("UPDATE llm_api_keys SET unavailable_until = CURRENT_TIMESTAMP - INTERVAL '1' MINUTE WHERE provider = 'JEV'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        matchable_names(&pool, base).await,
+        sorted(vec![
+            "rule",
+            "jev-no-key",
+            "openrouter-ok",
+            "jev-unavailable",
+            "jev-expired-twin"
+        ])
+    );
+    assert!(
+        bot_persona_service::find_random_matchable(&pool, |_| 0)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    sqlx::query("DELETE FROM llm_api_keys")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM bot_personas WHERE user_id BETWEEN $1 AND $2")
+        .bind(base - 7)
+        .bind(base)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM users WHERE id BETWEEN $1 AND $2")
+        .bind(base - 7)
+        .bind(base)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+/// Names of the matchable personas this test inserted (ids `base - 7..=base`), sorted.
+async fn matchable_names(pool: &PgPool, base: i64) -> Vec<String> {
+    let mut names: Vec<String> = bot_persona_repository::find_matchable(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|persona| (base - 7..=base).contains(&persona.user_id))
+        .map(|persona| persona.name)
+        .collect();
+    names.sort();
+    names
+}
+
+async fn insert_key(pool: &PgPool, provider: &str) {
+    sqlx::query(
+        "INSERT INTO llm_api_keys(provider, encrypted_key, key_hint) VALUES($1, 'v1:abc', '1234')",
+    )
+    .bind(provider)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn minutes_until_unavailable_ends(pool: &PgPool, provider: &str) -> i64 {
+    sqlx::query(
+        "SELECT floor(extract(epoch FROM (unavailable_until - CURRENT_TIMESTAMP)) / 60)::bigint \
+         AS minutes FROM llm_api_keys WHERE provider = $1",
+    )
+    .bind(provider)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+    .get("minutes")
 }

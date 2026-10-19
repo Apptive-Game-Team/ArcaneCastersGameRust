@@ -117,8 +117,10 @@ impl BotPersonaController {
 
 mod persona_mapping {
     use ac_data::bot::bot_persona::{
-        BotPersona, BotPersonaRequest, BotTemperament as Temperament, BotTier as Tier,
+        BotBrainType as BrainType, BotPersona, BotPersonaRequest, BotTemperament as Temperament,
+        BotTier as Tier,
     };
+    use ac_protocol::bot::domain::bot_brain_type::BotBrainType;
     use ac_protocol::bot::domain::bot_temperament::BotTemperament;
     use ac_protocol::bot::domain::bot_tier::BotTier;
     use ac_protocol::bot::dto::bot_persona_request_dto::BotPersonaRequestDto;
@@ -166,7 +168,26 @@ mod persona_mapping {
         }
     }
 
+    fn brain_type_to_wire(brain_type: BrainType) -> BotBrainType {
+        match brain_type {
+            BrainType::Rule => BotBrainType::Rule,
+            BrainType::Jev => BotBrainType::Jev,
+            BrainType::Openrouter => BotBrainType::Openrouter,
+        }
+    }
+
+    fn brain_type_from_wire(brain_type: BotBrainType) -> BrainType {
+        match brain_type {
+            BotBrainType::Rule => BrainType::Rule,
+            BotBrainType::Jev => BrainType::Jev,
+            BotBrainType::Openrouter => BrainType::Openrouter,
+        }
+    }
+
     pub fn to_response(persona: BotPersona) -> BotPersonaResponseDto {
+        // `normalizedTemperament`, `normalizedBrainType` and `normalizedLlmModel`.
+        let llm_model = persona.normalized_llm_model();
+        let brain_type = brain_type_to_wire(persona.normalized_brain_type());
         BotPersonaResponseDto {
             user_id: persona.user_id,
             name: Some(persona.name),
@@ -177,6 +198,8 @@ mod persona_mapping {
             enabled: persona.enabled,
             hospitality: persona.hospitality,
             temperament: Some(temperament_to_wire(persona.temperament)),
+            brain_type,
+            llm_model,
         }
     }
 
@@ -197,6 +220,8 @@ mod persona_mapping {
             enabled: dto.enabled,
             hospitality: dto.hospitality,
             temperament: dto.temperament.map(temperament_from_wire),
+            brain_type: dto.brain_type.map(brain_type_from_wire),
+            llm_model: dto.llm_model,
         })
     }
 }

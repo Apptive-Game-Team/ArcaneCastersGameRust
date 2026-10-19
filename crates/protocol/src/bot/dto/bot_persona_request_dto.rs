@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bot::domain::bot_brain_type::BotBrainType;
 use crate::bot::domain::bot_temperament::BotTemperament;
 use crate::bot::domain::bot_tier::BotTier;
 use crate::common::null_default;
@@ -22,4 +23,7 @@ pub struct BotPersonaRequestDto {
     pub enabled: Option<bool>,
     pub hospitality: Option<bool>,
     pub temperament: Option<BotTemperament>,
+    /// Absent or null keeps the rule brain.
+    pub brain_type: Option<BotBrainType>,
+    pub llm_model: Option<String>,
 }
