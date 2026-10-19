@@ -4,7 +4,7 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
 use crate::game::domain::object::component::effect::receiver::lightning_summon_effect_receiver::LightningSummonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
-use crate::game::domain::object::component::mob::statemachine::attacker::coward_mob::CowardMob;
+use crate::game::domain::object::component::mob::statemachine::attacker::building_prio_mob::BuildingPrioMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
@@ -35,15 +35,13 @@ impl PrefabInitializer for ZapMousePrefabInitializer {
             zap_mouse_parameters.float_value(ParameterKey::Radius),
             false,
         ));
-        game_object.add_component(CowardMob::new(
+        game_object.add_component(BuildingPrioMob::new(
             game_object,
             zap_mouse_parameters.int_value(ParameterKey::Hp),
             zap_mouse_parameters.float_value(ParameterKey::Speed),
             TargetMask::Ground.bit(),
             zap_mouse_parameters.int_value(ParameterKey::Damage),
             zap_mouse_parameters.float_value(ParameterKey::AttackInterval),
-            zap_mouse_parameters.float_value(ParameterKey::DetectionRange),
-            zap_mouse_parameters.float_value(ParameterKey::PanicDuration),
         ));
         game_object.set_element(ElementType::Lightning);
         game_object.add_component(ElectricDeathEnergy::new(game_object));
