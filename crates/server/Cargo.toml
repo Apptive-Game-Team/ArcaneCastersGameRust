@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "ac_game_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "ac-game"
 path = "src/main.rs"
@@ -14,3 +18,27 @@ path = "src/main.rs"
 ac-sim.workspace = true
 ac-protocol.workspace = true
 ac-data.workspace = true
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws"] }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+jsonwebtoken = "9.3"
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.17", default-features = false }
+metrics-process = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+aes-gcm = "0.10"
+base64 = "0.22"
+
+[dev-dependencies]
+tokio-tungstenite = "0.26"
+tower = { version = "0.5", features = ["util"] }

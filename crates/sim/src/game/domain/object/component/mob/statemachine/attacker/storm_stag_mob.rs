@@ -1,0 +1,791 @@
+//! Port of `J/game/domain/object/component/mob/statemachine/attacker/StormStagMob.java`.
+//!
+//! `StormStagMob` extends `StateMachineMob` directly and has no subclass, so its states hold the
+//! concrete type weakly.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+use tracing::warn;
+
+use crate::game::domain::attack_info::AttackInfo;
+use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
+use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
+use crate::game::domain::object::component::effect::statuseffect::panic_status_effect::PanicStatusEffect;
+use crate::game::domain::object::component::mob::detector::detector::{
+    DETECTING_INTERVAL, Detector,
+};
+use crate::game::domain::object::component::mob::detector::priority_enemy_detector::PriorityEnemyDetector;
+use crate::game::domain::object::component::mob::detector::target_category::TargetCategory;
+use crate::game::domain::object::component::mob::detector::target_relation;
+use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob::movement_speed_tracker::MovementSpeedTracker;
+use crate::game::domain::object::component::mob::projection;
+use crate::game::domain::object::component::mob::statemachine::state_machine_mob::{
+    State, StateMachineMob,
+};
+use crate::game::domain::object::component::physic::collidable::Collidable;
+use crate::game::domain::object::component::physic::rigid_body::RigidBody;
+use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::object::prefab::prefab_type::PrefabType;
+use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::{Effect, Status};
+use crate::game::util::combat_range;
+
+const PANIC_COOLDOWN: f32 = 10.0;
+const PANIC_SPEED_MULTIPLIER: f32 = 1.25;
+const IMPACT_RANGE: f32 = 0.05;
+const ELECTRIC_HIT_DURATION: f32 = 0.2;
+const ELECTRIC_HIT_PROJECTILE: &str = "ElectricShot";
+const OBJECTIVE_PRIORITY: [TargetCategory; 3] = [
+    TargetCategory::Unit,
+    TargetCategory::Building,
+    TargetCategory::Player,
+];
+const THREAT_PRIORITY: [TargetCategory; 2] = [TargetCategory::Unit, TargetCategory::Player];
+const DAMAGE_MULTIPLIER: [f32; 5] = [0.0, 1.0, 1.25, 1.5, 2.0];
+
+/// Java's `Math.round(float)`: the closest int, ties rounding up.
+fn java_round(value: f32) -> i32 {
+    (value + 0.5).floor() as i32
+}
+
+pub struct StormStagMob {
+    state_machine: StateMachineMob,
+    this: Weak<StormStagMob>,
+    target_mask: i32,
+    damage: i32,
+    acceleration: f32,
+    detection_range: f32,
+    panic_duration: f32,
+
+    objective_detector: RefCell<Option<Rc<PriorityEnemyDetector>>>,
+    threat_detector: RefCell<Option<Rc<PriorityEnemyDetector>>>,
+    rigid_body: RefCell<Option<Rc<RigidBody>>>,
+    speed_tracker: RefCell<Option<Rc<MovementSpeedTracker>>>,
+    target: RefCell<Option<GameObjectRef>>,
+    panic_cooldown_remaining: Cell<f32>,
+}
+
+impl StormStagMob {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        game_object: &GameObject,
+        max_hp: i32,
+        max_speed: f32,
+        target_mask: i32,
+        damage: i32,
+        acceleration: f32,
+        detection_range: f32,
+        panic_duration: f32,
+    ) -> Rc<Self> {
+        Rc::new_cyclic(|this: &Weak<Self>| {
+            let this_mob: Weak<dyn Mob> = this.clone();
+            Self {
+                state_machine: StateMachineMob::new(game_object, this_mob, max_hp, max_speed),
+                this: this.clone(),
+                target_mask,
+                damage,
+                acceleration,
+                detection_range,
+                panic_duration,
+                objective_detector: RefCell::new(None),
+                threat_detector: RefCell::new(None),
+                rigid_body: RefCell::new(None),
+                speed_tracker: RefCell::new(None),
+                target: RefCell::new(None),
+                panic_cooldown_remaining: Cell::new(0.0),
+            }
+        })
+    }
+
+    // ---- accessors (the Java tests reach these fields by reflection) ----
+
+    pub fn state_machine(&self) -> &StateMachineMob {
+        &self.state_machine
+    }
+
+    pub fn get_objective_detector(&self) -> Option<Rc<PriorityEnemyDetector>> {
+        self.objective_detector.borrow().clone()
+    }
+
+    pub fn get_threat_detector(&self) -> Option<Rc<PriorityEnemyDetector>> {
+        self.threat_detector.borrow().clone()
+    }
+
+    pub fn get_target(&self) -> Option<GameObjectRef> {
+        self.target.borrow().clone()
+    }
+
+    pub fn set_target(&self, target: Option<GameObjectRef>) {
+        *self.target.borrow_mut() = target;
+    }
+
+    pub fn get_panic_cooldown_remaining(&self) -> f32 {
+        self.panic_cooldown_remaining.get()
+    }
+
+    pub fn set_panic_cooldown_remaining(&self, remaining: f32) {
+        self.panic_cooldown_remaining.set(remaining);
+    }
+
+    pub fn set_state(&self, state: Rc<dyn State>) {
+        self.state_machine.set_state(state);
+    }
+
+    /// `new TargetSearchState()`.
+    pub fn target_search_state(&self) -> Rc<dyn State> {
+        Rc::new(TargetSearchState::new(self.this.clone()))
+    }
+
+    /// `new ChargeState()`.
+    pub fn charge_state(&self) -> Rc<dyn State> {
+        Rc::new(ChargeState::new(self.this.clone()))
+    }
+
+    /// `new PanicState(threat)`.
+    pub fn panic_state(&self, threat: GameObjectRef) -> Rc<dyn State> {
+        Rc::new(PanicState::new(self.this.clone(), threat))
+    }
+
+    fn game_object(&self) -> GameObjectRef {
+        self.state_machine.mob_base().game_object()
+    }
+
+    fn delta_time(&self) -> f32 {
+        self.state_machine
+            .mob_base()
+            .component_base()
+            .game_context()
+            .get_delta_time()
+    }
+
+    fn speed_total(&self) -> f32 {
+        self.state_machine.mob_base().speed().borrow().total()
+    }
+
+    fn speed_tracker(&self) -> Rc<MovementSpeedTracker> {
+        // Java dereferences the field and throws when the object has no tracker.
+        self.speed_tracker
+            .borrow()
+            .clone()
+            .expect("StormStagMob has no MovementSpeedTracker")
+    }
+
+    fn get_rigid_body(&self) -> Option<Rc<RigidBody>> {
+        self.rigid_body.borrow().clone()
+    }
+
+    // ---- Java methods ----
+
+    /// `start()`.
+    pub fn start(&self) {
+        let game_object = self.game_object();
+        *self.rigid_body.borrow_mut() = game_object.get_component::<RigidBody>();
+        *self.speed_tracker.borrow_mut() = game_object.get_component::<MovementSpeedTracker>();
+        let game_context = game_object.get_game_context();
+        *self.objective_detector.borrow_mut() = Some(Rc::new(PriorityEnemyDetector::new(
+            &game_context,
+            self.target_mask,
+            f64::MAX,
+            OBJECTIVE_PRIORITY.to_vec(),
+        )));
+        *self.threat_detector.borrow_mut() = Some(Rc::new(PriorityEnemyDetector::new(
+            &game_context,
+            self.target_mask,
+            self.detection_range as f64,
+            THREAT_PRIORITY.to_vec(),
+        )));
+        self.set_state(self.target_search_state());
+    }
+
+    /// `update()`.
+    pub fn update(&self) {
+        if self.panic_cooldown_remaining.get() > 0.0 {
+            self.panic_cooldown_remaining
+                .set((self.panic_cooldown_remaining.get() - self.delta_time()).max(0.0));
+        }
+        self.state_machine.update();
+    }
+
+    fn handle_wall_collision(&self) {
+        self.panic_cooldown_remaining.set(PANIC_COOLDOWN);
+        if self.is_valid_target(self.get_target().as_deref()) {
+            self.set_state(self.charge_state());
+        } else {
+            self.set_state(self.target_search_state());
+        }
+    }
+
+    fn is_valid_target(&self, candidate: Option<&GameObject>) -> bool {
+        let Some(candidate) = candidate else {
+            return false;
+        };
+        candidate.get_status() != Status::Destroyed
+            && target_relation::can_attack(&self.game_object(), candidate)
+    }
+
+    fn detect_threat(&self) -> Option<GameObjectRef> {
+        if self.panic_cooldown_remaining.get() > 0.0 {
+            return None;
+        }
+        let threat_detector = self
+            .threat_detector
+            .borrow()
+            .clone()
+            .expect("StormStagMob used before start()");
+        threat_detector.detect(&self.game_object())
+    }
+
+    fn detect_objective(&self) -> Option<GameObjectRef> {
+        let objective_detector = self
+            .objective_detector
+            .borrow()
+            .clone()
+            .expect("StormStagMob used before start()");
+        objective_detector.detect(&self.game_object())
+    }
+
+    fn add_panic_effect(&self) {
+        let game_object = self.game_object();
+        if let Some(existing) = game_object.get_component::<PanicStatusEffect>() {
+            existing.refresh(self.panic_duration);
+            return;
+        }
+
+        let pending = game_object
+            .get_components_to_add_of::<PanicStatusEffect>()
+            .into_iter()
+            .next();
+        match pending {
+            Some(effect) => effect.refresh(self.panic_duration),
+            None => game_object.add_component(PanicStatusEffect::new(
+                &game_object,
+                self.panic_duration,
+                StatusEffectKey::PanicReceive,
+            )),
+        }
+    }
+
+    fn remove_panic_effect(&self) {
+        let game_object = self.game_object();
+        if let Some(panic) = game_object.get_component::<PanicStatusEffect>() {
+            game_object.remove_component(panic.as_ref());
+        }
+        // Java: getComponentsToAdd().removeIf(PanicStatusEffect.class::isInstance). GameObject
+        // has no way to drop a pending component, so the pending effect is queued for removal
+        // instead: the next flush starts it, runs its onDestroy and drops it in the same call.
+        for pending in game_object.get_components_to_add_of::<PanicStatusEffect>() {
+            game_object.remove_component(pending.as_ref());
+        }
+        game_object.remove_effect(Effect::Panic);
+    }
+
+    fn impact_current_target(&self) {
+        let target = self.get_target();
+        self.impact_target(target);
+    }
+
+    fn impact_target(&self, impact_target: Option<GameObjectRef>) {
+        let Some(impact_target) = impact_target.filter(|target| self.is_valid_target(Some(target)))
+        else {
+            self.set_state(self.target_search_state());
+            return;
+        };
+
+        let Some(damageable) = impact_target.get_component::<dyn Damageable>() else {
+            self.set_state(self.target_search_state());
+            return;
+        };
+
+        let game_object = self.game_object();
+        let tier = self.speed_tracker().get_tier();
+        let impact_damage = java_round(self.damage as f32 * DAMAGE_MULTIPLIER[tier as usize]);
+        if tier >= 3 {
+            // Java aims the projection at the charge target, not at the object it hit.
+            let target = self
+                .get_target()
+                .expect("StormStagMob projection without a target");
+            projection::create_projection(
+                &game_object.get_game_context(),
+                &game_object,
+                &target,
+                ELECTRIC_HIT_PROJECTILE,
+                ELECTRIC_HIT_DURATION,
+            );
+        }
+        damageable.on_damaged(
+            AttackInfo::with_elements(impact_damage, game_object.element_total())
+                .with_attacker(&game_object),
+        );
+        game_object.set_status(Status::Attack);
+        self.set_target(Some(impact_target.clone()));
+        self.set_state(self.panic_state(impact_target));
+    }
+}
+
+// ---- states ----
+
+pub struct TargetSearchState {
+    owner: Weak<StormStagMob>,
+    timer: Cell<f32>,
+}
+
+impl TargetSearchState {
+    pub fn new(owner: Weak<StormStagMob>) -> Self {
+        Self {
+            owner,
+            timer: Cell::new(0.0),
+        }
+    }
+}
+
+impl State for TargetSearchState {
+    fn on_enter(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        mob.set_target(None);
+        mob.speed_tracker().reset();
+        mob.game_object().set_status(Status::Idle);
+        self.timer.set(DETECTING_INTERVAL as f32);
+    }
+
+    fn on_exit(&self) {}
+
+    fn on_update(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        self.timer.set(self.timer.get() + mob.delta_time());
+        if self.timer.get() < DETECTING_INTERVAL as f32 {
+            return;
+        }
+
+        if let Some(threat) = mob.detect_threat() {
+            mob.set_state(mob.panic_state(threat));
+            return;
+        }
+
+        let target = mob.detect_objective();
+        let found = target.is_some();
+        mob.set_target(target);
+        if found {
+            mob.set_state(mob.charge_state());
+            return;
+        }
+        self.timer.set(0.0);
+    }
+}
+
+pub struct ChargeState {
+    owner: Weak<StormStagMob>,
+    current_speed: Cell<f32>,
+    threat_timer: Cell<f32>,
+}
+
+impl ChargeState {
+    pub fn new(owner: Weak<StormStagMob>) -> Self {
+        Self {
+            owner,
+            current_speed: Cell::new(0.0),
+            threat_timer: Cell::new(0.0),
+        }
+    }
+}
+
+impl State for ChargeState {
+    fn on_enter(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        self.current_speed.set(0.0);
+        self.threat_timer.set(DETECTING_INTERVAL as f32);
+        mob.speed_tracker().begin();
+        mob.game_object().set_status(Status::Move);
+    }
+
+    fn on_exit(&self) {
+        if let Some(mob) = self.owner.upgrade() {
+            mob.speed_tracker().reset();
+        }
+    }
+
+    fn on_update(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        let target = mob.get_target();
+        let Some(target) = target.filter(|target| mob.is_valid_target(Some(target))) else {
+            mob.set_state(mob.target_search_state());
+            return;
+        };
+
+        self.threat_timer
+            .set(self.threat_timer.get() + mob.delta_time());
+        if self.threat_timer.get() >= DETECTING_INTERVAL as f32 {
+            if let Some(threat) = mob.detect_threat() {
+                mob.set_state(mob.panic_state(threat));
+                return;
+            }
+            self.threat_timer.set(0.0);
+        }
+
+        let game_object = mob.game_object();
+        if combat_range::contains(&game_object, &target, IMPACT_RANGE as f64) {
+            mob.impact_current_target();
+            return;
+        }
+
+        let Some(rigid_body) = mob.get_rigid_body() else {
+            warn!(
+                "[StormStagChargeSkipped] {:?} has no RigidBody",
+                game_object.get_type()
+            );
+            mob.set_state(mob.target_search_state());
+            return;
+        };
+
+        self.current_speed.set(
+            mob.speed_total()
+                .min(self.current_speed.get() + mob.acceleration * mob.delta_time()),
+        );
+        let direction = target
+            .get_position()
+            .subtract(game_object.get_position())
+            .grounded()
+            .normalize();
+        rigid_body.add_velocity(direction.multiply(self.current_speed.get()));
+    }
+}
+
+pub struct PanicState {
+    owner: Weak<StormStagMob>,
+    threat: GameObjectRef,
+    flee_direction: Cell<Vector3>,
+    timer: Cell<f32>,
+}
+
+impl PanicState {
+    pub fn new(owner: Weak<StormStagMob>, threat: GameObjectRef) -> Self {
+        Self {
+            owner,
+            threat,
+            flee_direction: Cell::new(Vector3::ZERO),
+            timer: Cell::new(0.0),
+        }
+    }
+}
+
+impl State for PanicState {
+    fn on_enter(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        mob.speed_tracker().reset();
+        self.timer.set(0.0);
+        let game_object = mob.game_object();
+        let mut flee_direction = game_object
+            .get_position()
+            .subtract(self.threat.get_position())
+            .grounded()
+            .normalize();
+        if flee_direction.distance(Vector3::ZERO) == 0.0 {
+            let game_context = game_object.get_game_context();
+            flee_direction = Vector3::random_unit_vector(&mut **game_context.rng());
+        }
+        self.flee_direction.set(flee_direction);
+        mob.add_panic_effect();
+        game_object.set_status(Status::Hindered);
+    }
+
+    fn on_exit(&self) {
+        if let Some(mob) = self.owner.upgrade() {
+            mob.remove_panic_effect();
+        }
+    }
+
+    fn on_update(&self) {
+        let Some(mob) = self.owner.upgrade() else {
+            return;
+        };
+        self.timer.set(self.timer.get() + mob.delta_time());
+        if let Some(rigid_body) = mob.get_rigid_body() {
+            rigid_body.add_velocity(
+                self.flee_direction
+                    .get()
+                    .multiply(mob.speed_total() * PANIC_SPEED_MULTIPLIER),
+            );
+        }
+        if self.timer.get() < mob.panic_duration {
+            return;
+        }
+
+        mob.panic_cooldown_remaining.set(PANIC_COOLDOWN);
+        mob.set_state(mob.target_search_state());
+    }
+}
+
+// ---- the component impls ----
+
+impl Collidable for StormStagMob {
+    fn on_collision(&self, other_object: &GameObjectRef) {
+        if other_object.get_type() == PrefabType::Wall
+            && self.state_machine.is_in_state::<PanicState>()
+        {
+            self.handle_wall_collision();
+        }
+    }
+
+    fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
+        if !self.state_machine.is_in_state::<ChargeState>()
+            || !self.is_valid_target(Some(other_object))
+        {
+            return;
+        }
+
+        self.impact_target(Some(other_object.clone()));
+    }
+}
+
+impl Component for StormStagMob {
+    fn base(&self) -> &ComponentBase {
+        self.state_machine.mob_base().component_base()
+    }
+
+    fn start(&self) {
+        StormStagMob::start(self);
+    }
+
+    fn update(&self) {
+        StormStagMob::update(self);
+    }
+
+    fn on_destroy(&self) {
+        self.state_machine.on_destroy();
+    }
+
+    crate::component_interfaces!(
+        Mob,
+        Damageable,
+        crate::game::domain::object::component::mob_status_hooks::SpeedHolder,
+        crate::game::domain::object::component::gauge_component::GaugeComponent,
+        crate::game::domain::pve::pve_health_mob::PveHealthMob,
+        Collidable
+    );
+}
+
+impl Mob for StormStagMob {
+    fn mob_base(&self) -> &MobBase {
+        self.state_machine.mob_base()
+    }
+
+    fn on_death(&self) {
+        self.game_object().destroy();
+    }
+}
+
+crate::impl_mob_damageable!(StormStagMob);
+crate::impl_mob_traits!(StormStagMob);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::domain::magic::element_type::ElementType;
+    use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
+    use crate::game::domain::object::component::mob::simple::player_health_component::PlayerHealthComponent;
+    use crate::game::domain::object::component::test_support::{
+        RecordingDamageable, TestMob, context, detached,
+    };
+    use crate::game::dto::Master;
+    use crate::game::service::game_context::GameContext;
+
+    struct Fixture {
+        context: Rc<GameContext>,
+        stag: GameObjectRef,
+        mob: Rc<StormStagMob>,
+    }
+
+    // Java mocks the stag; here it is a detached object with a rigid body and a speed tracker.
+    fn set_up() -> Fixture {
+        let context = context();
+        context.set_delta_time(0.05);
+        let stag = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::StormStag,
+            Vector3::ZERO,
+        );
+        stag.with_element_mut(|element| element.add_native(ElementType::Lightning));
+        stag.add_component_immediately(RigidBody::new(&stag, 3));
+        stag.add_component_immediately(MovementSpeedTracker::new(&stag, 4.0));
+        let mob = StormStagMob::new(&stag, 100, 4.0, TargetMask::Ground.bit(), 10, 2.0, 2.0, 1.0);
+        stag.add_component_immediately(mob.clone());
+        mob.start();
+        Fixture { context, stag, mob }
+    }
+
+    /// A target of the given category: a player has a `PlayerHealthComponent`, a unit a moving
+    /// mob and a building a mob with speed 0.
+    fn target(fixture: &Fixture, category: TargetCategory, position: Vector3) -> GameObjectRef {
+        let prefab_type = match category {
+            TargetCategory::Player => PrefabType::Player,
+            _ => PrefabType::RockSlime,
+        };
+        let target = detached(&fixture.context, Master::RightPlayer, prefab_type, position);
+        match category {
+            TargetCategory::Player => {
+                target.add_component_immediately(PlayerHealthComponent::new(&target, 100));
+            }
+            _ => {
+                let speed = if category == TargetCategory::Unit {
+                    1.0
+                } else {
+                    0.0
+                };
+                target.add_component_immediately(TestMob::new(&target, 100, speed));
+            }
+        }
+        fixture
+            .context
+            .get_game_session_data()
+            .push_game_object(target.clone());
+        target
+    }
+
+    fn damage_taken(target: &GameObject) -> i32 {
+        let mob = target.get_component::<dyn Mob>().unwrap();
+        mob.get_max_hp() - mob.get_hp()
+    }
+
+    #[test]
+    fn prioritizes_units_before_buildings_and_players_for_charge() {
+        let fixture = set_up();
+        target(
+            &fixture,
+            TargetCategory::Player,
+            Vector3::new(0.5, 0.0, 0.0),
+        );
+        target(
+            &fixture,
+            TargetCategory::Building,
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let unit = target(&fixture, TargetCategory::Unit, Vector3::new(5.0, 0.0, 0.0));
+
+        let detector = fixture.mob.get_objective_detector().unwrap();
+
+        assert!(Rc::ptr_eq(&detector.detect(&fixture.stag).unwrap(), &unit));
+    }
+
+    #[test]
+    fn treats_enemy_player_as_panic_threat_but_not_building() {
+        let fixture = set_up();
+        target(
+            &fixture,
+            TargetCategory::Building,
+            Vector3::new(0.25, 0.0, 0.0),
+        );
+        let player = target(
+            &fixture,
+            TargetCategory::Player,
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+
+        let detector = fixture.mob.get_threat_detector().unwrap();
+
+        assert!(Rc::ptr_eq(
+            &detector.detect(&fixture.stag).unwrap(),
+            &player
+        ));
+    }
+
+    #[test]
+    fn enters_panic_immediately_after_charge_impact() {
+        let fixture = set_up();
+        let target = target(&fixture, TargetCategory::Unit, Vector3::ZERO);
+        fixture.mob.set_target(Some(target.clone()));
+        fixture.mob.set_panic_cooldown_remaining(10.0);
+        fixture.mob.set_state(fixture.mob.charge_state());
+
+        fixture.mob.update();
+
+        assert!(fixture.mob.state_machine().is_in_state::<PanicState>());
+        // tier 1: damage 10 * 1
+        assert_eq!(damage_taken(&target), 10);
+    }
+
+    #[test]
+    fn damages_an_enemy_when_colliding_during_charge_and_does_not_hit_again() {
+        let fixture = set_up();
+        let target = target(&fixture, TargetCategory::Unit, Vector3::new(5.0, 0.0, 0.0));
+        let collided_enemy = target_with_recording_damageable(&fixture, 0.25);
+        fixture.mob.set_target(Some(target));
+        fixture.mob.set_state(fixture.mob.charge_state());
+
+        fixture.mob.on_collision_with_enemy(&collided_enemy);
+        fixture.mob.update();
+        fixture.mob.on_collision_with_enemy(&collided_enemy);
+
+        let recorder = collided_enemy
+            .get_component::<RecordingDamageable>()
+            .unwrap();
+        assert_eq!(recorder.hits.borrow().len(), 1);
+        assert!(fixture.mob.state_machine().is_in_state::<PanicState>());
+    }
+
+    #[test]
+    fn ignores_enemy_collision_outside_charge() {
+        let fixture = set_up();
+        let collided_enemy = target_with_recording_damageable(&fixture, 0.25);
+
+        fixture.mob.on_collision_with_enemy(&collided_enemy);
+
+        let recorder = collided_enemy
+            .get_component::<RecordingDamageable>()
+            .unwrap();
+        assert!(recorder.hits.borrow().is_empty());
+    }
+
+    #[test]
+    fn resumes_charge_when_panic_flee_hits_wall() {
+        let fixture = set_up();
+        let target = target(&fixture, TargetCategory::Unit, Vector3::new(5.0, 0.0, 0.0));
+        let wall = detached(
+            &fixture.context,
+            Master::None,
+            PrefabType::Wall,
+            Vector3::ZERO,
+        );
+        fixture.mob.set_target(Some(target.clone()));
+        fixture.mob.set_state(fixture.mob.panic_state(target));
+        assert_eq!(fixture.stag.get_status(), Status::Hindered);
+
+        Collidable::on_collision(fixture.mob.as_ref(), &wall);
+
+        assert!(fixture.mob.state_machine().is_in_state::<ChargeState>());
+        assert_eq!(fixture.mob.get_panic_cooldown_remaining(), 10.0);
+        assert_eq!(fixture.stag.get_status(), Status::Move);
+    }
+
+    #[test]
+    fn rounds_the_impact_damage_like_java() {
+        assert_eq!(java_round(12.5), 13);
+        assert_eq!(java_round(-12.5), -12);
+        assert_eq!(java_round(12.4), 12);
+    }
+
+    // Java mocks a Damageable on the collided enemy; a recording one stands in.
+    fn target_with_recording_damageable(fixture: &Fixture, x: f32) -> GameObjectRef {
+        let enemy = detached(
+            &fixture.context,
+            Master::RightPlayer,
+            PrefabType::RockSlime,
+            Vector3::new(x, 0.0, 0.0),
+        );
+        enemy.add_component_immediately(RecordingDamageable::new(&enemy));
+        enemy
+    }
+}

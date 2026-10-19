@@ -1,0 +1,36 @@
+// Ported from J/game/domain/bot, plus the sim-side values the Java bot reads from other packages
+// (persona, magic access, clock).
+pub mod blast_target_selector;
+pub mod board_value;
+pub mod bot_action;
+pub mod bot_agent;
+pub mod bot_brain;
+pub mod bot_capability;
+pub mod bot_clock;
+pub mod bot_decision_source;
+pub mod bot_emote_director;
+pub mod bot_eye;
+pub mod bot_magic;
+pub mod bot_persona;
+pub mod bot_side_util;
+pub mod bot_skill;
+pub mod bot_spell_stats;
+pub mod bot_visible_object;
+pub mod card_role;
+pub mod cast_deadline;
+pub mod deck_profile;
+pub mod enemy_threat;
+pub mod game_planner;
+pub mod hospitality_director;
+pub mod lethal_rule;
+pub mod mob_cluster_combo_rule;
+pub mod motion_tracker;
+pub mod placement_planner;
+pub mod priority_rule;
+pub mod rule_decision_source;
+pub mod scored_play;
+pub mod seed_spirit_combo_rule;
+pub mod summon_relevance;
+pub mod think_context;
+pub mod threat_assessment;
+pub mod unit_catalogue;
