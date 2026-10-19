@@ -109,37 +109,18 @@ fn proximity_weight(threat: &EnemyThreat) -> f64 {
 mod tests {
     use super::*;
     use crate::game::config::game_config;
-    use crate::game::domain::attack_info::AttackInfo;
     use crate::game::domain::object::component::mob::mob::Mob;
-    use crate::game::domain::object::component::{Component, ComponentBase};
+    use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
     use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
     use crate::game::dto::Status;
     use crate::game::service::game_context::GameContext;
-    use std::cell::Cell;
-    use std::rc::Rc;
 
     const DEFENDED: Vector3 = game_config::LEFT_PLAYER_POSITION;
 
-    struct TestMob {
-        base: ComponentBase,
-        hp: Cell<i32>,
-    }
-
-    impl Component for TestMob {
-        fn base(&self) -> &ComponentBase {
-            &self.base
-        }
-        crate::component_interfaces!(Mob);
-    }
-
-    impl Mob for TestMob {
-        fn apply_damage(&self, _attack_info: AttackInfo) {}
-    }
-
     fn mob_hp(game_object: &GameObject) -> Option<i32> {
         game_object
-            .get_component::<TestMob>()
-            .map(|mob| mob.hp.get())
+            .get_component::<dyn Mob>()
+            .map(|mob| mob.get_hp())
     }
 
     fn enemy(
@@ -219,10 +200,9 @@ mod tests {
             Vector3::new(6.0, 0.0, 5.0),
             Status::Idle,
         );
-        wounded.add_component(Rc::new(TestMob {
-            base: ComponentBase::new(&wounded),
-            hp: Cell::new(7),
-        }));
+        let mob = DummyMob::new(&wounded, 10);
+        mob.mob_base().set_hp(7);
+        wounded.add_component(mob);
         wounded.flush_components();
 
         let threats =
