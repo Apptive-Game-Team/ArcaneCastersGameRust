@@ -1,5 +1,6 @@
 // Ported from J/game/domain.
 pub mod attack_info;
+pub mod bot;
 pub mod debug;
 pub mod game_session_data;
 pub mod magic;

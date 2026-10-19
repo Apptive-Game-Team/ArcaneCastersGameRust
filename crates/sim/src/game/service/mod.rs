@@ -1,4 +1,5 @@
 // Ported from J/game/service.
+pub mod bot;
 pub mod card_deck;
 pub mod game_action_queue;
 pub mod game_context;
