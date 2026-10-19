@@ -6,6 +6,7 @@ use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
+use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::{FrenzyImmune, SpeedHolder};
 use crate::game::domain::object::game_object::GameObject;
@@ -62,7 +63,8 @@ impl Component for ManaWellMob {
         SpeedHolder,
         GaugeComponent,
         PveHealthMob,
-        FrenzyImmune
+        FrenzyImmune,
+        MindControlImmune,
     );
 }
 
@@ -77,6 +79,7 @@ impl Mob for ManaWellMob {
 }
 
 impl FrenzyImmune for ManaWellMob {}
+impl MindControlImmune for ManaWellMob {}
 
 crate::impl_mob_damageable!(ManaWellMob);
 crate::impl_mob_traits!(ManaWellMob);

@@ -3,19 +3,20 @@
 //! `Spawner` directly.
 //!
 //! `remove_lifetime_components` and `add_shield` use the real [`TimedSelfDestroyer`] and
-//! [`PveShieldComponent`]. `Spawner` is a magic-track class that is not part of this module, so
-//! the spawner half goes through [`SpawnerFactory`], which the magic track implements and the
-//! session setup injects:
+//! [`PveShieldComponent`]. The spawner half goes through [`SpawnerFactory`], so tests can swap
+//! it; [`MagicSpawnerFactory`] is the real one over the magic track's `Spawner`:
 //!
 //! ```ignore
-//! let components = PveScenarioComponentsImpl::new(Rc::new(spawner_factory));
-//! installer.set_components(Rc::new(components));
+//! installer.set_components(Rc::new(PveScenarioComponentsImpl::standard()));
 //! ```
 
 use std::rc::Rc;
 
+use tracing::warn;
+
 use super::pve_shield_component::PveShieldComponent;
 use crate::game::domain::object::component::component::is_instance;
+use crate::game::domain::object::component::magic::spawner::Spawner;
 use crate::game::domain::object::component::timed_self_destroyer::TimedLifetime;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -47,6 +48,45 @@ pub struct PveScenarioComponentsImpl {
 impl PveScenarioComponentsImpl {
     pub fn new(spawners: Rc<dyn SpawnerFactory>) -> Self {
         Self { spawners }
+    }
+
+    /// With the real [`MagicSpawnerFactory`].
+    pub fn standard() -> Self {
+        Self::new(Rc::new(MagicSpawnerFactory))
+    }
+}
+
+/// [`SpawnerFactory`] over the real `Spawner`.
+pub struct MagicSpawnerFactory;
+
+impl SpawnerFactory for MagicSpawnerFactory {
+    fn remove_spawner(&self, game_object: &GameObjectRef) {
+        if let Some(existing) = game_object.get_component::<Spawner>() {
+            game_object.remove_component(existing.as_ref());
+        }
+    }
+
+    fn add_spawner(
+        &self,
+        game_object: &GameObjectRef,
+        prefab_type: Option<PrefabType>,
+        interval_seconds: f32,
+        count: i32,
+    ) {
+        // Java passes a null prefab type through and the spawner fails on its first spawn; the
+        // Rust Spawner needs a type, so a spawner without one is not added at all.
+        let Some(prefab_type) = prefab_type else {
+            warn!("[PveScenario] spawner without a prefab type skipped");
+            return;
+        };
+        game_object.add_component(Spawner::with_options(
+            game_object,
+            0,
+            prefab_type,
+            interval_seconds,
+            false,
+            count,
+        ));
     }
 }
 

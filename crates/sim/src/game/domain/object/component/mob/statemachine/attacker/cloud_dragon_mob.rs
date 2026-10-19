@@ -176,6 +176,7 @@ crate::impl_behavior_mob_traits!(CloudDragonMob);
 mod tests {
     use super::*;
     use crate::game::domain::object::component::test_support::{context, detached};
+    use crate::game::domain::object::vector3::Vector3;
     use crate::game::dto::Master;
 
     #[test]

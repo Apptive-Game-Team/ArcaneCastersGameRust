@@ -12,6 +12,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::interval_attacker::IntervalAttacker;
+use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
 use crate::game::domain::object::component::mob::detector::detector::Detector;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
@@ -141,7 +142,8 @@ impl Component for Cannon {
         GaugeComponent,
         PveHealthMob,
         IntervalAttacker,
-        FrenzyImmune
+        FrenzyImmune,
+        MindControlImmune,
     );
 }
 
@@ -156,6 +158,7 @@ impl Mob for Cannon {
 }
 
 impl FrenzyImmune for Cannon {}
+impl MindControlImmune for Cannon {}
 
 crate::impl_mob_damageable!(Cannon);
 crate::impl_mob_traits!(Cannon);

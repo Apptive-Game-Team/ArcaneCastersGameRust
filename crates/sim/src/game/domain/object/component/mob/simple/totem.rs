@@ -10,6 +10,7 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
+use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::{FrenzyImmune, SpeedHolder};
 use crate::game::domain::object::game_object::GameObject;
@@ -100,7 +101,8 @@ impl Component for Totem {
         SpeedHolder,
         GaugeComponent,
         PveHealthMob,
-        FrenzyImmune
+        FrenzyImmune,
+        MindControlImmune,
     );
 }
 
@@ -115,6 +117,7 @@ impl Mob for Totem {
 }
 
 impl FrenzyImmune for Totem {}
+impl MindControlImmune for Totem {}
 
 crate::impl_mob_damageable!(Totem);
 crate::impl_mob_traits!(Totem);
