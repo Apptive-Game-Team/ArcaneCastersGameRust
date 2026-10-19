@@ -3,6 +3,7 @@ pub mod card_info_dto;
 pub mod effect;
 pub mod emote;
 pub mod frame;
+pub mod frame_message;
 pub mod input;
 pub mod lenient;
 pub mod magic_info_dto;
@@ -14,7 +15,6 @@ pub mod status;
 pub mod status_change_event;
 pub mod sync;
 pub mod updated_object_dto;
-pub mod wire;
 
 pub use effect::Effect;
 pub use emote::Emote;

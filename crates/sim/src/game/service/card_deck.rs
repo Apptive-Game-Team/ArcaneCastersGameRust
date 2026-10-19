@@ -6,6 +6,7 @@ use tracing::debug;
 
 use crate::game::domain::player_data::{MAX_CARD_NUM, PlayerData};
 use crate::game::domain::stat::Stat;
+use crate::game::dto::card_info_dto::CardInfoDto;
 use crate::game::util::collections;
 use crate::game::util::interval_timer::IntervalTimer;
 use crate::game::util::random::JavaRandom;
@@ -21,6 +22,12 @@ pub trait CardSink {
 impl CardSink for Vec<i64> {
     fn add_card(&mut self, magic_id: i64) {
         self.push(magic_id);
+    }
+}
+
+impl CardSink for CardInfoDto {
+    fn add_card(&mut self, magic_id: i64) {
+        CardInfoDto::add_card(self, magic_id);
     }
 }
 

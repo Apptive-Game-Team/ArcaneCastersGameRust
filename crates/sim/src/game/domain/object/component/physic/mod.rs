@@ -1,4 +1,5 @@
 // Ported from J/game/domain/object/component/physic.
+pub mod boulder_strike_knockback;
 pub mod circle_collider;
 pub mod circle_colliding_helper;
 pub mod collidable;
