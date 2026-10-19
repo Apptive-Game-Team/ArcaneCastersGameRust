@@ -11,6 +11,7 @@ pub mod effect;
 pub mod gauge_component;
 pub mod interval_attacker;
 pub mod item;
+pub mod magic;
 pub mod mob;
 pub mod mob_status_hooks;
 pub mod on_start_attacker;
