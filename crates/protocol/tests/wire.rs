@@ -1,5 +1,6 @@
 //! Wire-format tests. The fixtures are the Java contract files shared with the lobby.
 
+use ac_protocol::bot::domain::bot_brain_type::BotBrainType;
 use ac_protocol::bot::domain::bot_temperament::BotTemperament;
 use ac_protocol::bot::domain::bot_tier::BotTier;
 use ac_protocol::bot::dto::bot_persona_request_dto::BotPersonaRequestDto;
@@ -261,11 +262,29 @@ fn bot_persona_dtos() {
         enabled: true,
         hospitality: false,
         temperament: Some(BotTemperament::Warm),
+        brain_type: BotBrainType::Rule,
+        llm_model: None,
     };
     assert_eq!(
         serde_json::to_string(&response).unwrap(),
-        r#"{"userId":7,"name":"Rook","tier":"HOSPITALITY","thinkingTimeMs":800,"reactionIntervalFrames":6,"counterAggression":0.5,"enabled":true,"hospitality":false,"temperament":"WARM"}"#
+        r#"{"userId":7,"name":"Rook","tier":"HOSPITALITY","thinkingTimeMs":800,"reactionIntervalFrames":6,"counterAggression":0.5,"enabled":true,"hospitality":false,"temperament":"WARM","brainType":"RULE","llmModel":null}"#
     );
+    assert_eq!(request.brain_type, None);
+    assert_eq!(request.llm_model, None);
+
+    let with_brain: BotPersonaRequestDto = serde_json::from_str(
+        r#"{"userId":7,"name":"Rook","tier":"ELITE","brainType":"OPENROUTER","llmModel":"jev-pro"}"#,
+    )
+    .unwrap();
+    assert_eq!(with_brain.brain_type, Some(BotBrainType::Openrouter));
+    assert_eq!(with_brain.llm_model.as_deref(), Some("jev-pro"));
+    let json = serde_json::to_string(&BotPersonaResponseDto {
+        brain_type: BotBrainType::Jev,
+        llm_model: Some("m".into()),
+        ..response
+    })
+    .unwrap();
+    assert!(json.ends_with(r#""brainType":"JEV","llmModel":"m"}"#));
 }
 
 #[test]

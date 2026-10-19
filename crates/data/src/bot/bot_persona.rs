@@ -40,6 +40,53 @@ impl BotTier {
     }
 }
 
+/// Which decision maker plays a persona (`brain_type` column, varchar, not a Postgres enum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotBrainType {
+    Rule,
+    Jev,
+    Openrouter,
+}
+
+impl BotBrainType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rule => "RULE",
+            Self::Jev => "JEV",
+            Self::Openrouter => "OPENROUTER",
+        }
+    }
+
+    /// `fromDatabase`: a blank or unknown value plays as `Rule`, so a row written by a newer
+    /// admin build never stops a bot from playing.
+    pub fn from_database(value: Option<&str>) -> Self {
+        let Some(value) = value else {
+            return Self::Rule;
+        };
+        match value.trim().to_uppercase().as_str() {
+            "JEV" => Self::Jev,
+            "OPENROUTER" => Self::Openrouter,
+            _ => Self::Rule,
+        }
+    }
+
+    pub fn uses_llm(self) -> bool {
+        self != Self::Rule
+    }
+}
+
+/// Longest model name the `llm_model` column holds, counted in UTF-16 units like Java's
+/// `String.length()`.
+pub const LLM_MODEL_MAX_LENGTH: usize = 100;
+
+/// The model name, trimmed; blank means the provider default and comes back as `None`.
+pub fn normalize_llm_model(llm_model: Option<&str>) -> Option<String> {
+    llm_model
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BotTemperament {
     Warm,
@@ -85,6 +132,8 @@ pub struct BotPersona {
     pub enabled: bool,
     pub hospitality: bool,
     pub temperament: BotTemperament,
+    pub brain_type: BotBrainType,
+    pub llm_model: Option<String>,
 }
 
 impl BotPersona {
@@ -100,7 +149,17 @@ impl BotPersona {
             enabled: true,
             hospitality: false,
             temperament: BotTemperament::Warm,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         }
+    }
+
+    pub fn normalized_brain_type(&self) -> BotBrainType {
+        self.brain_type
+    }
+
+    pub fn normalized_llm_model(&self) -> Option<String> {
+        normalize_llm_model(self.llm_model.as_deref())
     }
 
     pub fn normalized_reaction_interval_frames(&self) -> i32 {
@@ -130,6 +189,8 @@ pub struct BotPersonaRequest {
     pub enabled: Option<bool>,
     pub hospitality: Option<bool>,
     pub temperament: Option<BotTemperament>,
+    pub brain_type: Option<BotBrainType>,
+    pub llm_model: Option<String>,
 }
 
 /// `BotParticipant.isBot`
@@ -176,6 +237,32 @@ mod tests {
             );
         }
         assert!(BotTier::parse("nope").is_err());
+    }
+
+    #[test]
+    fn unknown_stored_brain_types_play_as_rule() {
+        assert_eq!(BotBrainType::from_database(None), BotBrainType::Rule);
+        assert_eq!(BotBrainType::from_database(Some(" ")), BotBrainType::Rule);
+        assert_eq!(BotBrainType::from_database(Some("GPT")), BotBrainType::Rule);
+        assert_eq!(
+            BotBrainType::from_database(Some("openrouter")),
+            BotBrainType::Openrouter
+        );
+        assert_eq!(
+            BotBrainType::from_database(Some(" jev ")),
+            BotBrainType::Jev
+        );
+        assert!(!BotBrainType::Rule.uses_llm() && BotBrainType::Jev.uses_llm());
+    }
+
+    #[test]
+    fn llm_model_is_trimmed_and_blank_is_none() {
+        assert_eq!(
+            normalize_llm_model(Some("  jev-pro ")).as_deref(),
+            Some("jev-pro")
+        );
+        assert_eq!(normalize_llm_model(Some("   ")), None);
+        assert_eq!(normalize_llm_model(None), None);
     }
 
     #[test]

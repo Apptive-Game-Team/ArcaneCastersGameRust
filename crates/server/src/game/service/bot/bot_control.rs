@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ac_data::bot::bot_persona::{
-    BotPersona as RecordedBotPersona, BotTemperament as RecordedTemperament,
-    BotTier as RecordedTier,
+    BotBrainType as RecordedBrainType, BotPersona as RecordedBotPersona,
+    BotTemperament as RecordedTemperament, BotTier as RecordedTier,
 };
 use ac_sim::game::domain::bot::bot_action::BotInputHandler;
 use ac_sim::game::domain::bot::bot_agent::{BotAgent, BotSession};
@@ -81,9 +81,12 @@ pub fn to_sim_persona(persona: RecordedBotPersona) -> BotPersona {
             RecordedTemperament::Timid => BotTemperament::Timid,
             RecordedTemperament::Stoic => BotTemperament::Stoic,
         },
-        // TODO(bot track): map the recorded brain_type and llm_model once ac-data carries them.
-        brain_type: BotBrainType::Rule,
-        llm_model: None,
+        brain_type: match persona.brain_type {
+            RecordedBrainType::Rule => BotBrainType::Rule,
+            RecordedBrainType::Jev => BotBrainType::Jev,
+            RecordedBrainType::Openrouter => BotBrainType::Openrouter,
+        },
+        llm_model: persona.llm_model,
     }
 }
 

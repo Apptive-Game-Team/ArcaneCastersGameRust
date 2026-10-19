@@ -4,10 +4,12 @@
 //! `block_on`, so it must run on a thread outside the runtime (a session thread, a
 //! `spawn_blocking` thread). There is no runtime per session.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
 use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest};
+use ac_data::bot::llm_api_key_repository::{self, StoredLlmKey};
 use ac_data::deck::deck_repository::{self, CardsDto};
 use ac_data::game::mmr_service::{self, ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
@@ -153,8 +155,31 @@ impl GameStore for PostgresGameStore {
         self.block_on(bot_persona_service::find_all(&self.pool))
     }
 
-    fn find_enabled_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
-        self.block_on(bot_persona_service::find_enabled(&self.pool))
+    fn find_matchable_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
+        self.block_on(bot_persona_service::find_matchable(&self.pool))
+    }
+
+    fn find_mmr_by_user_ids(&self, user_ids: &[i64]) -> DataResult<HashMap<i64, i32>> {
+        self.block_on(bot_persona_service::find_mmr_by_user_ids(
+            &self.pool, user_ids,
+        ))
+    }
+
+    fn find_llm_stored_key(&self, provider: &str) -> DataResult<Option<StoredLlmKey>> {
+        self.block_on(llm_api_key_repository::find_stored_key(
+            &self.pool, provider,
+        ))
+    }
+
+    fn mark_llm_key_unavailable(
+        &self,
+        provider: &str,
+        minutes: i64,
+        reason: &str,
+    ) -> DataResult<u64> {
+        self.block_on(llm_api_key_repository::mark_unavailable(
+            &self.pool, provider, minutes, reason,
+        ))
     }
 
     fn find_bot_persona(&self, user_id: i64) -> DataResult<Option<BotPersona>> {

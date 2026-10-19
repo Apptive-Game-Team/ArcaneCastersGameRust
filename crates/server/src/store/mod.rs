@@ -10,7 +10,10 @@
 pub mod postgres_game_store;
 
 use ac_data::DataResult;
+use std::collections::HashMap;
+
 use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest};
+use ac_data::bot::llm_api_key_repository::StoredLlmKey;
 use ac_data::deck::deck_repository::CardsDto;
 use ac_data::game::mmr_service::{ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
@@ -80,7 +83,11 @@ pub trait GameStore: Send + Sync {
     // ---- BotPersonaService ----
 
     fn find_all_bot_personas(&self) -> DataResult<Vec<BotPersona>>;
-    fn find_enabled_bot_personas(&self) -> DataResult<Vec<BotPersona>>;
+    /// Enabled, not hospitality, and either the rule brain or an LLM brain whose provider key is
+    /// not currently unavailable (`findMatchable`).
+    fn find_matchable_bot_personas(&self) -> DataResult<Vec<BotPersona>>;
+    /// Mmr per user id for the ids that have a `users` row; the others are left out.
+    fn find_mmr_by_user_ids(&self, user_ids: &[i64]) -> DataResult<HashMap<i64, i32>>;
     fn find_bot_persona(&self, user_id: i64) -> DataResult<Option<BotPersona>>;
     /// `findByParticipantIdOrDefault`.
     fn find_bot_persona_or_default(&self, participant_id: i64) -> DataResult<BotPersona>;
@@ -91,6 +98,17 @@ pub trait GameStore: Send + Sync {
         request: &BotPersonaRequest,
     ) -> DataResult<BotPersona>;
     fn delete_bot_persona(&self, user_id: i64) -> DataResult<()>;
+
+    // ---- LlmApiKeyRepository ----
+
+    fn find_llm_stored_key(&self, provider: &str) -> DataResult<Option<StoredLlmKey>>;
+    /// Marks the provider's key unavailable for `minutes` from now; returns the rows changed.
+    fn mark_llm_key_unavailable(
+        &self,
+        provider: &str,
+        minutes: i64,
+        reason: &str,
+    ) -> DataResult<u64>;
 
     // ---- ServerStatusService ----
 

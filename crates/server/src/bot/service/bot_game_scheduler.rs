@@ -1,14 +1,14 @@
 //! Port of `J/bot/service/BotGameScheduler.java`: keeps a number of bot-versus-bot practice
 //! matches running while the server is otherwise idle.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use ac_data::bot::bot_persona::BotPersona;
 use ac_data::server::server_repository::ServerState;
 use ac_protocol::common::SessionType;
 use ac_protocol::session::dto::session_dto::SessionDto;
-use ac_sim::game::util::collections::shuffle;
-use ac_sim::game::util::random::JavaRandom;
+use ac_sim::game::util::random::{JavaRandom, RandomGenerator};
 use tracing::{info, warn};
 
 use crate::bot::config::bot_auto_match_properties::BotAutoMatchProperties;
@@ -16,16 +16,24 @@ use crate::session::service::session_service::SessionService;
 use crate::store::GameStore;
 
 const SESSION_PREFIX: &str = "bot-auto-";
+/// Same default as `MmrService` for a bot without a `users` row.
+const DEFAULT_MMR: i32 = 1000;
 
 /// What the scheduler creates sessions through; the session service in production.
 pub trait BotSessionCreator: Send + Sync {
     fn active_sessions(&self) -> usize;
+    /// `SessionService.getParticipantUserIds`.
+    fn participant_user_ids(&self) -> HashSet<i64>;
     fn create_session(&self, session_dto: &SessionDto) -> Result<(), String>;
 }
 
 impl BotSessionCreator for Arc<SessionService> {
     fn active_sessions(&self) -> usize {
         self.get_active_sessions()
+    }
+
+    fn participant_user_ids(&self) -> HashSet<i64> {
+        self.get_participant_user_ids()
     }
 
     fn create_session(&self, session_dto: &SessionDto) -> Result<(), String> {
@@ -79,20 +87,29 @@ impl BotGameScheduler {
             return;
         }
 
-        let bots = match self.store.find_enabled_bot_personas() {
+        let matchable = match self.store.find_matchable_bot_personas() {
             Ok(bots) => bots,
             Err(failure) => {
                 warn!("[BotGameScheduler] Can't read the bot personas: {failure}");
                 return;
             }
         };
-        if bots.len() < 2 {
+        if matchable.len() < 2 {
             warn!(
-                "[BotGameScheduler] Need at least two enabled bot personas. enabledCount={}",
-                bots.len()
+                "[BotGameScheduler] Need at least two matchable bot personas. matchableCount={}",
+                matchable.len()
             );
             return;
         }
+        let candidate_ids: Vec<i64> = matchable.iter().map(|bot| bot.user_id).collect();
+        let mmr_by_user_id = match self.store.find_mmr_by_user_ids(&candidate_ids) {
+            Ok(mmr) => mmr,
+            Err(failure) => {
+                warn!("[BotGameScheduler] Can't read the bot mmr: {failure}");
+                return;
+            }
+        };
+        let mut busy_user_ids = self.sessions.participant_user_ids();
 
         // Ramp up over several sweeps instead of creating the whole shortfall in one go. Each
         // session costs a deck query, a record insert, an object graph and a thread start, all
@@ -100,7 +117,30 @@ impl BotGameScheduler {
         let sessions_this_sweep =
             missing_games.min(i64::from(self.properties.max_sessions_per_sweep));
         for _ in 0..sessions_this_sweep {
-            if !self.create_bot_game(&bots) {
+            // Free bots are preferred, but with fewer than two of them the pool is every matchable
+            // bot: a server asked for more bot games than it has bot pairs must still reach its
+            // target.
+            let free: Vec<BotPersona> = matchable
+                .iter()
+                .filter(|bot| !busy_user_ids.contains(&bot.user_id))
+                .cloned()
+                .collect();
+            let pool = if free.len() >= 2 { &free } else { &matchable };
+            let (left_bot, right_bot) = {
+                let mut random = self
+                    .random
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                pick_pair(
+                    pool,
+                    &mmr_by_user_id,
+                    self.properties.nearest_opponent_count,
+                    &mut |bound| random.next_int_bound(bound as i32) as usize,
+                )
+            };
+            busy_user_ids.insert(left_bot.user_id);
+            busy_user_ids.insert(right_bot.user_id);
+            if !self.create_bot_game(&left_bot, &right_bot) {
                 return;
             }
         }
@@ -130,18 +170,7 @@ impl BotGameScheduler {
     }
 
     /// False when the session could not be created; Java's exception ends the sweep there.
-    fn create_bot_game(&self, bots: &[BotPersona]) -> bool {
-        let mut shuffled_bots = bots.to_vec();
-        {
-            let mut random = self
-                .random
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            shuffle(&mut shuffled_bots, &mut *random);
-        }
-
-        let left_bot = &shuffled_bots[0];
-        let right_bot = &shuffled_bots[1];
+    fn create_bot_game(&self, left_bot: &BotPersona, right_bot: &BotPersona) -> bool {
         let session_dto = SessionDto {
             session_id: Some(format!("{SESSION_PREFIX}{}", uuid::Uuid::new_v4())),
             uid1: Some(left_bot.user_id),
@@ -166,4 +195,37 @@ impl BotGameScheduler {
         );
         true
     }
+}
+
+/// Picks the first bot at random, then its opponent at random among the `nearest_count` other
+/// bots closest to it in MMR. A bot without an mmr entry counts as 1000. Returns
+/// `(first, opponent)`; `candidates` needs at least two bots. `random` is `nextInt(bound)`.
+pub fn pick_pair(
+    candidates: &[BotPersona],
+    mmr_by_user_id: &HashMap<i64, i32>,
+    nearest_count: i32,
+    random: &mut dyn FnMut(usize) -> usize,
+) -> (BotPersona, BotPersona) {
+    let first = candidates[random(candidates.len())].clone();
+    let first_mmr = mmr_of(&first, mmr_by_user_id);
+    let mut others: Vec<&BotPersona> = candidates
+        .iter()
+        .filter(|bot| bot.user_id != first.user_id)
+        .collect();
+    others.sort_by_key(|bot| {
+        (
+            (i64::from(mmr_of(bot, mmr_by_user_id)) - i64::from(first_mmr)).abs(),
+            bot.user_id,
+        )
+    });
+    others.truncate(nearest_count.max(0) as usize);
+    let opponent = others[random(others.len())].clone();
+    (first, opponent)
+}
+
+fn mmr_of(bot: &BotPersona, mmr_by_user_id: &HashMap<i64, i32>) -> i32 {
+    mmr_by_user_id
+        .get(&bot.user_id)
+        .copied()
+        .unwrap_or(DEFAULT_MMR)
 }
