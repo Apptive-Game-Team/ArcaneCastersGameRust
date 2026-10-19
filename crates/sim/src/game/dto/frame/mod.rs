@@ -1,0 +1,10 @@
+pub mod created_object_dto;
+pub mod emote_frame_dto;
+pub mod frame_info_dto;
+pub mod game_event_dto;
+pub mod gauge_category;
+pub mod gauge_dto;
+pub mod objects_info_dto;
+pub mod projectile;
+pub mod snapshot_object_dto;
+pub mod snapshot_response_dto;

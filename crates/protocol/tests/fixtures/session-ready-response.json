@@ -1,0 +1,9 @@
+{
+  "attemptId": "attempt-1",
+  "sessionId": "session-1",
+  "ready": true,
+  "serverUrl": "http://localhost:7777",
+  "webSocketUrl": "http://localhost:7777/ws",
+  "instanceId": "00000000-0000-0000-0000-000000000001",
+  "mapType": "GRASSLAND"
+}
