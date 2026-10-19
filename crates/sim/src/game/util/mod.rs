@@ -10,6 +10,7 @@ pub mod java_math;
 pub mod panics;
 pub mod physics;
 pub mod random;
+pub mod raycast_hit;
 pub mod simple_physics;
 pub mod snapshot_mapper;
 pub mod source_key;

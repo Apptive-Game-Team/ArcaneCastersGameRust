@@ -1,4 +1,6 @@
 // Ported from J/game/domain/object/prefab/implement/nature.
+pub mod bean_prefab_initializer;
+pub mod bean_shooter_prefab_initializer;
 pub mod giant_vine_prefab_initializer;
 pub mod leaf_field_prefab_initializer;
 pub mod leaf_slime_prefab_initializer;
@@ -11,6 +13,14 @@ use std::sync::Arc;
 use crate::game::domain::object::prefab::prefab_provider::PrefabProvider;
 
 pub fn register(provider: &mut PrefabProvider) {
+    provider.register(
+        "bean_prefab",
+        Arc::new(bean_prefab_initializer::BeanPrefabInitializer),
+    );
+    provider.register(
+        "bean_shooter_prefab",
+        Arc::new(bean_shooter_prefab_initializer::BeanShooterPrefabInitializer),
+    );
     provider.register(
         "giant_vine_prefab",
         Arc::new(giant_vine_prefab_initializer::GiantVinePrefabInitializer),

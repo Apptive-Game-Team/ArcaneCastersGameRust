@@ -454,6 +454,15 @@ mod tests {
             Vec::new()
         }
 
+        fn raycast_all(
+            &self,
+            _origin: Vector3,
+            _direction: Vector3,
+            _max_distance: f32,
+        ) -> Vec<crate::game::util::raycast_hit::RaycastHit> {
+            Vec::new()
+        }
+
         fn overlap_box_all(&self, _center: Vector3, _size: Vector3) -> Vec<GameObjectRef> {
             Vec::new()
         }

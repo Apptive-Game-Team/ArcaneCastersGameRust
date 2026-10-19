@@ -53,6 +53,36 @@ pub type Behavior = Rc<dyn Fn(&GameObjectRef) -> bool>;
 /// listed in their `component_interfaces!`.
 pub trait AsBehaviorMob: Mob {
     fn as_behavior_mob(&self) -> &BehaviorMob;
+
+    /// `attackRangeFor(target)`: the range this mob attacks `target` from. A mob that carries one
+    /// weapon uses the same range for every target; a mob with separate ground and air weapons
+    /// overrides this so the move and attack states close in to the weapon the target calls for.
+    fn attack_range_for(&self, _target: &GameObject) -> f32 {
+        self.as_behavior_mob().get_attack_range()
+    }
+
+    /// `isValidTarget(target)`, which a subclass may override. The default is
+    /// [`BehaviorMob::super_is_valid_target`].
+    fn is_valid_target(&self, target: Option<&GameObject>) -> bool {
+        self.as_behavior_mob().super_is_valid_target(target)
+    }
+
+    /// `setState(next)`, which a subclass may override. The default is
+    /// [`BehaviorMob::super_set_state`].
+    fn set_state(&self, next: Rc<dyn State>) {
+        self.as_behavior_mob().super_set_state(next);
+    }
+
+    /// `setIdle()`, which a subclass may override. The default is [`BehaviorMob::super_set_idle`].
+    fn set_idle(&self) {
+        self.as_behavior_mob().super_set_idle();
+    }
+
+    /// `setStun(duration)`, which a subclass may override. The default is
+    /// [`BehaviorMob::super_set_stun`].
+    fn set_stun(&self, duration: f32) {
+        self.as_behavior_mob().super_set_stun(duration);
+    }
 }
 
 pub struct BehaviorMob {
@@ -264,7 +294,16 @@ impl BehaviorMob {
         self.behavior.borrow().clone()
     }
 
+    /// `setState(next)`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_state(&self, new_state: Rc<dyn State>) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_state(&*this, new_state),
+            None => self.super_set_state(new_state),
+        }
+    }
+
+    /// `StateMachineMob.setState`, what `super.setState(next)` reaches.
+    pub fn super_set_state(&self, new_state: Rc<dyn State>) {
         self.state_machine.set_state(new_state);
     }
 
@@ -276,8 +315,16 @@ impl BehaviorMob {
         self.mob_base().speed().borrow().total()
     }
 
-    /// `setState(new IdleState())`.
+    /// `setIdle()`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_idle(&self) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_idle(&*this),
+            None => self.super_set_idle(),
+        }
+    }
+
+    /// `BehaviorMob.setIdle`: `setState(new IdleState())`.
+    pub fn super_set_idle(&self) {
         self.set_state(Rc::new(IdleState::new(self.this.clone())));
     }
 
@@ -291,7 +338,16 @@ impl BehaviorMob {
         self.set_state(Rc::new(AttackState::new(self.this.clone())));
     }
 
+    /// `setStun(duration)`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_stun(&self, duration: f32) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_stun(&*this, duration),
+            None => self.super_set_stun(duration),
+        }
+    }
+
+    /// `BehaviorMob.setStun`: `setState(new StunState(duration))`.
+    pub fn super_set_stun(&self, duration: f32) {
         self.set_state(Rc::new(StunState::new(self.this.clone(), duration)));
     }
 
@@ -328,7 +384,16 @@ impl BehaviorMob {
         self.target_radius.set(0.0);
     }
 
+    /// `isValidTarget(target)`, dispatched to the outermost component as Java's virtual call is.
     pub fn is_valid_target(&self, target: Option<&GameObject>) -> bool {
+        match self.this.upgrade() {
+            Some(this) => this.is_valid_target(target),
+            None => self.super_is_valid_target(target),
+        }
+    }
+
+    /// `BehaviorMob.isValidTarget`, what `super.isValidTarget(target)` reaches.
+    pub fn super_is_valid_target(&self, target: Option<&GameObject>) -> bool {
         let Some(target) = target else {
             return false;
         };
@@ -642,7 +707,11 @@ impl State for MoveState {
 
         // Range is checked before the path bookkeeping: a mob that walks onto the last path point
         // would otherwise drop back to idle without ever testing whether it can attack.
-        if mob.within_attack_range((mob.get_attack_range() - 0.1).max(0.0)) {
+        let attack_range = mob.get_target().map_or_else(
+            || mob.get_attack_range(),
+            |target| owner.attack_range_for(&target),
+        );
+        if mob.within_attack_range((attack_range - 0.1).max(0.0)) {
             mob.set_attack();
             return;
         }
@@ -807,7 +876,11 @@ impl State for AttackState {
         let delta_time = delta_time_of(mob);
         self.timer.set(self.timer.get() + delta_time);
         let attack_interval = mob.get_attack_interval().borrow().total();
-        if !mob.within_attack_range(mob.get_attack_range()) {
+        let attack_range = mob.get_target().map_or_else(
+            || mob.get_attack_range(),
+            |target| owner.attack_range_for(&target),
+        );
+        if !mob.within_attack_range(attack_range) {
             mob.set_move();
         } else if self.timer.get() > attack_interval {
             self.timer.set(IntervalTimer::carry_over(

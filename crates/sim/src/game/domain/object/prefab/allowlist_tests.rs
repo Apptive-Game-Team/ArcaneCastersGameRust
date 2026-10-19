@@ -85,6 +85,7 @@ fn medium_remnant_sources() -> Vec<Box<dyn PrefabInitializer>> {
 
 fn small_remnant_sources() -> Vec<Box<dyn PrefabInitializer>> {
     vec![
+        Box::new(crate::game::domain::object::prefab::implement::misc::crater_carrier_prefab_initializer::CraterCarrierPrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::misc::rock_golem_prefab_initializer::RockGolemPrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::misc::ground_cannon_prefab_initializer::GroundCannonPrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::misc::ground_tower_prefab_initializer::GroundTowerPrefabInitializer),
@@ -180,6 +181,8 @@ fn every_misc_prefab_type_has_its_initializer_registered_under_the_java_bean_nam
     let provider = PrefabProvider::standard();
     for prefab_type in [
         PrefabType::AquaArcher,
+        PrefabType::ArcaneInfantry,
+        PrefabType::CraterCarrier,
         PrefabType::BubbleSpirit,
         PrefabType::ChainLightning,
         PrefabType::ChickenCommando,

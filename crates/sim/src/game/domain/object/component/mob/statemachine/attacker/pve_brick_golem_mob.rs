@@ -647,7 +647,8 @@ mod tests {
         let enemy = f.victim(Master::LeftPlayer, Vector3::new(7.0, 0.0, 5.0));
         object.add_component_immediately(RigidBody::new(&object, 10));
 
-        golem.set_stun(5.0);
+        // Status effects stun through StunnableBehavior, so the test does too.
+        StunnableBehavior::set_stun(&*golem, 5.0);
         f.tick(100);
 
         assert_eq!(object.get_position().x, GOLEM_POSITION.x);

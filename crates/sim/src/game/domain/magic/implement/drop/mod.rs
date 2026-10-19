@@ -7,6 +7,7 @@ pub mod leafair_magic;
 pub mod lightning_drop_magic;
 pub mod meteor_shower_magic;
 pub mod nature_drop_magic;
+pub mod rallying_totem_magic;
 pub mod rock_drop_magic;
 pub mod wind_drop_magic;
 
@@ -43,6 +44,10 @@ pub fn register(registry: &mut MagicRegistry) {
         Arc::new(nature_drop_magic::NatureDropMagic::default()),
     );
     registry.register(
+        "rallying_totem",
+        Arc::new(rallying_totem_magic::RallyingTotemMagic::new()),
+    );
+    registry.register(
         "rock_drop",
         Arc::new(rock_drop_magic::RockDropMagic::default()),
     );
@@ -70,6 +75,7 @@ mod tests {
             "rock_drop",
             "wind_drop",
             "chicken_commando",
+            "rallying_totem",
         ] {
             assert!(registry.contains_bean(bean_name), "{bean_name}");
         }

@@ -11,4 +11,7 @@ pub enum Status {
     Hindered,
     /// Lethally damaged but not removed yet (aerial mobs falling to the ground).
     Dying,
+    Deploying,
+    Deployed,
+    Recovering,
 }

@@ -2,9 +2,7 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
-use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
-use crate::game::domain::object::component::mob::simple::tower::Tower;
-use crate::game::domain::object::component::mob::statemachine::attacker::attack_mob::AttackMob;
+use crate::game::domain::object::component::mob::statemachine::attacker::towerback_mob::TowerbackMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
@@ -33,23 +31,15 @@ impl PrefabInitializer for TowerbackPrefabInitializer {
             false,
         ));
         game_object.set_element(ElementType::Rock);
-        game_object.add_component(AttackMob::new(
+        game_object.add_component(TowerbackMob::new(
             game_object,
             p.int_value(ParameterKey::Hp),
             p.float_value(ParameterKey::SubSpeed),
-            TargetMask::Ground.bit(),
             p.int_value(ParameterKey::SubDamage),
-            p.float_value(ParameterKey::AttackInterval),
             p.float_value(ParameterKey::SubAttackRange),
-        ));
-        // The 0.2 selects Java's `Tower(go, damage, mask, attackDuration, attackInterval, attackRange)`.
-        game_object.add_component(Tower::new_with_duration(
-            game_object,
             p.int_value(ParameterKey::Damage),
-            TargetMask::Air.bit(),
-            0.2,
-            p.float_value(ParameterKey::AttackInterval),
             p.float_value(ParameterKey::AttackRange),
+            p.float_value(ParameterKey::AttackInterval),
         ));
         game_object.add_component(CommonEffectReceiver::new(game_object));
     }

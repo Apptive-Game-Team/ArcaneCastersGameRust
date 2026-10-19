@@ -14,7 +14,7 @@ use ac_sim::game::dto::Master;
 use super::preview_capture::{PreviewCapture, PreviewClip, PreviewSetup};
 use super::representative_preview_scenarios::{mob, v};
 
-const AREA_UNITS: [&str; 11] = [
+const AREA_UNITS: [&str; 12] = [
     "tower",
     "bubble_spirit",
     "fire_spirit",
@@ -25,6 +25,7 @@ const AREA_UNITS: [&str; 11] = [
     "bomb_sprite",
     "firework_tower",
     "magma_spirit",
+    "crater_carrier",
     "titan_remnant",
 ];
 
@@ -91,6 +92,9 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
             "zap_mouse",
             "chicken_commando",
             "bomb_sprite",
+            "bean_shooter",
+            "arcane_infantry",
+            "crater_carrier",
             "ember_spirit_swarm",
             "seed_spirit_swarm",
             "fire_slime_nest",

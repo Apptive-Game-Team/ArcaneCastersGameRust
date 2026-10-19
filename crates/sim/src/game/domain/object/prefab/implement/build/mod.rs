@@ -6,7 +6,6 @@ pub mod electric_tower_prefab_initializer;
 pub mod firework_tower_prefab_initializer;
 pub mod grass_generator_prefab_initializer;
 pub mod life_tree_prefab_initializer;
-pub mod rallying_totem_prefab_initializer;
 pub mod repair_totem_prefab_initializer;
 pub mod rock_turret_prefab_initializer;
 pub mod shock_trap_prefab_initializer;
@@ -50,10 +49,6 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "life_tree_prefab",
         Arc::new(life_tree_prefab_initializer::LifeTreePrefabInitializer),
-    );
-    provider.register(
-        "rallying_totem_prefab",
-        Arc::new(rallying_totem_prefab_initializer::RallyingTotemPrefabInitializer),
     );
     provider.register(
         "repair_totem_prefab",

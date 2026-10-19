@@ -7,7 +7,6 @@ pub mod lightning_slime_nest_magic;
 pub mod mana_well_magic;
 pub mod nature_slime_nest_magic;
 pub mod pve_water_slime_nest_magic;
-pub mod rallying_totem_magic;
 pub mod repair_totem_magic;
 pub mod rock_slime_nest_magic;
 pub mod seed_nest_magic;
@@ -49,10 +48,6 @@ pub fn register(registry: &mut MagicRegistry) {
     registry.register(
         "pve_water_slime_nest",
         Arc::new(pve_water_slime_nest_magic::PveWaterSlimeNestMagic::new()),
-    );
-    registry.register(
-        "rallying_totem",
-        Arc::new(rallying_totem_magic::RallyingTotemMagic::new()),
     );
     registry.register(
         "repair_totem",

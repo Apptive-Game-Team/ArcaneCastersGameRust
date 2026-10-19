@@ -1,9 +1,12 @@
 // Ported from J/game/domain/magic/implement/spawn.
 pub mod abstract_spawn_magic;
 pub mod aqua_archer_magic;
+pub mod arcane_infantry_magic;
+pub mod bean_shooter_magic;
 pub mod bomb_sprite_magic;
 pub mod bubble_spirit_magic;
 pub mod cloud_dragon_magic;
+pub mod crater_carrier_magic;
 pub mod dimension_toad_magic;
 pub mod earth_call_magic;
 pub mod ember_spirit_swarm_magic;
@@ -120,4 +123,16 @@ pub fn register(registry: &mut MagicRegistry) {
         Arc::new(wind_spirit_magic::WIND_SPIRIT_MAGIC),
     );
     registry.register("zap_mouse", Arc::new(zap_mouse_magic::ZAP_MOUSE_MAGIC));
+    registry.register(
+        "bean_shooter",
+        Arc::new(bean_shooter_magic::BEAN_SHOOTER_MAGIC),
+    );
+    registry.register(
+        "arcane_infantry",
+        Arc::new(arcane_infantry_magic::ARCANE_INFANTRY_MAGIC),
+    );
+    registry.register(
+        "crater_carrier",
+        Arc::new(crater_carrier_magic::CRATER_CARRIER_MAGIC),
+    );
 }
