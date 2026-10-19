@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bot::domain::bot_brain_type::BotBrainType;
 use crate::bot::domain::bot_temperament::BotTemperament;
 use crate::bot::domain::bot_tier::BotTier;
 
@@ -16,4 +17,6 @@ pub struct BotPersonaResponseDto {
     pub enabled: bool,
     pub hospitality: bool,
     pub temperament: Option<BotTemperament>,
+    pub brain_type: BotBrainType,
+    pub llm_model: Option<String>,
 }

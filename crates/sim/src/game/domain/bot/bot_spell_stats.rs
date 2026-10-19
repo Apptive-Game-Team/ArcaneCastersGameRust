@@ -53,6 +53,20 @@ impl BotSpellStats {
             .get_value_or_default(key(magic), "damage", UNKNOWN_DAMAGE);
         if damage > 0.0 { damage } else { UNKNOWN_DAMAGE }
     }
+
+    /// Damage per target exactly as the parameters state it, or 0 when they state none. For
+    /// decisions that must not rest on [`UNKNOWN_DAMAGE`]'s guess.
+    pub fn stated_damage(&self, magic: &dyn BotMagic) -> f64 {
+        // Math.max(0.0, x): NaN stays NaN in Java; f64::max would drop it.
+        let damage = self
+            .parameters
+            .get_value_or_default(key(magic), "damage", 0.0);
+        if damage.is_nan() {
+            damage
+        } else {
+            damage.max(0.0)
+        }
+    }
 }
 
 // The same key MagicInputHandler reads the cast with, so the bot never prices a cast differently
@@ -63,7 +77,11 @@ fn key(magic: &dyn BotMagic) -> &str {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use crate::game::domain::bot::bot_magic::{BotMagic, BotMagicKind, SummonedBodies};
+    use std::sync::Arc;
+
+    use crate::game::domain::bot::bot_magic::{
+        BotMagic, BotMagicCatalog, BotMagicKind, MagicRef, SummonedBodies,
+    };
     use crate::game::domain::magic::element_type::ElementType;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
 
@@ -107,6 +125,36 @@ pub(crate) mod test_support {
                 class_name: class_name.to_string(),
                 ..Self::offensive(id, name)
             }
+        }
+    }
+
+    /// A catalogue that knows exactly the given magics, by id, and lists them in that order
+    /// (Java's mocked `DatabaseMagicParser` with `getMagic` and `getAllMagics` stubbed).
+    pub struct TestCatalog {
+        magics: Vec<MagicRef>,
+    }
+
+    impl TestCatalog {
+        pub fn new(magics: Vec<TestMagic>) -> Self {
+            Self {
+                magics: magics
+                    .into_iter()
+                    .map(|magic| Arc::new(magic) as MagicRef)
+                    .collect(),
+            }
+        }
+    }
+
+    impl BotMagicCatalog for TestCatalog {
+        fn get_magic(&self, magic_id: i64) -> Option<MagicRef> {
+            self.magics
+                .iter()
+                .find(|magic| magic.id() == magic_id)
+                .cloned()
+        }
+
+        fn get_all_magics(&self) -> Vec<MagicRef> {
+            self.magics.clone()
         }
     }
 

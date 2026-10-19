@@ -6,7 +6,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest, BotTemperament, BotTier};
+use ac_data::bot::bot_persona::{
+    BotBrainType, BotPersona, BotPersonaRequest, BotTemperament, BotTier,
+};
+use ac_data::bot::llm_api_key_repository::StoredLlmKey;
 use ac_data::deck::deck_repository::CardsDto;
 use ac_data::game::mmr_service::{ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
@@ -53,6 +56,10 @@ pub struct FakeGameStore {
     pub scenarios_finished: Mutex<Vec<(i64, Option<i64>)>>,
     pub match_results: Mutex<Vec<(i64, i64, ResultType)>>,
     pub personas: Mutex<Vec<BotPersona>>,
+    /// `users.mmr` rows; a user id missing here has no row.
+    pub mmr: Mutex<HashMap<i64, i32>>,
+    pub llm_keys: Mutex<HashMap<String, StoredLlmKey>>,
+    pub unavailable_marks: Mutex<Vec<(String, i64, String)>>,
     pub decks: Mutex<HashMap<i64, Vec<i64>>>,
     pub state: Mutex<Option<ServerState>>,
     pub status_writes: Mutex<Vec<ServerState>>,
@@ -111,6 +118,8 @@ pub fn persona(user_id: i64, name: &str, hospitality: bool) -> BotPersona {
         enabled: true,
         hospitality,
         temperament: BotTemperament::Warm,
+        brain_type: BotBrainType::Rule,
+        llm_model: None,
     }
 }
 
@@ -262,15 +271,57 @@ impl GameStore for FakeGameStore {
         Ok(self.personas.lock().unwrap().clone())
     }
 
-    fn find_enabled_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
+    /// Enabled and not hospitality; an LLM brain also needs an available key row.
+    fn find_matchable_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
+        self.call("find_matchable_bot_personas");
+        let keys = self.llm_keys.lock().unwrap();
         Ok(self
             .personas
             .lock()
             .unwrap()
             .iter()
-            .filter(|persona| persona.enabled)
+            .filter(|persona| persona.enabled && !persona.hospitality)
+            .filter(|persona| {
+                !persona.brain_type.uses_llm()
+                    || keys
+                        .get(persona.brain_type.as_str())
+                        .is_some_and(|key| !key.unavailable)
+            })
             .cloned()
             .collect())
+    }
+
+    fn find_mmr_by_user_ids(&self, user_ids: &[i64]) -> DataResult<HashMap<i64, i32>> {
+        self.call("find_mmr_by_user_ids");
+        let mmr = self.mmr.lock().unwrap();
+        Ok(user_ids
+            .iter()
+            .filter_map(|id| mmr.get(id).map(|value| (*id, *value)))
+            .collect())
+    }
+
+    fn find_llm_stored_key(&self, provider: &str) -> DataResult<Option<StoredLlmKey>> {
+        Ok(self.llm_keys.lock().unwrap().get(provider).cloned())
+    }
+
+    fn mark_llm_key_unavailable(
+        &self,
+        provider: &str,
+        minutes: i64,
+        reason: &str,
+    ) -> DataResult<u64> {
+        let mut keys = self.llm_keys.lock().unwrap();
+        let Some(key) = keys.get_mut(provider) else {
+            return Ok(0);
+        };
+        key.unavailable = true;
+        key.unavailable_reason = Some(reason.to_string());
+        self.unavailable_marks.lock().unwrap().push((
+            provider.to_string(),
+            minutes,
+            reason.to_string(),
+        ));
+        Ok(1)
     }
 
     fn find_bot_persona(&self, user_id: i64) -> DataResult<Option<BotPersona>> {
@@ -309,6 +360,8 @@ impl GameStore for FakeGameStore {
             enabled: request.enabled.unwrap_or(true),
             hospitality: request.hospitality.unwrap_or(false),
             temperament: request.temperament.unwrap_or(BotTemperament::Warm),
+            brain_type: request.brain_type.unwrap_or(BotBrainType::Rule),
+            llm_model: request.llm_model.clone(),
         };
         self.personas.lock().unwrap().push(created.clone());
         Ok(created)

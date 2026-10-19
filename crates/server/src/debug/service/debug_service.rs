@@ -74,7 +74,7 @@ pub struct DebugService {
     magic_parser: Arc<DatabaseMagicParser>,
     /// `MagicRepository`.
     magic_repository: Arc<dyn MagicCatalog>,
-    /// `BotPersonaService.findRandomEnabled` reads the enabled personas from here.
+    /// `BotPersonaService.findRandomMatchable` reads the matchable personas from here.
     store: Arc<dyn GameStore>,
     random: Mutex<JavaRandom>,
     debug_session: Mutex<Option<Arc<SessionObject>>>,
@@ -113,16 +113,16 @@ impl DebugService {
         &self,
         request: &DebugGameRequestDto,
     ) -> Result<DebugGameResponseDto, AppError> {
-        let enabled = self
+        let matchable = self
             .store
-            .find_enabled_bot_personas()
+            .find_matchable_bot_personas()
             .map_err(AppError::internal)?;
-        if enabled.is_empty() {
+        if matchable.is_empty() {
             // IllegalStateException: the catch-all handler's 500
-            return Err(AppError::internal("No enabled bot persona is available."));
+            return Err(AppError::internal("No matchable bot persona is available."));
         }
-        let index = lock(&self.random).next_int_bound(enabled.len() as i32) as usize;
-        let opponent = &enabled[index];
+        let index = lock(&self.random).next_int_bound(matchable.len() as i32) as usize;
+        let opponent = &matchable[index];
         let created = self.create_practice_debug_session(request.user_id, opponent.user_id)?;
         let dto = response(&created);
         info!(

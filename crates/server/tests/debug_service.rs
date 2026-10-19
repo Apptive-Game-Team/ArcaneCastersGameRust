@@ -77,7 +77,7 @@ fn pve_response_carries_the_map_of_the_created_session() {
 }
 
 #[test]
-fn practice_uses_a_random_enabled_bot_and_the_practice_session_type() {
+fn practice_uses_a_random_matchable_bot_and_the_practice_session_type() {
     let fixture = fixture();
     fixture.store.add_persona(-12, "Random Bot", false);
     let response = debug_service(&fixture)
@@ -96,12 +96,14 @@ fn practice_uses_a_random_enabled_bot_and_the_practice_session_type() {
 }
 
 #[test]
-fn practice_fails_when_no_enabled_bot_exists() {
+fn practice_fails_when_no_matchable_bot_exists() {
     let fixture = fixture();
+    // A hospitality bot is enabled but not matchable.
+    fixture.store.add_persona(-13, "Host", true);
     let error = debug_service(&fixture)
         .enter_practice_session(&request(Some(Master::LeftPlayer), 31, None))
         .unwrap_err();
-    assert!(error.to_string().contains("No enabled bot persona"));
+    assert!(error.to_string().contains("No matchable bot persona"));
 }
 
 #[test]

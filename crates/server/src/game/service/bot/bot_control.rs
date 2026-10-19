@@ -6,13 +6,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ac_data::bot::bot_persona::{
-    BotPersona as RecordedBotPersona, BotTemperament as RecordedTemperament,
-    BotTier as RecordedTier,
+    BotBrainType as RecordedBrainType, BotPersona as RecordedBotPersona,
+    BotTemperament as RecordedTemperament, BotTier as RecordedTier,
 };
 use ac_sim::game::domain::bot::bot_action::BotInputHandler;
 use ac_sim::game::domain::bot::bot_agent::{BotAgent, BotSession};
+use ac_sim::game::domain::bot::bot_brain::BotBrain;
 use ac_sim::game::domain::bot::bot_magic::BotMagicCatalog;
-use ac_sim::game::domain::bot::bot_persona::{BotPersona, BotTemperament, BotTier};
+use ac_sim::game::domain::bot::bot_persona::{BotBrainType, BotPersona, BotTemperament, BotTier};
+use ac_sim::game::domain::bot::bot_skill::BotSkill;
+use ac_sim::game::domain::bot::rule_decision_source::RuleDecisionSource;
 use ac_sim::game::domain::session_object::SessionObject;
 use ac_sim::game::dto::bot::bot_thought_info_dto::BotThoughtInfoDto;
 use ac_sim::game::dto::frame::emote_frame_dto::EmoteFrameDto;
@@ -23,8 +26,10 @@ use ac_sim::game::service::bot::bot_counter_evaluator::BotCounterScorer;
 use ac_sim::game::service::game_context::GameContext;
 use ac_sim::game::service::system::bot_agent_system::BotAgentSlots;
 use ac_sim::game::service::word_online_loop::BotControl;
+use ac_sim::game::util::random::JavaRandom;
 use tracing::warn;
 
+use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
 use crate::store::GameStore;
 
 /// Whether a bot plays each side, readable from any thread. Java's input controller asks
@@ -81,6 +86,12 @@ pub fn to_sim_persona(persona: RecordedBotPersona) -> BotPersona {
             RecordedTemperament::Timid => BotTemperament::Timid,
             RecordedTemperament::Stoic => BotTemperament::Stoic,
         },
+        brain_type: match persona.brain_type {
+            RecordedBrainType::Rule => BotBrainType::Rule,
+            RecordedBrainType::Jev => BotBrainType::Jev,
+            RecordedBrainType::Openrouter => BotBrainType::Openrouter,
+        },
+        llm_model: persona.llm_model,
     }
 }
 
@@ -92,6 +103,7 @@ pub struct SessionBotControl {
     store: Arc<dyn GameStore>,
     magic_catalog: Arc<dyn BotMagicCatalog>,
     counter_evaluator: Arc<dyn BotCounterScorer>,
+    decision_source_factory: Arc<BotDecisionSourceFactory>,
 }
 
 impl SessionBotControl {
@@ -102,6 +114,7 @@ impl SessionBotControl {
         store: Arc<dyn GameStore>,
         magic_catalog: Arc<dyn BotMagicCatalog>,
         counter_evaluator: Arc<dyn BotCounterScorer>,
+        decision_source_factory: Arc<BotDecisionSourceFactory>,
     ) -> Self {
         Self {
             session_object,
@@ -110,6 +123,7 @@ impl SessionBotControl {
             store,
             magic_catalog,
             counter_evaluator,
+            decision_source_factory,
         }
     }
 
@@ -153,13 +167,29 @@ impl BotControl for SessionBotControl {
             .store
             .find_bot_persona_or_default(participant_id)
             .unwrap_or_else(|error| panic!("{error}"));
-        let agent = BotAgent::new(
-            Arc::new(SessionBotSession(self.session_object.clone())),
+        let persona = to_sim_persona(persona);
+        // Java's WordOnlineLoop.newBotAgent: the rule brain, which the factory returns as is or
+        // puts behind the LLM provider the persona's brain type asks for.
+        let rule = RuleDecisionSource::new(BotBrain::with_skill(
             self.magic_catalog.clone(),
-            side,
-            to_sim_persona(persona),
             self.counter_evaluator.clone(),
+            persona.clone(),
             opponent_novice_progress,
+            BotSkill::for_tier(persona.tier),
+            BotAgent::deck_cards(self.session_object.clone(), side),
+            Box::new(JavaRandom::from_entropy()),
+        ));
+        let decision_source = self.decision_source_factory.create(
+            &persona,
+            self.magic_catalog.clone(),
+            self.counter_evaluator.clone(),
+            Box::new(rule),
+        );
+        let agent = BotAgent::with_decision_source(
+            Arc::new(SessionBotSession(self.session_object.clone())),
+            side,
+            persona,
+            decision_source,
             game_context.get_parameters().clone(),
         );
         self.set_agent(side, Some(Arc::new(agent)));

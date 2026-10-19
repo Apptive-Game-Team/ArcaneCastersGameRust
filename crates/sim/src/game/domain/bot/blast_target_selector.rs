@@ -103,6 +103,7 @@ mod tests {
             hp,
             distance_to_defended_position: position.distance(CAST_ORIGIN),
             player_core: false,
+            strength: 1.0,
         }
     }
 
@@ -146,6 +147,7 @@ mod tests {
             hp: 100,
             distance_to_defended_position: 16.0,
             player_core: true,
+            strength: 1.0,
         };
 
         let impact = best_impact(&[summon, player_core], CAST_ORIGIN, 18.0, 0.5, 15.0).unwrap();

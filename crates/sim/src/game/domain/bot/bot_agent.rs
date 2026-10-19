@@ -6,16 +6,20 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tracing::{debug, trace};
 
 use crate::game::domain::bot::bot_action::BotAction;
-use crate::game::domain::bot::bot_brain::{BotBrain, InputDecision};
+use crate::game::domain::bot::bot_brain::{BotBrain, DeckCards, InputDecision};
 use crate::game::domain::bot::bot_clock::{MillisClock, SystemMillisClock};
+use crate::game::domain::bot::bot_decision_source::BotDecisionSource;
 use crate::game::domain::bot::bot_emote_director::BotEmoteDirector;
 use crate::game::domain::bot::bot_eye::BotEye;
 use crate::game::domain::bot::bot_magic::{BotMagicCatalog, INVALID_MAGIC_ID};
 use crate::game::domain::bot::bot_persona::BotPersona;
 use crate::game::domain::bot::bot_side_util;
+use crate::game::domain::bot::bot_skill::BotSkill;
 use crate::game::domain::bot::cast_deadline::CastDeadline;
+use crate::game::domain::bot::rule_decision_source::RuleDecisionSource;
 use crate::game::domain::game_session_data::GameSessionData;
 use crate::game::domain::parameters::Parameters;
+use crate::game::domain::session_object::SessionObject;
 use crate::game::dto::bot::bot_thought_info_dto::BotThoughtInfoDto;
 use crate::game::dto::frame::emote_frame_dto::EmoteFrameDto;
 use crate::game::dto::input::input_request_dto::InputRequestDto;
@@ -24,6 +28,7 @@ use crate::game::service::bot::bot_counter_evaluator::BotCounterScorer;
 use crate::game::service::game_action_queue::GameActionSender;
 use crate::game::service::game_context::GameContext;
 use crate::game::util::interval_timer::IntervalTimer;
+use crate::game::util::random::JavaRandom;
 
 static NEXT_ID: AtomicI32 = AtomicI32::new(0);
 const THOUGHT_INTERVAL_MILLIS: i64 = 10_000;
@@ -55,7 +60,7 @@ struct PendingDecision {
 /// here each is behind its own short lock that is never held across a call out.
 pub struct BotAgent {
     bot_action: BotAction,
-    bot_brain: BotBrain,
+    decision_source: Box<dyn BotDecisionSource>,
 
     session: Arc<dyn BotSession>,
     parameters: Parameters,
@@ -78,9 +83,12 @@ pub struct BotAgent {
 }
 
 impl BotAgent {
-    /// Wall clock, and generators seeded from entropy (Java's `ThreadLocalRandom`).
+    /// The rule brain at the persona tier's skill, with the wall clock and generators seeded
+    /// from entropy (Java's `ThreadLocalRandom`).
     ///
-    /// `parameters` is what Java reads as `gameLoop.parameters`.
+    /// `parameters` is what Java reads as `gameLoop.parameters`; `deck_cards` is
+    /// [`BotAgent::deck_cards`] of the session in production.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         session: Arc<dyn BotSession>,
         magic_catalog: Arc<dyn BotMagicCatalog>,
@@ -89,17 +97,51 @@ impl BotAgent {
         counter_evaluator: Arc<dyn BotCounterScorer>,
         opponent_novice_progress: f64,
         parameters: Parameters,
+        deck_cards: DeckCards,
     ) -> Self {
-        let bot_brain = BotBrain::with_opponent_novice_progress(
+        let bot_brain = BotBrain::with_skill(
             magic_catalog,
             counter_evaluator,
             persona.clone(),
             opponent_novice_progress,
+            BotSkill::for_tier(persona.tier),
+            deck_cards,
+            Box::new(JavaRandom::from_entropy()),
         );
+        Self::with_decision_source(
+            session,
+            bot_side,
+            persona,
+            Box::new(RuleDecisionSource::new(bot_brain)),
+            parameters,
+        )
+    }
+
+    /// Every card of the bot's deck, copies included, as the session dealt it.
+    pub fn deck_cards(session_object: Arc<SessionObject>, bot_side: Master) -> DeckCards {
+        Arc::new(move || {
+            if bot_side == Master::LeftPlayer {
+                session_object.get_left_deck_card_ids()
+            } else {
+                session_object.get_right_deck_card_ids()
+            }
+        })
+    }
+
+    /// A bot that takes its casts from `decision_source`: the rule brain, or an LLM provider
+    /// with the rule brain behind it, as the persona's brain type picks. Wall clock, and an emote
+    /// director seeded from entropy.
+    pub fn with_decision_source(
+        session: Arc<dyn BotSession>,
+        bot_side: Master,
+        persona: BotPersona,
+        decision_source: Box<dyn BotDecisionSource>,
+        parameters: Parameters,
+    ) -> Self {
         let emote_director = BotEmoteDirector::new(persona.normalized_temperament());
         Self::with_parts(
             session,
-            bot_brain,
+            decision_source,
             emote_director,
             bot_side,
             persona,
@@ -108,11 +150,11 @@ impl BotAgent {
         )
     }
 
-    /// The injection point: a brain and an emote director with seeded generators, and a clock a
-    /// test can move.
+    /// The injection point: a decision source and an emote director with seeded generators, and
+    /// a clock a test can move.
     pub fn with_parts(
         session: Arc<dyn BotSession>,
-        bot_brain: BotBrain,
+        decision_source: Box<dyn BotDecisionSource>,
         emote_director: BotEmoteDirector,
         bot_side: Master,
         persona: BotPersona,
@@ -121,12 +163,14 @@ impl BotAgent {
     ) -> Self {
         let now = clock.now_millis();
         debug!(
-            "BotAgent initialized for side: {:?}, persona: {}",
-            bot_side, persona.name
+            "BotAgent initialized for side: {:?}, persona: {}, brain: {}",
+            bot_side,
+            persona.name,
+            persona.normalized_brain_type()
         );
         Self {
             bot_action: BotAction::new(),
-            bot_brain,
+            decision_source,
             session,
             parameters,
             bot_side,
@@ -139,6 +183,10 @@ impl BotAgent {
             reaction_timer: Mutex::new(IntervalTimer::new()),
             next_thought_at_millis: AtomicI64::new(now + THOUGHT_INTERVAL_MILLIS),
         }
+    }
+
+    pub fn decision_source(&self) -> &dyn BotDecisionSource {
+        self.decision_source.as_ref()
     }
 
     pub fn bot_side(&self) -> Master {
@@ -235,7 +283,7 @@ impl BotAgent {
             bot_eye.game_object_list.len()
         );
 
-        let decision = self.bot_brain.think_overdue(
+        let decision = self.decision_source.think(
             bot_eye,
             &self.parameters,
             self.bot_side,
@@ -343,12 +391,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use crate::game::domain::bot::bot_magic::BotMagic;
-    use crate::game::domain::bot::bot_persona::{BotTemperament, BotTier};
+    use crate::game::domain::bot::bot_persona::{BotBrainType, BotTemperament, BotTier};
     use crate::game::domain::bot::bot_spell_stats::test_support::TestMagic;
     use crate::game::domain::bot::bot_visible_object::BotVisibleObject;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::parameters::MapParameterSource;
-    use crate::game::util::random::JavaRandom;
 
     struct RecordingSession {
         thoughts: Mutex<Vec<BotThoughtInfoDto>>,
@@ -420,6 +467,8 @@ mod tests {
             enabled: true,
             hospitality: false,
             temperament: BotTemperament::Warm,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         }
     }
 
@@ -447,7 +496,7 @@ mod tests {
         ));
         BotAgent::with_parts(
             session,
-            brain,
+            Box::new(RuleDecisionSource::new(brain)),
             director,
             Master::RightPlayer,
             persona,

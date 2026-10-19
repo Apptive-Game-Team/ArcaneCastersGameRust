@@ -15,6 +15,9 @@ use std::sync::Arc;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 
+/// A magic as the bot holds it: shared, immutable, and safe to hand to the executor thread.
+pub type MagicRef = Arc<dyn BotMagic>;
+
 /// `DatabaseMagicParser.INVALID_MAGIC_ID`.
 pub const INVALID_MAGIC_ID: i64 = 0;
 

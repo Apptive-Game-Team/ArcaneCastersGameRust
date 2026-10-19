@@ -45,6 +45,7 @@ use ac_sim::game::service::word_online_loop::{
     PvpLoopHooks, WordOnlineLoop, WordOnlineLoopHooks, WordOnlineSystems,
 };
 
+use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
 use crate::game::service::bot::bot_control::{
     BotPresence, ContextBotInputHandler, SessionBotControl,
 };
@@ -99,6 +100,8 @@ pub struct WordOnlineLoopFactory {
     pub bot_executor: Arc<dyn BotThinkExecutor>,
     pub bot_magic_catalog: Arc<dyn BotMagicCatalog>,
     pub counter_evaluator: Arc<dyn BotCounterScorer>,
+    /// Picks each bot's decision source from its persona's brain type.
+    pub bot_decision_source_factory: Arc<BotDecisionSourceFactory>,
     pub pve_scenario_registry: PveScenarioRegistry,
     /// The playground loops when `playground.enabled`; a Playground session needs them.
     pub playground: Option<Arc<PlaygroundLoops>>,
@@ -134,6 +137,15 @@ impl WordOnlineLoopFactory {
     }
 }
 
+/// The factory a playground session's bots use: only the rule brain, made once per process.
+fn rule_only_decision_source_factory() -> Arc<BotDecisionSourceFactory> {
+    static RULE_ONLY: std::sync::OnceLock<Arc<BotDecisionSourceFactory>> =
+        std::sync::OnceLock::new();
+    RULE_ONLY
+        .get_or_init(|| Arc::new(BotDecisionSourceFactory::rule_only()))
+        .clone()
+}
+
 /// Reads a mob's hit points for the bot's snapshot (`go.getComponent(Mob.class).getHp()`).
 pub fn mob_hp_reader() -> SharedMobHpReader {
     Rc::new(|game_object| {
@@ -165,6 +177,11 @@ impl GameLoopFactory for WordOnlineLoopFactory {
             self.store.clone(),
             self.bot_magic_catalog.clone(),
             self.counter_evaluator.clone(),
+            match spec.session_object.get_session_type() {
+                // Java's PlaygroundLoop is built with BotDecisionSourceFactory.ruleOnly().
+                SessionType::Playground => rule_only_decision_source_factory(),
+                _ => self.bot_decision_source_factory.clone(),
+            },
         ));
         game_context.set_bot_control(Some(bot_control.clone()));
         game_context.insert_service(bot_control);

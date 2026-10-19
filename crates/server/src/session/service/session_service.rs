@@ -6,7 +6,7 @@
 //! Java's order (init, statistics builder, start record, registry, thread start) and its failure
 //! behavior (an init that throws creates nothing).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -620,6 +620,16 @@ impl SessionService {
             self.get_active_sessions(),
             joined.join("\n")
         )
+    }
+
+    /// User ids on either side of a session this server holds right now.
+    pub fn get_participant_user_ids(&self) -> HashSet<i64> {
+        let mut user_ids = HashSet::new();
+        for entry in self.read_sessions().values() {
+            user_ids.insert(entry.session_object.get_left_user_id());
+            user_ids.insert(entry.session_object.get_right_user_id());
+        }
+        user_ids
     }
 
     pub fn find_by_user_id(&self, user_id: i64) -> Option<Arc<SessionObject>> {

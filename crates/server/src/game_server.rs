@@ -28,6 +28,12 @@ use tokio::task::JoinHandle;
 
 use crate::app_state::{AppHooks, AppState};
 use crate::bot::controller::bot_persona_controller::BotPersonaController;
+use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
+use crate::bot::llm::llm_api_key_provider::LlmApiKeyProvider;
+use crate::bot::llm::llm_api_key_repository::{GameStoreLlmApiKeyRepository, LlmApiKeyRepository};
+use crate::bot::llm::llm_bot_properties::LlmBotProperties;
+use crate::bot::llm::llm_key_cipher::LlmKeyCipher;
+use crate::bot::llm::llm_key_unavailability_recorder::LlmKeyUnavailabilityRecorder;
 use crate::bot::service::bot_game_scheduler::BotGameScheduler;
 use crate::debug::service::debug_service::DebugService;
 use crate::deck::service::deck_service::DeckService;
@@ -75,6 +81,7 @@ pub struct GameServer {
     pub tracker: Arc<ServerStatusTracker>,
     pub bot_game_scheduler: Arc<BotGameScheduler>,
     pub bot_thread_pool: Arc<BotThreadPool>,
+    pub bot_decision_source_factory: Arc<BotDecisionSourceFactory>,
     pub magic_parser: Arc<DatabaseMagicParser>,
     pub store: Arc<dyn GameStore>,
     pub preview_service: MagicPreviewService,
@@ -117,6 +124,10 @@ impl GameServer {
             Parameters::new(parameters.clone()),
         ));
         let bot_thread_pool = BotThreadPool::new(&config.bot_executor)?;
+        let bot_decision_source_factory = Arc::new(build_bot_decision_source_factory(
+            &config.bot_llm,
+            store.clone(),
+        )?);
 
         let frame_sink: Arc<dyn FrameSink> =
             Arc::new(MessagingFrameSink::new(state.messaging_template.clone()));
@@ -135,6 +146,7 @@ impl GameServer {
             bot_executor: bot_thread_pool.clone() as Arc<dyn BotThinkExecutor>,
             bot_magic_catalog: bot_magic_catalog.clone(),
             counter_evaluator,
+            bot_decision_source_factory: bot_decision_source_factory.clone(),
             pve_scenario_registry: PveScenarioRegistry::new(pve_scenarios),
             playground: playground_loops.clone(),
         });
@@ -218,6 +230,7 @@ impl GameServer {
             tracker,
             bot_game_scheduler,
             bot_thread_pool,
+            bot_decision_source_factory,
             magic_parser,
             store,
             preview_service,
@@ -291,7 +304,37 @@ impl GameServer {
         let _ = tokio::task::spawn_blocking(move || tracker.on_destroy()).await;
         self.preview_service.close();
         self.bot_thread_pool.shutdown();
+        self.bot_decision_source_factory.shutdown();
     }
+}
+
+/// Java's `LlmKeyUnavailabilityRecorder`, `LlmApiKeyProvider` and `BotDecisionSourceFactory`
+/// beans. The LLM requests run their HTTP calls on the runtime this is built on, which must be
+/// the server's multi-threaded one.
+fn build_bot_decision_source_factory(
+    properties: &LlmBotProperties,
+    store: Arc<dyn GameStore>,
+) -> anyhow::Result<BotDecisionSourceFactory> {
+    let repository: Arc<dyn LlmApiKeyRepository> = Arc::new(GameStoreLlmApiKeyRepository(store));
+    let recorder = Arc::new(LlmKeyUnavailabilityRecorder::new(
+        repository.clone(),
+        properties,
+    ));
+    let key_provider = Arc::new(LlmApiKeyProvider::new(
+        repository,
+        LlmKeyCipher::new(properties.key_secret()),
+        recorder.clone(),
+    ));
+    let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
+        anyhow::anyhow!("the LLM bot brain needs the server's tokio runtime: {error}")
+    })?;
+    BotDecisionSourceFactory::new(
+        properties.clone(),
+        Some(key_provider),
+        Some(recorder),
+        runtime,
+    )
+    .map_err(|error| anyhow::anyhow!("building the LLM HTTP client: {error}"))
 }
 
 /// `@Scheduled(fixedDelay = interval)`: runs `work` on a blocking thread, waits `interval` after

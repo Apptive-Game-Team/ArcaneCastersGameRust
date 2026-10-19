@@ -8,7 +8,8 @@
 //! |---|---|
 //! | `BotTier::{Hospitality, Intro, Beginner, Intermediate, Advanced, Elite}` | same variant names |
 //! | `BotTemperament::{Warm, Smug, Timid, Stoic}` | same variant names |
-//! | `BotPersona { user_id, name, tier, thinking_time_ms, reaction_interval_frames, counter_aggression, enabled, hospitality, temperament }` | same field names and types |
+//! | `BotBrainType::{Rule, Jev, Openrouter}` | same variant names |
+//! | `BotPersona { user_id, name, tier, thinking_time_ms, reaction_interval_frames, counter_aggression, enabled, hospitality, temperament, brain_type, llm_model }` | same field names and types |
 
 /// `GameLoop.LEGACY_TICK_RATE`: `reaction_interval_frames` is stored in frames of this rate.
 pub const LEGACY_TICK_RATE: i32 = 20;
@@ -65,6 +66,61 @@ impl BotTemperament {
     ];
 }
 
+/// Port of `J/bot/domain/BotBrainType.java`: which decision maker plays a bot persona.
+///
+/// `Rule` is the rule-based `BotBrain`. `Jev` and `Openrouter` ask that provider which magic in
+/// hand to cast and where, and fall back to the rule brain when the provider cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BotBrainType {
+    Rule,
+    Jev,
+    Openrouter,
+}
+
+impl BotBrainType {
+    /// `BotBrainType.values()`, in declaration order.
+    pub const ALL: [BotBrainType; 3] = [
+        BotBrainType::Rule,
+        BotBrainType::Jev,
+        BotBrainType::Openrouter,
+    ];
+
+    /// `name()`: the stored column value, and the `llm_api_keys.provider` value.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rule => "RULE",
+            Self::Jev => "JEV",
+            Self::Openrouter => "OPENROUTER",
+        }
+    }
+
+    /// Reads the stored column. A blank or unknown value plays as `Rule`, so a row written by a
+    /// newer admin build never stops a bot from playing.
+    pub fn from_database(value: Option<&str>) -> Self {
+        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Self::Rule;
+        };
+        let upper = value.to_ascii_uppercase();
+        Self::ALL
+            .into_iter()
+            .find(|brain_type| brain_type.name() == upper)
+            .unwrap_or(Self::Rule)
+    }
+
+    pub fn uses_llm(self) -> bool {
+        self != Self::Rule
+    }
+}
+
+impl std::fmt::Display for BotBrainType {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+/// Longest model name the `llm_model` column holds.
+pub const LLM_MODEL_MAX_LENGTH: usize = 100;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BotPersona {
     pub user_id: i64,
@@ -76,6 +132,8 @@ pub struct BotPersona {
     pub enabled: bool,
     pub hospitality: bool,
     pub temperament: BotTemperament,
+    pub brain_type: BotBrainType,
+    pub llm_model: Option<String>,
 }
 
 impl BotPersona {
@@ -91,7 +149,19 @@ impl BotPersona {
             enabled: true,
             hospitality: false,
             temperament: BotTemperament::Warm,
+            brain_type: BotBrainType::Rule,
+            llm_model: None,
         }
+    }
+
+    /// A missing brain type plays as the rule brain, matching the column default.
+    pub fn normalized_brain_type(&self) -> BotBrainType {
+        self.brain_type
+    }
+
+    /// The model name, trimmed; blank means the provider default and comes back as `None`.
+    pub fn normalized_llm_model(&self) -> Option<String> {
+        normalize_llm_model(self.llm_model.as_deref())
     }
 
     pub fn normalized_temperament(&self) -> BotTemperament {
@@ -119,5 +189,45 @@ impl BotPersona {
     /// the hospitality bot uses the negative half.
     pub fn normalized_counter_aggression(&self) -> f64 {
         self.counter_aggression.clamp(-1.0, 1.0)
+    }
+}
+
+/// `BotPersona.normalizeLlmModel`.
+pub fn normalize_llm_model(llm_model: Option<&str>) -> Option<String> {
+    llm_model
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brain_type_reads_blank_and_unknown_values_as_rule() {
+        assert_eq!(BotBrainType::from_database(None), BotBrainType::Rule);
+        assert_eq!(BotBrainType::from_database(Some("  ")), BotBrainType::Rule);
+        assert_eq!(BotBrainType::from_database(Some("GPT")), BotBrainType::Rule);
+        assert_eq!(
+            BotBrainType::from_database(Some(" jev ")),
+            BotBrainType::Jev
+        );
+        assert_eq!(
+            BotBrainType::from_database(Some("OPENROUTER")),
+            BotBrainType::Openrouter
+        );
+        assert!(!BotBrainType::Rule.uses_llm());
+        assert!(BotBrainType::Jev.uses_llm());
+    }
+
+    #[test]
+    fn llm_model_is_trimmed_and_blank_is_none() {
+        assert_eq!(normalize_llm_model(None), None);
+        assert_eq!(normalize_llm_model(Some("   ")), None);
+        assert_eq!(
+            normalize_llm_model(Some(" openai/gpt-4o ")),
+            Some("openai/gpt-4o".to_string())
+        );
     }
 }

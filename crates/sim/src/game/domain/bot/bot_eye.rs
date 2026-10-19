@@ -8,13 +8,16 @@ use crate::game::dto::Master;
 /// What the bot saw at one frame, frozen. Built on the loop thread and handed to the bot
 /// executor, so the brain never touches a live `GameObject`, card list or mana counter while a
 /// frame is running. It owns plain data only, which is what makes it `Send`.
-/// `card_list` holds the `magics.id` of every card in hand.
+/// `card_list` holds the `magics.id` of every card in hand. `observed_at_seconds` is the game time
+/// of the frame, or NaN when the caller did not say; it is what lets the bot tell how fast things
+/// move.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BotEye {
     pub game_object_list: Vec<BotVisibleObject>,
     pub card_list: Vec<i64>,
     pub mana: i32,
     pub enemy_player_hp: i32,
+    pub observed_at_seconds: f64,
 }
 
 impl BotEye {
@@ -24,16 +27,38 @@ impl BotEye {
         mana: i32,
         enemy_player_hp: i32,
     ) -> Self {
+        Self::with_observed_at(game_object_list, card_list, mana, enemy_player_hp, f64::NAN)
+    }
+
+    /// The canonical constructor, with the game time the frame was seen at.
+    pub fn with_observed_at(
+        game_object_list: Vec<BotVisibleObject>,
+        card_list: Vec<i64>,
+        mana: i32,
+        enemy_player_hp: i32,
+        observed_at_seconds: f64,
+    ) -> Self {
         Self {
             game_object_list,
             card_list,
             mana,
             enemy_player_hp,
+            observed_at_seconds,
         }
     }
 
     /// Must be called on the loop thread.
     pub fn observe(data: &GameSessionData, bot_side: Master, mob_hp: MobHpReader<'_>) -> Self {
+        Self::observe_at(data, bot_side, mob_hp, f64::NAN)
+    }
+
+    /// Must be called on the loop thread.
+    pub fn observe_at(
+        data: &GameSessionData,
+        bot_side: Master,
+        mob_hp: MobHpReader<'_>,
+        game_time_seconds: f64,
+    ) -> Self {
         let (card_list, mana) = {
             let player_data = bot_side_util::get_player_data(data, bot_side).borrow();
             (player_data.cards.clone(), player_data.mana)
@@ -52,6 +77,7 @@ impl BotEye {
             card_list,
             mana,
             enemy_player_hp,
+            observed_at_seconds: game_time_seconds,
         }
     }
 }
