@@ -1,11 +1,12 @@
 //! Load-test instrumentation: the frame rate the running loops actually achieve. Port of the
 //! game capacity test's `LoopFpsMetrics.java`.
 //!
-//! `delta_time` alone cannot answer that. It holds the last *completed* frame, so a loop that has
-//! been off the CPU for eight seconds still reports the 20 fps of the frame before it stalled, and
-//! an average over such loops reads as healthy while the sessions are starving. Each loop's frame
-//! rate is therefore taken over whichever is longer, its last frame or the time since that frame
-//! ended, which decays a starved loop towards zero as it starves.
+//! Each loop's rate is the number of frames it completed since the previous sample divided by the
+//! time since that sample. `delta_time` is not used: after a frame overruns its deadline the loop
+//! runs the next frame without sleeping, so that frame's `delta_time` is only its update time and
+//! `1 / delta_time` reads hundreds of frames per second on an overloaded server. A loop that
+//! completed no frame over the interval reads zero. A session seen for the first time has no
+//! baseline and is left out of the rates until the next sample.
 //!
 //! The tenth percentile is the number capacity work needs: a mean stays comfortable long after
 //! the slowest sessions have become unplayable.
@@ -14,8 +15,9 @@
 //! `wordonline_loop_stalled`, rounded to hundredths of a frame per second as Java's centi-fps
 //! gauges are.
 
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::session_service::SessionService;
 
@@ -27,16 +29,25 @@ pub struct LoopFpsSample {
     pub mean: f64,
     pub p10: f64,
     pub min: f64,
+    /// Running loops, including those without a baseline yet.
     pub sessions: usize,
     pub stalled: usize,
 }
 
-/// A running loop as the sample sees it: the length of its last completed frame in seconds, and
-/// how long ago that frame ended in milliseconds.
+/// A running loop as the sample sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LoopFrame {
-    pub delta_time: f64,
+    /// How long ago its last frame ended, in milliseconds.
     pub frame_age_ms: i64,
+    /// Frames completed since the previous sample, and the seconds since that sample; `None`
+    /// for a loop the previous sample did not see.
+    pub progress: Option<FrameProgress>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameProgress {
+    pub frames: i64,
+    pub seconds: f64,
 }
 
 impl LoopFpsSample {
@@ -45,13 +56,14 @@ impl LoopFpsSample {
         let mut total = 0.0;
         let mut stalled = 0;
         for frame in frames {
-            let frame_age_ms = frame.frame_age_ms.max(0);
-            if frame_age_ms >= STALL_THRESHOLD_MS {
+            if frame.frame_age_ms.max(0) >= STALL_THRESHOLD_MS {
                 stalled += 1;
             }
-            let frame_seconds = frame.delta_time.max(frame_age_ms as f64 / 1000.0);
-            let fps = if frame_seconds > 0.0 {
-                1.0 / frame_seconds
+            let Some(progress) = frame.progress else {
+                continue;
+            };
+            let fps = if progress.seconds > 0.0 {
+                progress.frames.max(0) as f64 / progress.seconds
             } else {
                 0.0
             };
@@ -64,7 +76,7 @@ impl LoopFpsSample {
                 mean: 0.0,
                 p10: 0.0,
                 min: 0.0,
-                sessions: 0,
+                sessions: frames.len(),
                 stalled,
             };
         }
@@ -75,7 +87,7 @@ impl LoopFpsSample {
             mean: centis(total / rates.len() as f64),
             p10: centis(rates[p10_index]),
             min: centis(rates[0]),
-            sessions: rates.len(),
+            sessions: frames.len(),
             stalled,
         }
     }
@@ -86,28 +98,60 @@ fn centis(fps: f64) -> f64 {
     (fps * 100.0 + 0.5).floor() / 100.0
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Baseline {
+    frame_num: i32,
+    sampled_at: Instant,
+}
+
 pub struct LoopFpsMetrics {
     session_service: Arc<SessionService>,
+    /// The previous sample's frame number per session id.
+    baselines: Mutex<HashMap<String, Baseline>>,
 }
 
 impl LoopFpsMetrics {
     pub fn new(session_service: Arc<SessionService>) -> LoopFpsMetrics {
-        LoopFpsMetrics { session_service }
+        LoopFpsMetrics {
+            session_service,
+            baselines: Mutex::new(HashMap::new()),
+        }
     }
 
     /// One sample; scheduled every `loop.fps.sample-interval-ms`.
     pub fn sample(&self) {
-        let now = current_time_millis();
-        let frames: Vec<LoopFrame> = self
-            .session_service
-            .get_session_entries()
-            .iter()
-            .filter(|entry| entry.handle.is_running())
-            .map(|entry| LoopFrame {
-                delta_time: f64::from(entry.handle.get_delta_time()),
-                frame_age_ms: now - entry.handle.get_last_frame_end_millis(),
-            })
-            .collect();
+        let mut baselines = self
+            .baselines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let now_millis = current_time_millis();
+        let now = Instant::now();
+        let mut next_baselines = HashMap::with_capacity(baselines.len());
+        let mut frames = Vec::new();
+        for entry in self.session_service.get_session_entries() {
+            if !entry.handle.is_running() {
+                continue;
+            }
+            let session_id = entry.session_object.get_session_id().to_string();
+            let frame_num = entry.handle.get_frame_num();
+            let progress = baselines.get(&session_id).map(|previous| FrameProgress {
+                frames: i64::from(frame_num) - i64::from(previous.frame_num),
+                seconds: (now - previous.sampled_at).as_secs_f64(),
+            });
+            frames.push(LoopFrame {
+                frame_age_ms: now_millis - entry.handle.get_last_frame_end_millis(),
+                progress,
+            });
+            next_baselines.insert(
+                session_id,
+                Baseline {
+                    frame_num,
+                    sampled_at: now,
+                },
+            );
+        }
+        *baselines = next_baselines;
+
         let sample = LoopFpsSample::compute(&frames);
         metrics::gauge!("wordonline_loop_fps_mean").set(sample.mean);
         metrics::gauge!("wordonline_loop_fps_p10").set(sample.p10);
@@ -128,11 +172,15 @@ fn current_time_millis() -> i64 {
 mod tests {
     use super::*;
 
-    fn running(delta_time: f64, frame_age_ms: i64) -> LoopFrame {
+    fn progressed(frames: i64, seconds: f64) -> LoopFrame {
         LoopFrame {
-            delta_time,
-            frame_age_ms,
+            frame_age_ms: 0,
+            progress: Some(FrameProgress { frames, seconds }),
         }
+    }
+
+    fn at_fps(fps: i64) -> LoopFrame {
+        progressed(fps * 2, 2.0)
     }
 
     #[test]
@@ -153,10 +201,7 @@ mod tests {
     fn p10_is_the_floor_index_of_the_sorted_rates() {
         // Rates 1..=20 fps, given out of order. n = 20, so the index is floor(0.1 * 19) = 1:
         // the second slowest, 2 fps.
-        let frames: Vec<LoopFrame> = (1..=20)
-            .rev()
-            .map(|fps| running(1.0 / f64::from(fps), 0))
-            .collect();
+        let frames: Vec<LoopFrame> = (1..=20).rev().map(at_fps).collect();
         let sample = LoopFpsSample::compute(&frames);
         assert_eq!(sample.p10, 2.0);
         assert_eq!(sample.min, 1.0);
@@ -166,37 +211,49 @@ mod tests {
 
     #[test]
     fn p10_of_up_to_ten_loops_is_the_slowest() {
-        let frames: Vec<LoopFrame> = (1..=10)
-            .map(|fps| running(1.0 / f64::from(fps), 0))
-            .collect();
+        let frames: Vec<LoopFrame> = (1..=10).map(at_fps).collect();
         assert_eq!(LoopFpsSample::compute(&frames).p10, 1.0);
-        let frames: Vec<LoopFrame> = (1..=11)
-            .map(|fps| running(1.0 / f64::from(fps), 0))
-            .collect();
+        let frames: Vec<LoopFrame> = (1..=11).map(at_fps).collect();
         assert_eq!(LoopFpsSample::compute(&frames).p10, 2.0);
     }
 
     #[test]
-    fn a_frame_in_flight_longer_than_the_last_one_sets_the_rate() {
-        // The last frame took 50 ms (20 fps), but it ended 400 ms ago: 2.5 fps.
-        let sample = LoopFpsSample::compute(&[running(0.05, 400)]);
-        assert_eq!(sample.mean, 2.5);
-        assert_eq!(sample.stalled, 0);
+    fn the_rate_is_frames_over_the_interval() {
+        // 37 frames in 2.05 s is 18.0487... fps.
+        assert_eq!(LoopFpsSample::compute(&[progressed(37, 2.05)]).mean, 18.05);
+        // A loop that completed nothing over the interval reads zero.
+        assert_eq!(LoopFpsSample::compute(&[progressed(0, 2.0)]).min, 0.0);
+    }
+
+    #[test]
+    fn a_loop_without_a_baseline_counts_as_running_but_has_no_rate() {
+        let first_seen = LoopFrame {
+            frame_age_ms: 0,
+            progress: None,
+        };
+        let sample = LoopFpsSample::compute(&[first_seen, at_fps(20)]);
+        assert_eq!(sample.sessions, 2);
+        assert_eq!(sample.mean, 20.0);
+        let sample = LoopFpsSample::compute(&[first_seen]);
+        assert_eq!((sample.sessions, sample.mean), (1, 0.0));
     }
 
     #[test]
     fn a_loop_ten_seconds_past_its_last_frame_counts_as_stalled() {
-        let sample = LoopFpsSample::compute(&[running(0.05, 10_000), running(0.05, 9_999)]);
+        let stalled = LoopFrame {
+            frame_age_ms: 10_000,
+            progress: Some(FrameProgress {
+                frames: 0,
+                seconds: 2.0,
+            }),
+        };
+        let slow = LoopFrame {
+            frame_age_ms: 9_999,
+            progress: None,
+        };
+        let sample = LoopFpsSample::compute(&[stalled, slow]);
         assert_eq!(sample.stalled, 1);
-        assert_eq!(sample.min, 0.1);
+        assert_eq!(sample.min, 0.0);
         assert_eq!(sample.sessions, 2);
-    }
-
-    #[test]
-    fn rates_round_to_hundredths() {
-        // 1 / 0.03 = 33.333... fps
-        assert_eq!(LoopFpsSample::compute(&[running(0.03, 0)]).mean, 33.33);
-        // Before the first frame both are zero, which Java reads as 0 fps.
-        assert_eq!(LoopFpsSample::compute(&[running(0.0, 0)]).mean, 0.0);
     }
 }
