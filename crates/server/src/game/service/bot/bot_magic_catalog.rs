@@ -23,6 +23,8 @@ pub struct ParsedBotMagic {
     pub name: String,
     pub element: ElementType,
     pub kind: BotMagicKind,
+    /// `instanceof AbstractExplosionMagic`, read off the bean's family.
+    pub explosion: bool,
     pub class_name: String,
     pub summoning: Option<SummonedBodies>,
 }
@@ -38,28 +40,23 @@ impl ParsedBotMagic {
             id: magic.id,
             name: magic.name.clone(),
             element: magic.element,
-            kind: kind_of(&magic.name),
+            kind: kind_of(&magic.name, magic.is_explosion_magic()),
+            explosion: magic.is_explosion_magic(),
             class_name: class_name_of(&magic.name),
             summoning,
         }
     }
 }
 
-/// The `instanceof` questions the combo rules ask, answered by bean name: the `Magic` trait does
-/// not expose the Java class. `overgrowth` extends `AbstractExplosionMagic` in Java, but
-/// [`BotMagicKind`] has one value per magic, so it reports the seed spirit combo it is named for.
-pub fn kind_of(bean_name: &str) -> BotMagicKind {
+/// The `instanceof` questions the combo rules ask. `VineTossMagic` and `OvergrowthMagic` are
+/// concrete classes each registered under one bean name, so the name answers them; the explosion
+/// family comes from the bean itself (`explosion`). `overgrowth` is both: its kind is the seed
+/// spirit combo it is named for, and [`BotMagic::is_explosion`] still counts it as an explosion.
+pub fn kind_of(bean_name: &str, explosion: bool) -> BotMagicKind {
     match bean_name {
         "vine_toss" => BotMagicKind::VineToss,
         "overgrowth" => BotMagicKind::Overgrowth,
-        "lightning_explosion"
-        | "magma_explosion"
-        | "razor_gale"
-        | "tornado_strike"
-        | "sand_storm"
-        | "wind_explosion"
-        | "shock_overload"
-        | "water_explosion" => BotMagicKind::Explosion,
+        _ if explosion => BotMagicKind::Explosion,
         _ => BotMagicKind::Other,
     }
 }
@@ -97,6 +94,10 @@ impl BotMagic for ParsedBotMagic {
 
     fn kind(&self) -> BotMagicKind {
         self.kind
+    }
+
+    fn is_explosion(&self) -> bool {
+        self.explosion
     }
 
     fn class_name(&self) -> &str {
@@ -201,6 +202,8 @@ impl CacheInvalidation for MagicMetadataInvalidation {
 
 #[cfg(test)]
 mod tests {
+    use ac_sim::game::domain::magic::magic_registry::MagicRegistry;
+
     use super::*;
 
     #[test]
@@ -209,11 +212,53 @@ mod tests {
         assert_eq!(class_name_of("fireball"), "FireballMagic");
     }
 
+    fn parsed(name: &str) -> ParsedBotMagic {
+        let registry = MagicRegistry::standard();
+        let bean = registry.get_bean(name).expect("a registered bean");
+        let bound = BoundMagic::new(1, name, ElementType::None, bean);
+        ParsedBotMagic::from_bound(&bound, &Parameters::new(Arc::new(NoParameters)))
+    }
+
+    struct NoParameters;
+
+    impl ac_sim::game::domain::parameters::ParameterSource for NoParameters {
+        fn find_value(&self, _: &str, _: &str) -> Option<f64> {
+            None
+        }
+    }
+
     #[test]
-    fn answers_the_instanceof_questions_by_bean_name() {
-        assert_eq!(kind_of("vine_toss"), BotMagicKind::VineToss);
-        assert_eq!(kind_of("overgrowth"), BotMagicKind::Overgrowth);
-        assert_eq!(kind_of("water_explosion"), BotMagicKind::Explosion);
-        assert_eq!(kind_of("fireball"), BotMagicKind::Other);
+    fn the_explosion_family_comes_from_the_bean() {
+        for name in [
+            "lightning_explosion",
+            "magma_explosion",
+            "razor_gale",
+            "tornado_strike",
+            "sand_storm",
+            "wind_explosion",
+            "shock_overload",
+            "water_explosion",
+        ] {
+            let magic = parsed(name);
+            assert_eq!(magic.kind(), BotMagicKind::Explosion, "{name}");
+            assert!(magic.is_explosion(), "{name}");
+        }
+        for name in ["rock_blast", "vine_world", "fire_shot"] {
+            let magic = parsed(name);
+            assert_eq!(magic.kind(), BotMagicKind::Other, "{name}");
+            assert!(!magic.is_explosion(), "{name}");
+        }
+    }
+
+    // Java: `OvergrowthMagic extends AbstractExplosionMagic`, so the cluster combo takes it too.
+    #[test]
+    fn overgrowth_is_a_seed_spirit_combo_and_an_explosion() {
+        let magic = parsed("overgrowth");
+        assert_eq!(magic.kind(), BotMagicKind::Overgrowth);
+        assert!(magic.is_explosion());
+
+        let vine_toss = parsed("vine_toss");
+        assert_eq!(vine_toss.kind(), BotMagicKind::VineToss);
+        assert!(!vine_toss.is_explosion());
     }
 }

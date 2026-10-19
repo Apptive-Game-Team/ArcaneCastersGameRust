@@ -44,6 +44,7 @@ use crate::game::domain::parameters::Parameters;
 use crate::game::domain::player_data::PlayerData;
 use crate::game::domain::session_object::SessionObject;
 use crate::game::dto::frame::objects_info_dto::ObjectsInfoDto;
+use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
 use crate::game::dto::{Master, Status};
 use crate::game::util::panics::panic_message;
 use crate::game::util::physics::Physics;
@@ -382,10 +383,19 @@ impl GameContext {
     }
 
     /// `getObjectsInfoDto()`: this frame's object changes, handed over once.
+    ///
+    /// Components queue their projections as [`ProjectileDto`] events (Java calls
+    /// `objectsInfoDtoBuilder.createProjection` at the moment of the shot); they follow the
+    /// builder's own projections in the order they were emitted.
     pub fn get_objects_info_dto(&self) -> ObjectsInfoDto {
-        self.get_objects_info_dto_builder()
+        let mut objects_info_dto = self
+            .get_objects_info_dto_builder()
             .map(|builder| builder.get_objects_info_dto())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        objects_info_dto
+            .projectile
+            .extend(self.drain_events::<ProjectileDto>());
+        objects_info_dto
     }
 
     pub fn session_hooks(&self) -> Rc<dyn SessionHooks> {
@@ -764,6 +774,41 @@ mod tests {
         assert!(context.service::<Navigation>().is_none());
         context.insert_service(Rc::new(Navigation(3)));
         assert_eq!(context.service::<Navigation>().unwrap().0, 3);
+    }
+
+    #[test]
+    fn queued_projections_reach_the_frame_once_in_emission_order() {
+        use crate::game::dto::frame::projectile::position_projectile_target::PositionProjectileTarget;
+        use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
+        let context = GameContext::for_test();
+        let shot = |name: &str| ProjectileDto {
+            r#type: name.to_string(),
+            start: ProjectileTarget::Position(PositionProjectileTarget {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            }),
+            end: ProjectileTarget::Position(PositionProjectileTarget {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            }),
+            duration: 0.2,
+            width: 0.0,
+        };
+        context.add_event(shot("first"));
+        context.add_event(shot("second"));
+
+        let types: Vec<String> = context
+            .get_objects_info_dto()
+            .projectile
+            .into_iter()
+            .map(|projectile| projectile.r#type)
+            .collect();
+
+        assert_eq!(types, ["first", "second"]);
+        assert!(context.get_objects_info_dto().projectile.is_empty());
     }
 
     #[test]

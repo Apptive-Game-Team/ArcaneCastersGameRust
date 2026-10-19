@@ -31,7 +31,6 @@ use ac_sim::game::domain::magic::parser::database_magic_parser::{
     DatabaseMagicParser, MagicCatalog,
 };
 use ac_sim::game::domain::object::component::mob::mob::Mob;
-use ac_sim::game::domain::object::component::player_status_setter::InputEventPublisher;
 use ac_sim::game::domain::object::prefab::{PrefabProvider, PrefabType};
 use ac_sim::game::domain::object::vector3::Vector3;
 use ac_sim::game::domain::parameters::{MapParameterSource, Parameters};
@@ -103,12 +102,6 @@ fn magic_parser() -> Arc<DatabaseMagicParser> {
     ))
 }
 
-/// `PlayerStatusSetter` subscribes to the input handler's publisher, which nothing in the port
-/// registers yet; without it the players fail to start.
-fn register_input_events(context: &GameContext) {
-    context.insert_service(Rc::new(InputEventPublisher::new()));
-}
-
 /// `WordOnlineLoopFactory` with the `Playground` branch it still lacks.
 struct WithPlayground {
     inner: WordOnlineLoopFactory,
@@ -141,7 +134,6 @@ impl GameLoopFactory for WithPlayground {
         );
         context.set_tick_rate(self.tick_rate).unwrap();
         context.set_magic_parser(self.magic_parser.clone());
-        register_input_events(&context);
         let base = GameLoop::new(spec.handle.clone(), context, Rc::new(NoSessionHooks));
         Box::new(WordOnlineLoop::standard(
             base,
@@ -229,7 +221,6 @@ fn error_text<T: std::fmt::Debug>(result: Result<T, impl std::fmt::Display>) -> 
 }
 
 #[test]
-#[ignore = "needs the Playground branch of SessionObjectFactory (session track); run with --ignored"]
 fn missing_wrong_owner_ordinary_and_expired_sessions_cannot_be_controlled() {
     // one frame a second, so the expiry is seen here before the loop sees it and ends
     let p = playgrounds(1);
@@ -266,7 +257,6 @@ fn create_refuses_an_invalid_owner_and_an_inactive_server() {
 }
 
 #[test]
-#[ignore = "needs the Playground branch of SessionObjectFactory (session track); run with --ignored"]
 fn an_expired_playground_tells_its_owner_and_ends() {
     let p = playgrounds(20);
     let id = p.service.create(OWNER).unwrap().session_id.unwrap();
@@ -291,7 +281,6 @@ fn an_expired_playground_tells_its_owner_and_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the Playground branch of SessionObjectFactory (session track); run with --ignored"]
 async fn the_owner_drives_a_playground_through_the_hooks() {
     let p = playgrounds(20);
     let playground = p.hooks.playground.clone();
@@ -468,7 +457,6 @@ async fn a_disabled_playground_installs_nothing() {
 }
 
 #[test]
-#[ignore = "needs the Playground branch of SessionObjectFactory (session track); run with --ignored"]
 fn casts_real_magic_for_either_side_without_hand_ownership_or_mana_checks() {
     let p = playgrounds(20);
     let id = p.service.create(OWNER).unwrap().session_id.unwrap();
@@ -521,7 +509,6 @@ fn real_pipeline_creates_both_players_and_casts_and_clears_both_sides() {
         Arc::new(PrefabProvider::standard()),
     );
     context.set_magic_parser(magic_parser());
-    register_input_events(&context);
     let frames = Arc::new(RecordingFrames::default());
     let mut config = SessionConfig::new("playground-fixture", 123, -1);
     config.session_type = SimSessionType::Playground;

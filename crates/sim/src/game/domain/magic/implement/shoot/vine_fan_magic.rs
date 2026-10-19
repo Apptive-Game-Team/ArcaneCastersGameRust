@@ -1,7 +1,7 @@
 //! Port of `J/game/domain/magic/implement/shoot/VineFanMagic.java`.
 
 use super::vine_toss_magic::VineTossMagic;
-use crate::game::domain::magic::magic::Magic;
+use crate::game::domain::magic::magic::{BoundMagic, Magic};
 use crate::game::domain::object::component::mob::statemachine::attacker::vine_witch_mob::VineFan;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Master;
@@ -51,6 +51,10 @@ impl Magic for VineFanMagic {
         self.run_with_origin(game_context, master, cast_origin, position);
     }
 
+    fn is_vine_fan(&self) -> bool {
+        true
+    }
+
     fn run_with_origin(
         &self,
         game_context: &GameContext,
@@ -81,6 +85,20 @@ impl Magic for VineFanMagic {
 }
 
 impl VineFan for VineFanMagic {
+    fn run(
+        &self,
+        context: &GameContext,
+        master: Master,
+        cast_origin: Vector3,
+        target_position: Vector3,
+    ) {
+        self.run_with_origin(context, master, Some(cast_origin), target_position);
+    }
+}
+
+/// `VineWitchMob` holds the parsed bean, which is the bound magic here. Only a bound
+/// `VineFanMagic` is handed out as a [`VineFan`] (`BossMagicParser::parse_vine_fan`).
+impl VineFan for BoundMagic {
     fn run(
         &self,
         context: &GameContext,

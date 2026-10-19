@@ -1,0 +1,23 @@
+# prefab types in pve_scenario_installers and pve_scenario_event_actions after V048.20261019 (tools/smoke/refresh-registry-fixtures.sh)
+EmberSpirit
+FireChildSpirit
+FireSpirit
+GroundCannon
+LeafSlime
+MiniRock
+PveBrickGolem
+PveCorruptedVineSpirit
+PveCorruptedWindSpirit
+PveDimensionToad
+PveEvilEnt
+PveFireTadpole
+PveLightningTadpole
+PveNatureSlimeNest
+PveVineColony
+PveVineWitch
+PveWaterSlimeNest
+RockMage
+RockSlime
+VineSpirit
+WallGolem
+WaterSlime

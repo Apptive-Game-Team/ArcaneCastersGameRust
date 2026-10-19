@@ -14,8 +14,6 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use tracing::{trace, warn};
-
 use super::game_context::GameContext;
 use super::game_loop::{GameLoop, OnTerminated};
 use super::pve::pve_match::PveMatch;
@@ -25,9 +23,6 @@ use super::pve::pve_session_sink::PveSessionSink;
 use super::pve_result_checker::PveResultChecker;
 use super::result_checker::{ResultChecker, ResultCheckerBase};
 use super::word_online_loop::WordOnlineLoopHooks;
-use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
-use crate::game::domain::object::game_object::GameObjectRef;
-use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::session_object::SessionObject;
 use crate::game::dto::Master;
 use crate::game::dto::frame_message::FrameMessage;
@@ -252,57 +247,12 @@ impl PveSessionSink for SessionPveSink {
     }
 }
 
-/// The components the PVE engine adds and removes, as far as they are ported.
-///
-/// TODO(mob track): `Spawner` and `PveShieldComponent` are not ported yet. Until they are,
-/// `SetSpawner` actions and scenario shields log a warning and change nothing; replace the two
-/// methods with `go.add_component(Spawner::new(..))` and `PveShieldComponent::new(..)`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct PortedPveScenarioComponents;
-
-impl PveScenarioComponents for PortedPveScenarioComponents {
-    fn remove_lifetime_components(&self, game_object: &GameObjectRef) {
-        for lifetime in game_object.get_components::<TimedSelfDestroyer>() {
-            game_object.remove_component(lifetime.as_ref());
-        }
-    }
-
-    fn remove_spawner(&self, game_object: &GameObjectRef) {
-        trace!(
-            "[PVE] no Spawner component to remove yet; objectId: {}",
-            game_object.get_id()
-        );
-    }
-
-    fn add_spawner(
-        &self,
-        game_object: &GameObjectRef,
-        prefab_type: Option<PrefabType>,
-        interval_seconds: f32,
-        count: i32,
-    ) {
-        warn!(
-            "[PVE] Spawner is not ported yet; objectId: {}, prefab: {:?}, interval: {}, count: {}",
-            game_object.get_id(),
-            prefab_type,
-            interval_seconds,
-            count
-        );
-    }
-
-    fn add_shield(&self, game_object: &GameObjectRef, _shield_up: Rc<dyn Fn() -> bool>) {
-        warn!(
-            "[PVE] PveShieldComponent is not ported yet; objectId: {}",
-            game_object.get_id()
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::game::domain::object::component::mob::pve_scenario_components_impl::PveScenarioComponentsImpl;
     use crate::game::domain::pve::pve_scenario::PveScenario;
     use crate::game::domain::pve::pve_scenario_rules::PveScenarioRules;
     use crate::game::domain::session_object::SessionConfig;
@@ -347,7 +297,7 @@ mod tests {
         let context = GameContext::for_test();
         let mut hooks_impl = PveLoop::new(
             PveScenarioRegistry::new(Arc::new(EmptyScenario)),
-            Rc::new(PortedPveScenarioComponents),
+            Rc::new(PveScenarioComponentsImpl::standard()),
         );
         hooks_impl.set_on_result_decided(Some(Box::new(move |loser| decided.set(Some(loser)))));
         let word_online_loop = WordOnlineLoop::standard(

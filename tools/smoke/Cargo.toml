@@ -1,0 +1,22 @@
+[package]
+name = "ac-smoke"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ac-smoke"
+path = "src/main.rs"
+
+[dependencies]
+ac-protocol.workspace = true
+anyhow = "1"
+axum = "0.8"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+jsonwebtoken = "9.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.26"

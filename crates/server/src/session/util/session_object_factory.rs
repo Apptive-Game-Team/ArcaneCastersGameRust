@@ -94,10 +94,20 @@ impl SessionObjectFactory {
                 config.map = map;
                 Ok(self.new_session(config))
             }
-            // The playground loop is not ported (debug and playground track).
-            SessionType::Playground => Err(SessionError::IllegalArgument(
-                "Invalid playground participants.".to_string(),
-            )),
+            SessionType::Playground => {
+                if !session_id.starts_with("playground-")
+                    || uid1 <= 0
+                    || session_dto.uid2 != Some(-1)
+                {
+                    return Err(SessionError::IllegalArgument(
+                        "Invalid playground participants.".to_string(),
+                    ));
+                }
+                let mut config = SessionConfig::new(session_id, uid1, -1);
+                config.session_type = SessionType::Playground;
+                config.map = map;
+                Ok(self.new_session(config))
+            }
             SessionType::Practice => {
                 let uid2 = required_uid2(session_dto)?;
                 let mut config = SessionConfig::new(session_id, uid1, uid2);

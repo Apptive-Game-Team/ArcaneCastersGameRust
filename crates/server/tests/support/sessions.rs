@@ -85,6 +85,7 @@ pub fn loop_factory(
             tags,
         )),
         pve_scenario_registry: PveScenarioRegistry::new(Arc::new(OneScenario)),
+        playground: None,
     }
 }
 

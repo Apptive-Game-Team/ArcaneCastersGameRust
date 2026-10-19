@@ -14,8 +14,11 @@
 //! built from a magic list gets an empty one.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::magic::magic::BoundMagic;
+use crate::game::domain::magic::parser::database_magic_parser::DatabaseMagicParser;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::magic::spawner::Spawner;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
@@ -49,6 +52,32 @@ pub trait BossMagicParser {
 /// `context.service::<BossMagicParserService>()`.
 pub struct BossMagicParserService {
     pub parser: Box<dyn BossMagicParser>,
+}
+
+/// The production [`BossMagicParser`]: `DatabaseMagicParser.parseMagicForBot(name)`.
+pub struct DatabaseBossMagicParser {
+    parser: Arc<DatabaseMagicParser>,
+}
+
+impl DatabaseBossMagicParser {
+    pub fn new(parser: Arc<DatabaseMagicParser>) -> Self {
+        Self { parser }
+    }
+}
+
+impl BossMagicParser for DatabaseBossMagicParser {
+    fn parse_boss_magic(&self, magic_name: &str) -> Option<Rc<dyn BossMagic>> {
+        let magic = self.parser.parse_magic_for_bot_by_name(magic_name)?;
+        Some(Rc::new(BoundMagic::clone(&magic)))
+    }
+
+    fn parse_vine_fan(&self, magic_name: &str) -> Option<Rc<dyn VineFan>> {
+        let magic = self.parser.parse_magic_for_bot_by_name(magic_name)?;
+        if !magic.implementation().is_vine_fan() {
+            return None;
+        }
+        Some(Rc::new(BoundMagic::clone(&magic)))
+    }
 }
 
 /// `record SpawnConfig(PrefabType prefabType, float intervalSec, int spawnCount)`.

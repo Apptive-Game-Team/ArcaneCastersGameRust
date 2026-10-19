@@ -25,7 +25,8 @@ pub enum BotMagicKind {
     Other,
     /// `VineTossMagic`: combo with an allied `SeedSpirit`.
     VineToss,
-    /// `OvergrowthMagic`: combo with an allied `SeedSpirit`.
+    /// `OvergrowthMagic`: combo with an allied `SeedSpirit`. It is also an explosion; see
+    /// [`BotMagic::is_explosion`].
     Overgrowth,
     /// `AbstractExplosionMagic` and its subclasses: combo against a cluster of enemy mobs.
     Explosion,
@@ -56,6 +57,12 @@ pub trait BotMagic: Send + Sync {
 
     /// The `instanceof` questions the combo rules ask.
     fn kind(&self) -> BotMagicKind;
+
+    /// `magic instanceof AbstractExplosionMagic`. Separate from [`kind`](Self::kind) because
+    /// `OvergrowthMagic` is both an explosion and a seed spirit combo magic.
+    fn is_explosion(&self) -> bool {
+        self.kind() == BotMagicKind::Explosion
+    }
 
     /// `magic.getClass().getSimpleName()`, used only in the bot's explanation strings.
     fn class_name(&self) -> &str;

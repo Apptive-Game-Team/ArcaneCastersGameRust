@@ -1,0 +1,10 @@
+target
+.git
+.github
+.idea
+.DS_Store
+.env
+*.env
+rust-toolchain.toml
+Dockerfile
+.dockerignore

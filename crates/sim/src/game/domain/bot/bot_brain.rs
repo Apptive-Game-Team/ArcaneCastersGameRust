@@ -623,7 +623,7 @@ impl BotBrain {
 
         let mut candidates: Vec<ScoredPlay> = Vec::new();
         for magic in hand {
-            if magic.kind() != BotMagicKind::Explosion {
+            if !magic.is_explosion() {
                 continue;
             }
             let cost = spell_stats.mana_cost(magic.as_ref());

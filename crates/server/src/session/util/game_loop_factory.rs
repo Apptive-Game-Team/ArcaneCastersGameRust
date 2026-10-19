@@ -12,18 +12,24 @@ use ac_sim::game::domain::bot::bot_clock::SystemMillisClock;
 use ac_sim::game::domain::bot::bot_magic::BotMagicCatalog;
 use ac_sim::game::domain::game_session_data::GameSessionData;
 use ac_sim::game::domain::magic::parser::database_magic_parser::DatabaseMagicParser;
+use ac_sim::game::domain::object::component::mob::mob::Mob;
+use ac_sim::game::domain::object::component::mob::pve_scenario_components_impl::PveScenarioComponentsImpl;
+use ac_sim::game::domain::object::prefab::implement::pve::simple_pve_boss_initializer::{
+    BossMagicParserService, DatabaseBossMagicParser,
+};
 use ac_sim::game::domain::object::prefab::prefab_provider::PrefabProvider;
 use ac_sim::game::domain::parameters::{ParameterSource, Parameters};
 use ac_sim::game::domain::player_data::PlayerData;
 use ac_sim::game::domain::session_object::{SessionObject, SpectatorSubscriptionRegistry};
 use ac_sim::game::domain::session_type::SessionType;
 use ac_sim::game::service::bot::bot_counter_evaluator::BotCounterScorer;
+use ac_sim::game::service::card_select_visualizer::StatusCardSelectEffects;
 use ac_sim::game::service::game_context::GameContext;
 use ac_sim::game::service::game_loop::{GameLoop, GameLoopBody, GameLoopHandle, OnTerminated};
 use ac_sim::game::service::game_timer::{GameTimer, SystemClock};
 use ac_sim::game::service::mana_charger::ManaCharger;
 use ac_sim::game::service::pve::pve_scenario_registry::PveScenarioRegistry;
-use ac_sim::game::service::pve_loop::{OnResultDecided, PortedPveScenarioComponents, PveLoop};
+use ac_sim::game::service::pve_loop::{OnResultDecided, PveLoop};
 use ac_sim::game::service::system::bot_agent_system::{
     BotAgentSlots, BotAgentSystem, BotThinkExecutor, SharedMobHpReader,
 };
@@ -43,6 +49,7 @@ use crate::game::service::bot::bot_control::{
     BotPresence, ContextBotInputHandler, SessionBotControl,
 };
 use crate::game::service::session_hooks::DatabaseSessionHooks;
+use crate::playground::playground_loop::PlaygroundLoops;
 use crate::statistic::aspect::frame_interval_aspect::FrameIntervalRecorder;
 use crate::statistic::aspect::update_time_aspect::TimedSystem;
 use crate::statistic::service::statistic_service::StatisticRecorder;
@@ -93,6 +100,8 @@ pub struct WordOnlineLoopFactory {
     pub bot_magic_catalog: Arc<dyn BotMagicCatalog>,
     pub counter_evaluator: Arc<dyn BotCounterScorer>,
     pub pve_scenario_registry: PveScenarioRegistry,
+    /// The playground loops when `playground.enabled`; a Playground session needs them.
+    pub playground: Option<Arc<PlaygroundLoops>>,
 }
 
 impl WordOnlineLoopFactory {
@@ -116,20 +125,22 @@ impl WordOnlineLoopFactory {
             .set_tick_rate(tick_rate)
             .unwrap_or_else(|error| panic!("{error}"));
         game_context.set_magic_parser(self.magic_parser.clone());
-        // TODO(components track): CardSelectedStatusEffect and IdleAuraStatusEffect do not list
-        // CardSelectedEffect and IdleAuraEffect yet; set the CardSelectEffects factory here once
-        // they do. Until then a selected card shows no aura.
+        game_context.set_card_select_effects(Some(Arc::new(StatusCardSelectEffects)));
+        // PVE bosses parse their magics by name (`parseMagicForBot`) when their prefab starts.
+        game_context.insert_service(Rc::new(BossMagicParserService {
+            parser: Box::new(DatabaseBossMagicParser::new(self.magic_parser.clone())),
+        }));
         game_context
     }
 }
 
-/// Reads a mob's hit points for the bot's snapshot.
-///
-/// TODO(mob track): `Mob::get_hp` is not ported yet; replace with
-/// `game_object.get_component::<dyn Mob>().map(|mob| mob.get_hp())` once it is. Until then the bot
-/// sees every mob without hit points, as it sees a non-mob object.
+/// Reads a mob's hit points for the bot's snapshot (`go.getComponent(Mob.class).getHp()`).
 pub fn mob_hp_reader() -> SharedMobHpReader {
-    Rc::new(|_game_object| None)
+    Rc::new(|game_object| {
+        game_object
+            .get_component::<dyn Mob>()
+            .map(|mob| mob.get_hp())
+    })
 }
 
 impl GameLoopFactory for WordOnlineLoopFactory {
@@ -168,17 +179,22 @@ impl GameLoopFactory for WordOnlineLoopFactory {
         );
 
         let systems = timed_systems(&base, Box::new(bot_system), &spec.statistics);
-        let hooks: Box<dyn WordOnlineLoopHooks> =
-            if spec.session_object.get_session_type() == SessionType::PVE {
+        let hooks: Box<dyn WordOnlineLoopHooks> = match spec.session_object.get_session_type() {
+            SessionType::PVE => {
                 let mut pve_loop = PveLoop::new(
                     self.pve_scenario_registry.clone(),
-                    Rc::new(PortedPveScenarioComponents),
+                    Rc::new(PveScenarioComponentsImpl::standard()),
                 );
                 pve_loop.set_on_result_decided(Some(spec.on_result_decided));
                 Box::new(pve_loop)
-            } else {
-                Box::new(PvpLoopHooks)
-            };
+            }
+            SessionType::Playground => match &self.playground {
+                Some(playground) => Box::new(playground.new_loop()),
+                // Java has no PlaygroundLoop bean when the playground is off; the session fails.
+                None => panic!("playground is disabled; no PlaygroundLoop"),
+            },
+            _ => Box::new(PvpLoopHooks),
+        };
         Box::new(WordOnlineLoop::new(base, systems, hooks))
     }
 }
