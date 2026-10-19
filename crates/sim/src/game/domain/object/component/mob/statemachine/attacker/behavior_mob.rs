@@ -66,6 +66,23 @@ pub trait AsBehaviorMob: Mob {
     fn is_valid_target(&self, target: Option<&GameObject>) -> bool {
         self.as_behavior_mob().super_is_valid_target(target)
     }
+
+    /// `setState(next)`, which a subclass may override. The default is
+    /// [`BehaviorMob::super_set_state`].
+    fn set_state(&self, next: Rc<dyn State>) {
+        self.as_behavior_mob().super_set_state(next);
+    }
+
+    /// `setIdle()`, which a subclass may override. The default is [`BehaviorMob::super_set_idle`].
+    fn set_idle(&self) {
+        self.as_behavior_mob().super_set_idle();
+    }
+
+    /// `setStun(duration)`, which a subclass may override. The default is
+    /// [`BehaviorMob::super_set_stun`].
+    fn set_stun(&self, duration: f32) {
+        self.as_behavior_mob().super_set_stun(duration);
+    }
 }
 
 pub struct BehaviorMob {
@@ -277,7 +294,16 @@ impl BehaviorMob {
         self.behavior.borrow().clone()
     }
 
+    /// `setState(next)`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_state(&self, new_state: Rc<dyn State>) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_state(&*this, new_state),
+            None => self.super_set_state(new_state),
+        }
+    }
+
+    /// `StateMachineMob.setState`, what `super.setState(next)` reaches.
+    pub fn super_set_state(&self, new_state: Rc<dyn State>) {
         self.state_machine.set_state(new_state);
     }
 
@@ -289,8 +315,16 @@ impl BehaviorMob {
         self.mob_base().speed().borrow().total()
     }
 
-    /// `setState(new IdleState())`.
+    /// `setIdle()`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_idle(&self) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_idle(&*this),
+            None => self.super_set_idle(),
+        }
+    }
+
+    /// `BehaviorMob.setIdle`: `setState(new IdleState())`.
+    pub fn super_set_idle(&self) {
         self.set_state(Rc::new(IdleState::new(self.this.clone())));
     }
 
@@ -304,7 +338,16 @@ impl BehaviorMob {
         self.set_state(Rc::new(AttackState::new(self.this.clone())));
     }
 
+    /// `setStun(duration)`, dispatched to the outermost component as Java's virtual call is.
     pub fn set_stun(&self, duration: f32) {
+        match self.this.upgrade() {
+            Some(this) => AsBehaviorMob::set_stun(&*this, duration),
+            None => self.super_set_stun(duration),
+        }
+    }
+
+    /// `BehaviorMob.setStun`: `setState(new StunState(duration))`.
+    pub fn super_set_stun(&self, duration: f32) {
         self.set_state(Rc::new(StunState::new(self.this.clone(), duration)));
     }
 

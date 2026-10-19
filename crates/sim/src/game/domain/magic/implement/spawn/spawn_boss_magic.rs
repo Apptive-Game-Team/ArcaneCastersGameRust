@@ -60,11 +60,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_the_twenty_seven_java_beans() {
+    fn registers_the_thirty_java_beans() {
         let mut registry = MagicRegistry::new();
         register(&mut registry);
 
-        assert_eq!(registry.bean_names().count(), 27);
+        assert_eq!(registry.bean_names().count(), 30);
         for bean in [
             "aqua_archer",
             "thunder_bird_swarm",

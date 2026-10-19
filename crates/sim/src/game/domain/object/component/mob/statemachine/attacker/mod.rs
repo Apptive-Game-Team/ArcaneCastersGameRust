@@ -1,5 +1,6 @@
 // Ported from J/game/domain/object/component/mob/statemachine/attacker.
 pub mod attack_mob;
+pub mod bean_shooter_mob;
 pub mod behavior_mob;
 pub mod bomb_sprite_mob;
 pub mod bubble_spirit_mob;
@@ -7,6 +8,7 @@ pub mod building_prio_mob;
 pub mod chicken_commando_mob;
 pub mod cloud_dragon_mob;
 pub mod coward_mob;
+pub mod crater_carrier_mob;
 pub mod double_target_mob;
 pub mod effect_provide_projectile_range_attack_mob;
 pub mod evil_ent_mob;
