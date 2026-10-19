@@ -2,13 +2,12 @@
 
 use std::rc::{Rc, Weak};
 
-use tracing::warn;
-
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
+use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::mob::{self, Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::{
     FrenzyImmune, PlayerHealth, SpeedHolder,
@@ -16,11 +15,6 @@ use crate::game::domain::object::component::mob_status_hooks::{
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::Master;
-
-/// `getGameContext().setLoser(master)`. `ResultChecker` belongs to the loop track; until the
-/// context has `set_loser`, the session setup registers this service with
-/// `ctx.insert_service(Rc::new(LoserSink(Box::new(..))))` and `onDeath` reports through it.
-pub struct LoserSink(pub Box<dyn Fn(Master)>);
 
 pub struct PlayerHealthComponent {
     mob: MobBase,
@@ -67,7 +61,8 @@ impl Component for PlayerHealthComponent {
         GaugeComponent,
         PveHealthMob,
         PlayerHealth,
-        FrenzyImmune
+        FrenzyImmune,
+        MindControlImmune
     );
 }
 
@@ -82,16 +77,16 @@ impl Mob for PlayerHealthComponent {
     }
 
     fn on_death(&self) {
-        let context = self.mob.component_base().game_context();
-        match context.service::<LoserSink>() {
-            Some(sink) => (sink.0)(self.game_object().get_master()),
-            None => warn!("[PlayerHealth] no LoserSink registered; loser not reported"),
-        }
+        self.mob
+            .component_base()
+            .game_context()
+            .set_loser(self.game_object().get_master());
     }
 }
 
 impl PlayerHealth for PlayerHealthComponent {}
 impl FrenzyImmune for PlayerHealthComponent {}
+impl MindControlImmune for PlayerHealthComponent {}
 
 crate::impl_mob_damageable!(PlayerHealthComponent);
 crate::impl_mob_traits!(PlayerHealthComponent);

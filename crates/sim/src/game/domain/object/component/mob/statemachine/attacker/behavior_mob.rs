@@ -23,6 +23,7 @@ use crate::game::domain::object::component::mob::detector::detector::{
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::detector::target_relation;
 use crate::game::domain::object::component::mob::directive::movement_directive::MovementDirective;
+use crate::game::domain::object::component::mob::directive::rally_move_directive::RallyMoveDirective;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob::pathfinder::flow_field_navigation::FlowFieldNavigation;
 use crate::game::domain::object::component::mob::pathfinder::path_finder::{
@@ -146,6 +147,7 @@ impl BehaviorMob {
         } else {
             FlowFieldNavigation::of(&game_context)
         };
+        RallyMoveDirective::register_factory(&game_context);
         let this_mob: Weak<dyn Mob> = this.clone();
         let this_behavior: Weak<dyn AsBehaviorMob> = this.clone();
         Self {
@@ -449,9 +451,9 @@ impl BehaviorMob {
         (self.game_object().get_position().y - start_pos.y) / altitude_gap
     }
 
-    /// One step along `path` toward its first point, shared by the move and directive move
-    /// states: drops reached points and pushes the rigid body. Returns false when the state must
-    /// go back to idle (path used up, or no rigid body); `skip_label` is the Java warn tag.
+    /// The path bookkeeping shared by the move and directive move states: drops the first point
+    /// once it is reached and returns the point to walk toward, or `PathEnded` when the path is
+    /// used up and the state must go back to idle.
     fn step_along(&self, path: &RefCell<Option<Vec<Vector3>>>) -> StepResult {
         let current_position = self.game_object().get_position().grounded();
         let mut path = path.borrow_mut();

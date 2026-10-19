@@ -50,19 +50,8 @@ pub mod vine_world_growth;
 pub mod water_explode;
 pub mod wind_blade_shot;
 
-/// `TargetRelation.canAttack(self, target)` (J/.../mob/detector/TargetRelation.java), kept here
-/// until the mob track ports that class: the same three rules, in the same order.
-pub(crate) fn can_attack(source: &GameObject, target: &GameObject) -> bool {
-    use crate::game::domain::object::component::effect::statuseffect::frenzy_status_effect::FrenzyStatusEffect;
-    if std::ptr::eq(source, target) {
-        return false;
-    }
-    // a dying object is already lost, so nobody wastes attacks on it
-    if target.is_dying() {
-        return false;
-    }
-    FrenzyStatusEffect::is_active_on(source) || target.get_master() != source.get_master()
-}
+/// `TargetRelation.canAttack(self, target)`.
+pub(crate) use crate::game::domain::object::component::mob::detector::target_relation::can_attack;
 
 /// `ObjectsInfoDtoBuilder.createProjection(Vector3, Vector3, type, duration)`.
 pub(crate) fn create_projection_between_positions(

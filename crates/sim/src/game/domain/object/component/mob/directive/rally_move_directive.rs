@@ -5,9 +5,13 @@ use std::rc::Rc;
 use super::movement_directive::MovementDirective;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::magic::rallying_totem::{
+    RallyDirective, RallyDirectiveFactory,
+};
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Status;
+use crate::game::service::game_context::GameContext;
 
 const PRIORITY: i32 = 100;
 const ARRIVAL_DISTANCE: f32 = 0.8;
@@ -38,12 +42,33 @@ impl RallyMoveDirective {
     }
 }
 
+impl RallyMoveDirective {
+    /// The `RallyingTotem` hook for `new RallyMoveDirective(target, rallyTarget, combatRange)`.
+    pub fn factory() -> RallyDirectiveFactory {
+        RallyDirectiveFactory {
+            create: |target, rally_target, combat_range| {
+                RallyMoveDirective::new(target, Some(rally_target.clone()), combat_range)
+            },
+        }
+    }
+
+    /// Registers [`factory`](Self::factory) on the context unless it is already there.
+    /// `BehaviorMob` calls it, so any mob a `RallyingTotem` can rally finds the factory.
+    pub fn register_factory(game_context: &GameContext) {
+        if game_context.service::<RallyDirectiveFactory>().is_none() {
+            game_context.insert_service(Rc::new(Self::factory()));
+        }
+    }
+}
+
+impl RallyDirective for RallyMoveDirective {}
+
 impl Component for RallyMoveDirective {
     fn base(&self) -> &ComponentBase {
         &self.base
     }
 
-    component_interfaces!(MovementDirective);
+    component_interfaces!(MovementDirective, RallyDirective);
 
     fn update(&self) {
         if self.live_rally_target().is_none() {
