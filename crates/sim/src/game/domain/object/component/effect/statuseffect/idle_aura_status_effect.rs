@@ -11,6 +11,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::{Effect, Status};
+use crate::game::service::card_select_visualizer::IdleAuraEffect;
 use crate::game::util::synchronous_flow_publisher::FlowSubscription;
 use crate::status_effect_accessors;
 
@@ -125,7 +126,17 @@ impl Component for IdleAuraStatusEffect {
         self.on_destroy_base();
     }
 
-    component_interfaces!(BaseStatusEffect);
+    component_interfaces!(BaseStatusEffect, IdleAuraEffect);
+}
+
+impl IdleAuraEffect for IdleAuraStatusEffect {
+    fn get_element(&self) -> ElementType {
+        IdleAuraStatusEffect::get_element(self)
+    }
+
+    fn cancel(&self) {
+        IdleAuraStatusEffect::cancel(self);
+    }
 }
 
 #[cfg(test)]

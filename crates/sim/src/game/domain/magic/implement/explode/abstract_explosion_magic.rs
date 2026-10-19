@@ -48,4 +48,8 @@ impl Magic for AbstractExplosionMagic {
             game_context,
         );
     }
+
+    fn is_explosion_magic(&self) -> bool {
+        true
+    }
 }

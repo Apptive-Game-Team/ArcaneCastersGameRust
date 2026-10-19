@@ -546,4 +546,104 @@ mod simple_pve_boss {
         assert!(boss.magics().is_empty());
         assert_eq!(components_of::<Spawner>(&built.game_object).len(), 1);
     }
+
+    mod with_the_database_parser {
+        //! The production lookup: `DatabaseMagicParser` over every registered magic bean.
+
+        use std::sync::Arc;
+
+        use super::*;
+        use crate::game::domain::magic::magic_registry::MagicRegistry;
+        use crate::game::domain::magic::parser::database_magic_parser::{
+            DatabaseMagicParser, MagicCatalog,
+        };
+        use crate::game::domain::object::component::mob::statemachine::attacker::pve_boss_mob::AsPveBossMob;
+        use crate::game::domain::object::prefab::implement::pve::simple_pve_boss_initializer::DatabaseBossMagicParser;
+        use crate::game::dto::magic_info_dto::MagicInfoDto;
+
+        struct Rows;
+
+        impl MagicCatalog for Rows {
+            fn get_all_magic(&self) -> Vec<MagicInfoDto> {
+                [(1, "vine_toss"), (2, "vine_colony"), (3, "vine_fan")]
+                    .into_iter()
+                    .map(|(id, name)| MagicInfoDto {
+                        id: Some(id),
+                        name: Some(name.to_string()),
+                        element: Some(ElementType::Nature),
+                    })
+                    .collect()
+            }
+
+            fn exist_user_magic(&self, _: i64, _: i64) -> bool {
+                true
+            }
+        }
+
+        fn parser() -> DatabaseBossMagicParser {
+            DatabaseBossMagicParser::new(Arc::new(DatabaseMagicParser::new(
+                Arc::new(Rows),
+                Arc::new(MagicRegistry::standard()),
+            )))
+        }
+
+        fn install(context: &GameContext) {
+            context.insert_service(Rc::new(BossMagicParserService {
+                parser: Box::new(parser()),
+            }));
+        }
+
+        #[test]
+        fn vine_witch_gets_vine_toss_and_vine_colony() {
+            let context = context_with(&witch_rows("pve_vine_witch"));
+            install(&context);
+            let witch = crate::game::domain::object::game_object::GameObject::new_detached(
+                Master::RightPlayer,
+                PrefabType::PveVineWitch,
+                Vector3::ZERO,
+                &context,
+            );
+
+            vine_witch::new().initialize(&witch);
+            witch.flush_components();
+
+            let mob = witch.get_component::<VineWitchMob>().expect("a witch mob");
+            let ids: Vec<i64> = mob
+                .as_pve_boss_mob()
+                .magics()
+                .iter()
+                .map(|magic| magic.get_id())
+                .collect();
+            assert_eq!(ids, [1, 2]);
+        }
+
+        // Java asks for "vinefan" while the bean is "vine_fan", so the witch never gets her fan;
+        // and the colony's "vine" has no bean at all. The port keeps both lookups as Java has them.
+        #[test]
+        fn the_vine_fan_resolves_only_under_its_bean_name() {
+            let parser = parser();
+            assert!(parser.parse_vine_fan("vine_fan").is_some());
+            assert!(parser.parse_vine_fan("vinefan").is_none());
+            assert!(parser.parse_vine_fan("vine_toss").is_none());
+            assert!(parser.parse_boss_magic("vine").is_none());
+        }
+
+        #[test]
+        fn vine_colony_asks_for_a_magic_that_has_no_bean() {
+            let context = context_with(&witch_rows("vine_colony"));
+            install(&context);
+            let colony = crate::game::domain::object::game_object::GameObject::new_detached(
+                Master::RightPlayer,
+                PrefabType::PveVineColony,
+                Vector3::ZERO,
+                &context,
+            );
+
+            vine_colony::new().initialize(&colony);
+            colony.flush_components();
+
+            let boss = colony.get_component::<PVEBossMob>().expect("a boss mob");
+            assert!(boss.magics().is_empty());
+        }
+    }
 }

@@ -41,6 +41,16 @@ pub trait Magic: Send + Sync + 'static {
     fn is_spawn_magic(&self) -> bool {
         false
     }
+
+    /// `this instanceof AbstractExplosionMagic`.
+    fn is_explosion_magic(&self) -> bool {
+        false
+    }
+
+    /// `this instanceof VineFanMagic`.
+    fn is_vine_fan(&self) -> bool {
+        false
+    }
 }
 
 /// A magic bean with the `magics` row it was matched to. `name` equals the bean name, which
@@ -118,5 +128,10 @@ impl BoundMagic {
     /// `magic instanceof AbstractSpawnMagic`.
     pub fn is_spawn_magic(&self) -> bool {
         self.implementation.is_spawn_magic()
+    }
+
+    /// `magic instanceof AbstractExplosionMagic`.
+    pub fn is_explosion_magic(&self) -> bool {
+        self.implementation.is_explosion_magic()
     }
 }

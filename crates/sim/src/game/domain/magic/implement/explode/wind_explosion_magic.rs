@@ -34,4 +34,8 @@ impl Magic for WindExplosionMagic {
     fn run(&self, game_context: &GameContext, master: Master, position: Vector3) {
         self.0.run(game_context, master, position);
     }
+
+    fn is_explosion_magic(&self) -> bool {
+        self.0.is_explosion_magic()
+    }
 }

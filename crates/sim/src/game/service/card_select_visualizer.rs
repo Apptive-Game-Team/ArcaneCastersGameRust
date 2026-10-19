@@ -10,7 +10,7 @@
 //! The two status effects belong to the effect components. The visualizer reaches them through
 //! the [`IdleAuraEffect`] and [`CardSelectedEffect`] traits (each effect lists its trait in
 //! `component_interfaces!`) and builds them through a [`CardSelectEffects`] factory the session
-//! is configured with.
+//! is configured with; [`StatusCardSelectEffects`] builds the real ones.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,6 +19,8 @@ use super::game_context::GameContext;
 use super::magic_input_handler::MagicLookup;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::Component;
+use crate::game::domain::object::component::effect::statuseffect::card_selected_status_effect::CardSelectedStatusEffect;
+use crate::game::domain::object::component::effect::statuseffect::idle_aura_status_effect::IdleAuraStatusEffect;
 use crate::game::domain::object::game_object::GameObjectRef;
 
 /// `IdleAuraStatusEffect` as the visualizer uses it.
@@ -41,6 +43,20 @@ pub trait CardSelectedEffect {
 pub trait CardSelectEffects: Send + Sync {
     fn new_idle_aura(&self, player: &GameObjectRef, element: ElementType) -> Rc<dyn Component>;
     fn new_card_selected(&self, player: &GameObjectRef) -> Rc<dyn Component>;
+}
+
+/// [`CardSelectEffects`] over the real `IdleAuraStatusEffect` and `CardSelectedStatusEffect`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StatusCardSelectEffects;
+
+impl CardSelectEffects for StatusCardSelectEffects {
+    fn new_idle_aura(&self, player: &GameObjectRef, element: ElementType) -> Rc<dyn Component> {
+        IdleAuraStatusEffect::new(player, element)
+    }
+
+    fn new_card_selected(&self, player: &GameObjectRef) -> Rc<dyn Component> {
+        CardSelectedStatusEffect::new(player)
+    }
 }
 
 pub struct CardSelectVisualizer {
@@ -153,20 +169,15 @@ fn find_card_selected(player: &GameObjectRef) -> Option<Rc<dyn CardSelectedEffec
 
 #[cfg(test)]
 mod tests {
-    //! `CardSelectVisualizerTest`, against stand-in effects: the real `CardSelectedStatusEffect`
-    //! and `IdleAuraStatusEffect` are not ported yet, so the two cases that exercise their own
-    //! behavior (a cast clearing the marker through the status change) stay with them.
-
-    use std::cell::Cell;
+    //! Port of `CardSelectVisualizerTest`, against the real effects.
 
     use super::*;
     use crate::game::domain::magic::magic::{BoundMagic, Magic};
-    use crate::game::domain::object::component::ComponentBase;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::object::vector3::Vector3;
     use crate::game::domain::session_object::test_support::RecordingSink;
     use crate::game::domain::session_object::{SessionConfig, SessionObject};
-    use crate::game::dto::{Effect, Master};
+    use crate::game::dto::{Effect, Master, Status};
 
     const USER_ID: i64 = 7;
     const ELEMENTLESS_MAGIC_ID: i64 = 1;
@@ -209,81 +220,6 @@ mod tests {
         ElementType::Wind,
     ];
 
-    fn aura_effect(element: ElementType) -> Effect {
-        match element {
-            ElementType::Fire => Effect::FireIdleAura,
-            _ => Effect::WaterIdleAura,
-        }
-    }
-
-    struct Aura {
-        base: ComponentBase,
-        element: ElementType,
-    }
-    impl IdleAuraEffect for Aura {
-        fn get_element(&self) -> ElementType {
-            self.element
-        }
-        fn cancel(&self) {
-            self.game_object().remove_effect(aura_effect(self.element));
-            self.game_object().remove_component(self);
-        }
-    }
-    impl Component for Aura {
-        fn base(&self) -> &ComponentBase {
-            &self.base
-        }
-        fn start(&self) {
-            self.game_object().add_effect(aura_effect(self.element));
-        }
-        crate::component_interfaces!(IdleAuraEffect);
-    }
-
-    struct Selected {
-        base: ComponentBase,
-        count: Cell<i32>,
-    }
-    impl CardSelectedEffect for Selected {
-        fn select(&self) {
-            self.count.set(self.count.get() + 1);
-        }
-        fn unselect(&self) {
-            self.count.set(self.count.get() - 1);
-            if self.count.get() <= 0 {
-                self.game_object().remove_effect(Effect::CardSelected);
-                self.game_object().remove_component(self);
-            }
-        }
-        fn is_expired(&self) -> bool {
-            self.count.get() <= 0
-        }
-    }
-    impl Component for Selected {
-        fn base(&self) -> &ComponentBase {
-            &self.base
-        }
-        fn start(&self) {
-            self.game_object().add_effect(Effect::CardSelected);
-        }
-        crate::component_interfaces!(CardSelectedEffect);
-    }
-
-    struct Effects;
-    impl CardSelectEffects for Effects {
-        fn new_idle_aura(&self, player: &GameObjectRef, element: ElementType) -> Rc<dyn Component> {
-            Rc::new(Aura {
-                base: ComponentBase::new(player),
-                element,
-            })
-        }
-        fn new_card_selected(&self, player: &GameObjectRef) -> Rc<dyn Component> {
-            Rc::new(Selected {
-                base: ComponentBase::new(player),
-                count: Cell::new(1),
-            })
-        }
-    }
-
     fn setup() -> (Rc<GameContext>, GameObjectRef, CardSelectVisualizer) {
         let context = GameContext::for_test();
         context.init(SessionObject::new(
@@ -294,26 +230,18 @@ mod tests {
         context
             .get_game_session_data()
             .push_game_object(player.clone());
-        let visualizer = CardSelectVisualizer::new(Some(Arc::new(Parser)), Some(Arc::new(Effects)));
+        let visualizer = CardSelectVisualizer::new(
+            Some(Arc::new(Parser)),
+            Some(Arc::new(StatusCardSelectEffects)),
+        );
         (context, player, visualizer)
-    }
-
-    // The stand-ins start when the loop flushes them, as the real effects do.
-    fn select(
-        context: &GameContext,
-        player: &GameObjectRef,
-        visualizer: &CardSelectVisualizer,
-        id: i64,
-    ) {
-        visualizer.select_card(context, USER_ID, id);
-        player.flush_components();
     }
 
     #[test]
     fn every_element_marks_the_selection() {
         let (context, player, visualizer) = setup();
         for id in 10..=16 {
-            select(&context, &player, &visualizer, id);
+            visualizer.select_card(&context, USER_ID, id);
             assert!(player.get_effects().contains(&Effect::CardSelected));
 
             visualizer.unselect_card(&context, USER_ID, id);
@@ -325,14 +253,14 @@ mod tests {
     #[test]
     fn an_elementless_magic_still_marks_the_selection() {
         let (context, player, visualizer) = setup();
-        select(&context, &player, &visualizer, ELEMENTLESS_MAGIC_ID);
+        visualizer.select_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
         assert_eq!(player.get_effects(), [Effect::CardSelected]);
     }
 
     #[test]
     fn an_element_magic_keeps_its_idle_aura() {
         let (context, player, visualizer) = setup();
-        select(&context, &player, &visualizer, FIRE_MAGIC_ID);
+        visualizer.select_card(&context, USER_ID, FIRE_MAGIC_ID);
         assert!(player.get_effects().contains(&Effect::FireIdleAura));
         assert!(player.get_effects().contains(&Effect::CardSelected));
 
@@ -344,8 +272,8 @@ mod tests {
     #[test]
     fn the_marker_stays_until_the_last_selected_card_goes() {
         let (context, player, visualizer) = setup();
-        select(&context, &player, &visualizer, FIRE_MAGIC_ID);
-        select(&context, &player, &visualizer, ELEMENTLESS_MAGIC_ID);
+        visualizer.select_card(&context, USER_ID, FIRE_MAGIC_ID);
+        visualizer.select_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
 
         visualizer.unselect_card(&context, USER_ID, FIRE_MAGIC_ID);
         assert!(player.get_effects().contains(&Effect::CardSelected));
@@ -355,23 +283,38 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_magic_id_still_marks_the_selection() {
+    fn a_successful_cast_clears_the_marker() {
         let (context, player, visualizer) = setup();
-        select(&context, &player, &visualizer, UNKNOWN_MAGIC_ID);
-        assert_eq!(player.get_effects(), [Effect::CardSelected]);
+        visualizer.select_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
+        player.flush_components();
+
+        player.set_status(Status::Attack);
+
+        assert!(!player.get_effects().contains(&Effect::CardSelected));
     }
 
     #[test]
-    fn a_card_selected_in_the_same_frame_as_the_marker_expired_builds_a_fresh_marker() {
+    fn an_unknown_magic_id_still_marks_the_selection_and_the_rejected_cast_clears_it() {
         let (context, player, visualizer) = setup();
-        select(&context, &player, &visualizer, ELEMENTLESS_MAGIC_ID);
-        // the marker expires but stays in the component list until the next flush
-        visualizer.unselect_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
+        visualizer.select_card(&context, USER_ID, UNKNOWN_MAGIC_ID);
+        assert_eq!(player.get_effects(), [Effect::CardSelected]);
+        player.flush_components();
 
+        player.set_status(Status::Hindered);
+
+        assert!(!player.get_effects().contains(&Effect::CardSelected));
+    }
+
+    #[test]
+    fn a_card_selected_in_the_same_frame_as_a_cast_builds_a_fresh_marker() {
+        let (context, player, visualizer) = setup();
         visualizer.select_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
         player.flush_components();
+        player.set_status(Status::Attack);
+
+        // the expired effect is still in the component list until the loop flushes removals
+        visualizer.select_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
         assert!(player.get_effects().contains(&Effect::CardSelected));
-        assert_eq!(player.get_components::<dyn CardSelectedEffect>().len(), 1);
 
         visualizer.unselect_card(&context, USER_ID, ELEMENTLESS_MAGIC_ID);
         assert!(!player.get_effects().contains(&Effect::CardSelected));

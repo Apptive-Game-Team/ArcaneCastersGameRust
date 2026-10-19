@@ -10,6 +10,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::{Effect, Status};
+use crate::game::service::card_select_visualizer::CardSelectedEffect;
 use crate::game::util::synchronous_flow_publisher::FlowSubscription;
 use crate::status_effect_accessors;
 
@@ -113,7 +114,21 @@ impl Component for CardSelectedStatusEffect {
         self.on_destroy_base();
     }
 
-    component_interfaces!(BaseStatusEffect);
+    component_interfaces!(BaseStatusEffect, CardSelectedEffect);
+}
+
+impl CardSelectedEffect for CardSelectedStatusEffect {
+    fn select(&self) {
+        CardSelectedStatusEffect::select(self);
+    }
+
+    fn unselect(&self) {
+        CardSelectedStatusEffect::unselect(self);
+    }
+
+    fn is_expired(&self) -> bool {
+        CardSelectedStatusEffect::is_expired(self)
+    }
 }
 
 #[cfg(test)]
