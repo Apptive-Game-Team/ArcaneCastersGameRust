@@ -4,6 +4,9 @@
 //! opponent to enter `radius`, counts down `trigger_delay`, then stuns whoever is still inside the
 //! radius at that moment and destroys itself, the same one-shot shape as `Explode`. The only
 //! other way it leaves the field is an enemy killing its `DummyMob` hit points.
+//!
+//! Only objects with hit points count as enemies. Fields and projectiles carry no `Damageable`,
+//! so an opponent's field lying inside the radius does not set it off.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -11,6 +14,7 @@ use std::rc::Rc;
 use super::can_attack;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::effect_apply_policy::EffectApplyPolicy;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiving;
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
@@ -68,6 +72,7 @@ impl ShockTrapDetector {
             .overlap_sphere_all_of(&game_object, self.radius)
             .into_iter()
             .filter(|target| can_attack(&game_object, target))
+            .filter(|target| target.has_component::<dyn Damageable>())
             .collect()
     }
 
@@ -133,7 +138,9 @@ impl Component for ShockTrapDetector {
 mod tests {
     use super::*;
     use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
-    use crate::game::domain::object::component::test_support::{FixedPhysics, context, detached};
+    use crate::game::domain::object::component::test_support::{
+        FixedPhysics, RecordingDamageable, context, detached,
+    };
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::dto::Master;
     use crate::game::service::game_context::GameContext;
@@ -168,6 +175,7 @@ mod tests {
             PrefabType::FireSlime,
             Vector3::RIGHT,
         );
+        enemy.add_component_immediately(RecordingDamageable::new(&enemy));
         if with_receiver {
             enemy.add_component_immediately(CommonEffectReceiver::new(&enemy));
         }
@@ -302,5 +310,34 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn ignores_an_enemy_field_without_hit_points() {
+        let context = context();
+        context.set_delta_time(TRIGGER_DELAY);
+        let physics = Rc::new(FixedPhysics::default());
+        context.set_physics(physics.clone());
+        let trap = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::ShockTrap,
+            Vector3::ZERO,
+        );
+        let field = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::FireField,
+            Vector3::RIGHT,
+        );
+        physics.objects.borrow_mut().push(field.clone());
+        let detector = ShockTrapDetector::new(&trap, RADIUS, TRIGGER_DELAY, STUN_DURATION);
+
+        detector.update();
+        detector.update();
+
+        assert!(!trap.has_effect(Effect::ShockTrapArming));
+        assert!(shock_events(&context).is_empty());
+        assert!(!trap.is_destroyed());
     }
 }
