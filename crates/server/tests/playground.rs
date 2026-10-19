@@ -461,6 +461,19 @@ fn casts_real_magic_for_either_side_without_hand_ownership_or_mana_checks() {
     let p = playgrounds(20);
     let id = p.service.create(OWNER).unwrap().session_id.unwrap();
     let state = p.service.owned_loop(&id, OWNER).unwrap();
+    // Shots leave from the caster's player object, which becomes active in frame 1's
+    // state-initial system, after that frame's queued actions; a probe drained inside frame 1
+    // finds no caster and the shot silently does not spawn. Probe from frame 2.
+    let loop_handle = state
+        .session_object()
+        .get_game_loop()
+        .expect("a running loop")
+        .handle
+        .clone();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while loop_handle.get_frame_num() < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let service = p.service.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     let command_state = state.clone();
