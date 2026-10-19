@@ -7,7 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+<<<<<<< HEAD
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 serde_json = "1"
+=======
+thiserror = "2"
+>>>>>>> origin/feature/1-server-base
