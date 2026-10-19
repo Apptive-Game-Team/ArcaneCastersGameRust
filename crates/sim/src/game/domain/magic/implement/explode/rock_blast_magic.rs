@@ -84,6 +84,18 @@ mod tests {
             }
         }
         source.insert("rock_blast", "radius", 3.0);
+        // The small remnant a medium remnant leaves behind is a mini rock; Java mocked its
+        // initializer, the port runs the real one, so it needs rows.
+        for (parameter, value) in [
+            ("mass", 1.0),
+            ("radius", 0.5),
+            ("hp", 10.0),
+            ("speed", 1.0),
+            ("damage", 1.0),
+            ("attack_interval", 1.0),
+        ] {
+            source.insert("mini_rock", parameter, value);
+        }
         GameContext::for_test_with(
             Parameters::new(Arc::new(source)),
             Arc::new(PrefabProvider::standard()),

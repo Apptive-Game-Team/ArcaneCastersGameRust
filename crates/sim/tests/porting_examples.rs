@@ -199,7 +199,9 @@ fn context_with_slime() -> Rc<GameContext> {
             .with("fire_slime", "mass", 1.0)
             .with("fire_slime", "radius", 0.5),
     ));
-    let mut provider = PrefabProvider::standard();
+    // Only the example initializer: the real ones for whatever else the example spawns need
+    // rows this example does not supply.
+    let mut provider = PrefabProvider::new();
     provider.register(
         "fire_slime_prefab",
         Arc::new(SlimePrefabInitializer {
