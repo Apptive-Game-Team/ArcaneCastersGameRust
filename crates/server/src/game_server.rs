@@ -51,6 +51,7 @@ use crate::server::controller::server_state_controller::ServerStateController;
 use crate::server::service::server_status_tracker::{ExitProcess, ServerStatusTracker};
 use crate::session::controller::session_server_controller::SessionServerController;
 use crate::session::service::game_loop_watchdog::GameLoopWatchdog;
+use crate::session::service::loop_fps_metrics::LoopFpsMetrics;
 use crate::session::service::session_service::SessionService;
 use crate::session::util::game_loop_factory::{GameLoopFactory, WordOnlineLoopFactory};
 use crate::session::util::session_object_factory::{SessionObjectFactory, to_sim_map_properties};
@@ -78,6 +79,7 @@ pub struct DataSources {
 pub struct GameServer {
     pub session_service: Arc<SessionService>,
     pub watchdog: Arc<GameLoopWatchdog>,
+    pub loop_fps_metrics: Arc<LoopFpsMetrics>,
     pub tracker: Arc<ServerStatusTracker>,
     pub bot_game_scheduler: Arc<BotGameScheduler>,
     pub bot_thread_pool: Arc<BotThreadPool>,
@@ -88,6 +90,7 @@ pub struct GameServer {
     hooks: AppHooks,
     heartbeat_interval: Duration,
     watchdog_interval: Duration,
+    loop_fps_interval: Duration,
     bot_auto_match_interval: Duration,
 }
 
@@ -164,6 +167,7 @@ impl GameServer {
             config.watchdog.stuck_threshold,
             state.frame_rate_alerter.clone(),
         ));
+        let loop_fps_metrics = Arc::new(LoopFpsMetrics::new(session_service.clone()));
         let tracker =
             ServerStatusTracker::new(store.clone(), session_service.clone(), exit_process);
         let bot_game_scheduler = Arc::new(BotGameScheduler::new(
@@ -227,6 +231,7 @@ impl GameServer {
         Ok(GameServer {
             session_service,
             watchdog,
+            loop_fps_metrics,
             tracker,
             bot_game_scheduler,
             bot_thread_pool,
@@ -237,6 +242,7 @@ impl GameServer {
             hooks,
             heartbeat_interval: Duration::from_millis(config.server.heartbeat_interval_ms),
             watchdog_interval: config.watchdog.check_interval,
+            loop_fps_interval: config.loop_fps.sample_interval,
             bot_auto_match_interval: config.bot_auto_match.check_interval,
         })
     }
@@ -268,6 +274,7 @@ impl GameServer {
 
         let tracker = self.tracker.clone();
         let watchdog = self.watchdog.clone();
+        let loop_fps_metrics = self.loop_fps_metrics.clone();
         let scheduler = self.bot_game_scheduler.clone();
         let sessions = self.session_service.clone();
         vec![
@@ -284,6 +291,13 @@ impl GameServer {
                 false,
                 shutdown.clone(),
                 move || watchdog.reap_stuck_sessions(),
+            ),
+            schedule(
+                "loop fps metrics",
+                self.loop_fps_interval,
+                true,
+                shutdown.clone(),
+                move || loop_fps_metrics.sample(),
             ),
             schedule(
                 "bot auto match",

@@ -12,6 +12,7 @@ use crate::lobby::config::lobby_properties::LobbyProperties;
 use crate::playground::playground_properties::PlaygroundProperties;
 use crate::preview::preview_properties::PreviewProperties;
 use crate::server::config::server_identity_properties::ServerIdentityProperties;
+use crate::session::config::loop_fps_properties::LoopFpsProperties;
 use crate::session::config::watchdog_properties::WatchdogProperties;
 
 /// `spring.application.name`, also the `application` tag on every metric.
@@ -64,6 +65,8 @@ pub struct AppConfig {
     pub lobby: LobbyProperties,
     pub alert: AlertProperties,
     pub watchdog: WatchdogProperties,
+    /// `loop.fps.*`.
+    pub loop_fps: LoopFpsProperties,
     pub playground: PlaygroundProperties,
     pub game_tick: GameTickProperties,
     pub game_map: GameMapProperties,
@@ -93,6 +96,7 @@ impl AppConfig {
             lobby: LobbyProperties::from_source(source)?,
             alert: AlertProperties::from_source(source)?,
             watchdog: WatchdogProperties::from_source(source)?,
+            loop_fps: LoopFpsProperties::from_source(source)?,
             playground: PlaygroundProperties::from_source(source)?,
             game_tick: GameTickProperties::from_source(source)?,
             game_map: GameMapProperties::from_source(source)?,
@@ -150,6 +154,7 @@ mod tests {
         assert_eq!(config.lobby.max_attempts, 2);
         assert_eq!(config.watchdog.check_interval, Duration::from_secs(5));
         assert_eq!(config.watchdog.stuck_threshold, Duration::from_secs(10));
+        assert_eq!(config.loop_fps.sample_interval, Duration::from_secs(2));
         assert!(config.playground.enabled);
         assert_eq!(config.game_tick.tick_rate, 20);
         assert_eq!(config.game_map.selection, Selection::Random);
@@ -170,6 +175,7 @@ mod tests {
             ("EXTERNAL_PORT", "443"),
             ("ACCOUNT_SERVER_URL", "http://account:8080"),
             ("WATCHDOG_STUCK_THRESHOLD", "30s"),
+            ("LOOP_FPS_SAMPLE_INTERVAL_MS", "500"),
             ("ALERT_COOLDOWN", "1m"),
             ("BOT_AUTO_MATCH_ENABLED", "false"),
             ("GAME_TICK_RATE", "60"),
@@ -184,6 +190,7 @@ mod tests {
             Some("postgresql://db:5432/game")
         );
         assert_eq!(config.watchdog.stuck_threshold, Duration::from_secs(30));
+        assert_eq!(config.loop_fps.sample_interval, Duration::from_millis(500));
         assert_eq!(config.alert.cooldown, Duration::from_secs(60));
         assert!(!config.bot_auto_match.enabled);
         assert_eq!(config.game_tick.tick_rate, 60);
