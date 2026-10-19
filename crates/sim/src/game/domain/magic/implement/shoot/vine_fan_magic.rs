@@ -113,10 +113,21 @@ impl VineFan for BoundMagic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::domain::object::component::test_support::context_with_parameters;
+    use std::rc::Rc;
+
+    /// The production vine_toss rows: the line each fan blade lays reads them.
+    fn vine_toss_context() -> Rc<GameContext> {
+        context_with_parameters(&[
+            ("vine_toss", "vine_count", 9.0),
+            ("vine_toss", "vine_spacing", 1.0),
+            ("vine_toss", "vine_spawn_interval", 0.12),
+        ])
+    }
 
     #[test]
     fn fans_three_vines_over_sixty_degrees_around_the_aim() {
-        let context = GameContext::for_test();
+        let context = vine_toss_context();
 
         VineFanMagic::default().run_with_origin(
             &context,
@@ -144,7 +155,7 @@ mod tests {
 
     #[test]
     fn casts_nothing_when_aimed_at_the_origin_itself() {
-        let context = GameContext::for_test();
+        let context = vine_toss_context();
 
         VineFanMagic::default().run_with_origin(
             &context,
@@ -163,7 +174,7 @@ mod tests {
 
     #[test]
     fn can_be_cast_by_the_vine_witch_through_the_vine_fan_trait() {
-        let context = GameContext::for_test();
+        let context = vine_toss_context();
         let vine_fan: &dyn VineFan = &VineFanMagic::default();
 
         vine_fan.run(

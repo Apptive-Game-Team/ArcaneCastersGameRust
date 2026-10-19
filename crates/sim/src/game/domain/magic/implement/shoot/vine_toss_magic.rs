@@ -1,20 +1,13 @@
 //! Port of `J/game/domain/magic/implement/shoot/VineTossMagic.java`.
 
 use crate::game::domain::magic::magic::Magic;
-use crate::game::domain::object::component::magic::sequential_line_spawner::SequentialLineSpawner;
-use crate::game::domain::object::component::magic::vine_hit_tracker::VineHitTracker;
-use crate::game::domain::object::component::magic::vine_spawn_context;
-use crate::game::domain::object::game_object::GameObject;
-use crate::game::domain::object::prefab::prefab_type::PrefabType;
+use crate::game::domain::object::component::magic::vine_line;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Master;
 use crate::game::service::game_context::GameContext;
 
-const VINE_COUNT: i32 = 6;
-const VINE_SPACING: f32 = 1.0;
-const VINE_SPAWN_INTERVAL: f32 = 0.12;
-
-/// Lays a line of six vines from the caster toward the aim, one every 0.12 seconds.
+/// Lays a line of vines from the caster toward the aim (`VineLine`, sized by the vine_toss
+/// parameters).
 #[derive(Debug, Default)]
 pub struct VineTossMagic;
 
@@ -42,21 +35,6 @@ impl Magic for VineTossMagic {
             return;
         }
 
-        let hit_tracker = std::rc::Rc::new(VineHitTracker::new());
-        let first_position = cast_origin.plus(direction.multiply(VINE_SPACING));
-        let first_vine = vine_spawn_context::run_with_tracker(&hit_tracker, || {
-            GameObject::new(master, PrefabType::Vine, first_position, game_context)
-        });
-        first_vine.add_component(SequentialLineSpawner::new(
-            &first_vine,
-            master,
-            PrefabType::Vine,
-            first_position,
-            direction,
-            VINE_SPACING,
-            VINE_SPAWN_INTERVAL,
-            VINE_COUNT,
-            hit_tracker,
-        ));
+        vine_line::spawn(game_context, master, cast_origin, direction);
     }
 }
