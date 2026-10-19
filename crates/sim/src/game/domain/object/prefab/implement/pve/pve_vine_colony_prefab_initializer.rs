@@ -29,6 +29,8 @@ pub fn new() -> SimplePveBossInitializer {
                 spawn_count: BOSS_SPAWN_COUNT,
             },
         ],
-        vec!["vine"],
+        // Java asks for "vine", which no bean has, so the colony never cast; "vine" is the old
+        // name of vine_toss (its indicator still reads the `vine` object).
+        vec!["vine_toss"],
     )
 }

@@ -135,10 +135,18 @@ pub enum GameObjectKey {
     WindSpirit,
     WindTotem,
     ZapMouse,
+    BeanShooter,
+    Bean,
+    PveBrickGolem,
+    PveCorruptedVineSpirit,
+    PveCorruptedWindSpirit,
+    ArcaneInfantry,
+    CraterCarrier,
+    CraterShell,
 }
 
 impl GameObjectKey {
-    pub const VALUES: [GameObjectKey; 132] = [
+    pub const VALUES: [GameObjectKey; 140] = [
         GameObjectKey::AquaArcher,
         GameObjectKey::BombSprite,
         GameObjectKey::BombSpriteBomb,
@@ -271,6 +279,14 @@ impl GameObjectKey {
         GameObjectKey::WindSpirit,
         GameObjectKey::WindTotem,
         GameObjectKey::ZapMouse,
+        GameObjectKey::BeanShooter,
+        GameObjectKey::Bean,
+        GameObjectKey::PveBrickGolem,
+        GameObjectKey::PveCorruptedVineSpirit,
+        GameObjectKey::PveCorruptedWindSpirit,
+        GameObjectKey::ArcaneInfantry,
+        GameObjectKey::CraterCarrier,
+        GameObjectKey::CraterShell,
     ];
 
     /// The game object name as the database spells it.
@@ -408,6 +424,14 @@ impl GameObjectKey {
             GameObjectKey::WindSpirit => "wind_spirit",
             GameObjectKey::WindTotem => "wind_totem",
             GameObjectKey::ZapMouse => "zap_mouse",
+            GameObjectKey::BeanShooter => "bean_shooter",
+            GameObjectKey::Bean => "bean",
+            GameObjectKey::PveBrickGolem => "pve_brick_golem",
+            GameObjectKey::PveCorruptedVineSpirit => "pve_corrupted_vine_spirit",
+            GameObjectKey::PveCorruptedWindSpirit => "pve_corrupted_wind_spirit",
+            GameObjectKey::ArcaneInfantry => "arcane_infantry",
+            GameObjectKey::CraterCarrier => "crater_carrier",
+            GameObjectKey::CraterShell => "crater_shell",
         }
     }
 }

@@ -199,7 +199,7 @@ impl SimplePveBossInitializer {
                 let vine_fan_magic = game_object
                     .get_game_context()
                     .service::<BossMagicParserService>()
-                    .and_then(|service| service.parser.parse_vine_fan("vinefan"));
+                    .and_then(|service| service.parser.parse_vine_fan("vine_fan"));
                 VineWitchMob::new(
                     game_object,
                     max_hp,

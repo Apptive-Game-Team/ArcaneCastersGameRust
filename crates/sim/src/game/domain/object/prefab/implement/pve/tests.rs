@@ -615,21 +615,21 @@ mod simple_pve_boss {
                 .map(|magic| magic.get_id())
                 .collect();
             assert_eq!(ids, [1, 2]);
+            assert!(mob.has_vine_fan());
         }
 
-        // Java asks for "vinefan" while the bean is "vine_fan", so the witch never gets her fan;
-        // and the colony's "vine" has no bean at all. The port keeps both lookups as Java has them.
+        // Java asked for "vinefan" and "vine", neither of which is a bean, so neither boss cast.
+        // Both servers now ask for the bean names.
         #[test]
         fn the_vine_fan_resolves_only_under_its_bean_name() {
             let parser = parser();
             assert!(parser.parse_vine_fan("vine_fan").is_some());
             assert!(parser.parse_vine_fan("vinefan").is_none());
             assert!(parser.parse_vine_fan("vine_toss").is_none());
-            assert!(parser.parse_boss_magic("vine").is_none());
         }
 
         #[test]
-        fn vine_colony_asks_for_a_magic_that_has_no_bean() {
+        fn vine_colony_gets_vine_toss() {
             let context = context_with(&witch_rows("vine_colony"));
             install(&context);
             let colony = crate::game::domain::object::game_object::GameObject::new_detached(
@@ -643,7 +643,8 @@ mod simple_pve_boss {
             colony.flush_components();
 
             let boss = colony.get_component::<PVEBossMob>().expect("a boss mob");
-            assert!(boss.magics().is_empty());
+            let ids: Vec<i64> = boss.magics().iter().map(|magic| magic.get_id()).collect();
+            assert_eq!(ids, [1]);
         }
     }
 }

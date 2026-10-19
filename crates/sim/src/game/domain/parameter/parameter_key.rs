@@ -62,10 +62,12 @@ pub enum ParameterKey {
     SubAttackInterval,
     TriggerDelay,
     StunDuration,
+    SetupDuration,
+    RecoveryDuration,
 }
 
 impl ParameterKey {
-    pub const VALUES: [ParameterKey; 59] = [
+    pub const VALUES: [ParameterKey; 61] = [
         ParameterKey::Acceleration,
         ParameterKey::AttackInterval,
         ParameterKey::AttackOffset,
@@ -125,6 +127,8 @@ impl ParameterKey {
         ParameterKey::SubAttackInterval,
         ParameterKey::TriggerDelay,
         ParameterKey::StunDuration,
+        ParameterKey::SetupDuration,
+        ParameterKey::RecoveryDuration,
     ];
 
     /// The parameter name as the database spells it.
@@ -189,6 +193,8 @@ impl ParameterKey {
             ParameterKey::SubAttackInterval => "sub_attack_interval",
             ParameterKey::TriggerDelay => "trigger_delay",
             ParameterKey::StunDuration => "stun_duration",
+            ParameterKey::SetupDuration => "setup_duration",
+            ParameterKey::RecoveryDuration => "recovery_duration",
         }
     }
 }

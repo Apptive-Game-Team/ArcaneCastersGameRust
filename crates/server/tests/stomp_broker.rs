@@ -263,3 +263,37 @@ async fn shutdown_closes_open_sessions() {
     app.stop();
     client.expect_closed().await;
 }
+
+#[tokio::test]
+async fn a_client_send_to_a_broker_destination_never_reaches_the_subscribers() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let victim_token = player_token(7);
+    let mut victim = Client::open(&app, &victim_token).await;
+    victim.connect(&victim_token).await;
+    victim
+        .send_raw("SUBSCRIBE\ndestination:/game/s3/frameInfos/7\nid:frame-sub\n\n\0")
+        .await;
+    let registry = app.state.spectator_registry.clone();
+    eventually(|| registry.has_subscribers("/game/s3/frameInfos/7")).await;
+
+    let attacker_token = player_token(8);
+    let mut attacker = Client::open(&app, &attacker_token).await;
+    attacker.connect(&attacker_token).await;
+    attacker
+        .send_raw("SEND\ndestination:/game/s3/frameInfos/7\n\n{\"type\":\"result\"}\0")
+        .await;
+    // Frames are handled in order, so the receipt proves the SEND was processed before the
+    // server publishes below.
+    attacker.send_raw("DISCONNECT\nreceipt:done\n\n\0").await;
+    assert_eq!(attacker.next().await.command, Command::Receipt);
+    // The server's own publish is the first and only message the victim receives.
+    app.state
+        .messaging_template
+        .convert_and_send(
+            "/game/s3/frameInfos/7",
+            &serde_json::json!({"type": "frame"}),
+        )
+        .unwrap();
+    let message = victim.next().await;
+    assert_eq!(message.body, br#"{"type":"frame"}"#);
+}

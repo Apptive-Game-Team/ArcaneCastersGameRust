@@ -48,6 +48,11 @@ pub struct VineWitchMob {
 
 impl VineWitchMob {
     #[allow(clippy::too_many_arguments)]
+    /// Whether the rage fan resolved; without it the witch never casts the fan.
+    pub fn has_vine_fan(&self) -> bool {
+        self.vine_fan_magic.is_some()
+    }
+
     pub fn new(
         game_object: &GameObject,
         max_hp: i32,

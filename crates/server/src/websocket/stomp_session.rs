@@ -288,11 +288,14 @@ impl StompSession {
                 tracing::debug!("No handler for destination {destination}");
             }
         } else if is_broker_destination(destination) {
-            // The simple broker also takes client SENDs to its own prefixes and relays them to
-            // the subscribers, exactly as Spring's does.
-            self.state
-                .broker
-                .send(destination, frame.header("content-type"), &frame.body);
+            // Deliberate difference from Java: Spring's simple broker relays a client SEND to its
+            // own prefixes to every subscriber, so a player could push forged frames to the
+            // opponent's `/game/...` stream. Only the server publishes there; the client sends
+            // to `/app/...` alone, so dropping these changes nothing for a real client.
+            tracing::warn!(
+                "Dropped a client SEND to broker destination {destination}; user: {:?}",
+                self.user.as_ref().and_then(|user| user.member_id)
+            );
         }
     }
 
