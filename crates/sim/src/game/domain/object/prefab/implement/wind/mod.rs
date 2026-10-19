@@ -233,7 +233,10 @@ mod tests {
         );
 
         let spawner = summon.get_component::<Spawner>().expect("a Spawner");
-        assert_eq!(spawner.mob_base().max_hp(), 20);
+        assert_eq!(
+            spawner.mob_base().max_hp(),
+            value(&context, "wind_summon", "hp") as i32
+        );
         assert!(summon.get_first_circle_collider().unwrap().is_trigger());
     }
 
