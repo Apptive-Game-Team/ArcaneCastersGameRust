@@ -84,6 +84,9 @@ pub fn loop_factory(
             Arc::new(MagicMetadataService::new(tags.clone())),
             tags,
         )),
+        bot_decision_source_factory: Arc::new(
+            ac_game_server::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory::rule_only(),
+        ),
         pve_scenario_registry: PveScenarioRegistry::new(Arc::new(OneScenario)),
         playground: None,
     }

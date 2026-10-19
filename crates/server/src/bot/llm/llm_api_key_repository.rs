@@ -51,3 +51,28 @@ pub trait LlmApiKeyRepository: Send + Sync {
     /// Marks the provider's key unavailable for `minutes` from now; returns the rows changed.
     fn mark_unavailable(&self, provider: &str, minutes: i64, reason: &str) -> Result<u64, String>;
 }
+
+/// `J/bot/llm/LlmApiKeyRepository.java` over the server's store, which runs the SQL in
+/// `ac_data::bot::llm_api_key_repository`.
+pub struct GameStoreLlmApiKeyRepository(pub std::sync::Arc<dyn crate::store::GameStore>);
+
+impl LlmApiKeyRepository for GameStoreLlmApiKeyRepository {
+    fn find_stored_key(&self, provider: &str) -> Result<Option<StoredKey>, String> {
+        self.0
+            .find_llm_stored_key(provider)
+            .map(|stored| {
+                stored.map(|stored| StoredKey {
+                    encrypted_key: stored.encrypted_key,
+                    unavailable: stored.unavailable,
+                    unavailable_reason: stored.unavailable_reason,
+                })
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn mark_unavailable(&self, provider: &str, minutes: i64, reason: &str) -> Result<u64, String> {
+        self.0
+            .mark_llm_key_unavailable(provider, minutes, reason)
+            .map_err(|error| error.to_string())
+    }
+}
