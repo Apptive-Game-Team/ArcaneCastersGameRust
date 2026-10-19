@@ -8,5 +8,6 @@ pub mod object;
 pub mod parameter;
 pub mod parameters;
 pub mod player_data;
+pub mod pve;
 pub mod session_type;
 pub mod stat;

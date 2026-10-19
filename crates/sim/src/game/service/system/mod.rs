@@ -12,3 +12,5 @@ pub mod physic_system;
 pub use early_update_system::EarlyUpdateSystem;
 pub use game_system::GameSystem;
 pub use late_update_system::LateUpdateSystem;
+pub mod pve_objective_system;
+pub mod pve_script_system;
