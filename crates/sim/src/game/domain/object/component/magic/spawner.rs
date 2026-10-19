@@ -1,25 +1,25 @@
 //! Port of `J/game/domain/object/component/magic/Spawner.java`.
 
 use std::cell::Cell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use super::provisional_mob::ProvisionalMob;
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
-use crate::game::domain::object::component::mob::mob::Mob;
+use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::frame::gauge_category::GaugeCategory;
 use crate::game::dto::frame::gauge_dto::GaugeDto;
 use crate::game::util::interval_timer::IntervalTimer;
 
 pub struct Spawner {
-    base: ComponentBase,
-    mob: ProvisionalMob,
+    mob: MobBase,
     counter: Cell<f32>,
     is_running: Cell<bool>,
     prefab_type: PrefabType,
@@ -52,9 +52,8 @@ impl Spawner {
         destructible: bool,
         spawn_count: i32,
     ) -> Rc<Self> {
-        Rc::new(Self {
-            base: ComponentBase::new(game_object),
-            mob: ProvisionalMob::new(max_hp, 0.0),
+        Rc::new_cyclic(|this: &Weak<Self>| Self {
+            mob: MobBase::new(game_object, this.clone(), max_hp, 0.0),
             counter: Cell::new(0.0),
             is_running: Cell::new(true),
             prefab_type,
@@ -65,11 +64,11 @@ impl Spawner {
     }
 
     pub fn get_hp(&self) -> i32 {
-        self.mob.get_hp()
+        self.mob.hp()
     }
 
     pub fn get_max_hp(&self) -> i32 {
-        self.mob.get_max_hp()
+        self.mob.max_hp()
     }
 
     fn spawn_prefabs(&self) {
@@ -99,11 +98,38 @@ impl Spawner {
 }
 
 impl Mob for Spawner {
-    // Spawner.onDeath() is empty, and Spawner never reaches Mob.applyDamage by itself; a direct
-    // call (a fall, a damage over time tick) takes Mob's path.
-    fn apply_damage(&self, attack_info: AttackInfo) {
-        self.mob
-            .apply_damage(&self.game_object(), attack_info, || {});
+    fn mob_base(&self) -> &MobBase {
+        &self.mob
+    }
+
+    fn on_death(&self) {}
+}
+
+impl SpeedHolder for Spawner {
+    fn get_speed(&self) -> &std::cell::RefCell<crate::game::domain::stat::Stat> {
+        self.mob.speed()
+    }
+}
+
+impl PveHealthMob for Spawner {
+    fn get_hp(&self) -> i32 {
+        Mob::get_hp(self)
+    }
+
+    fn get_max_hp(&self) -> i32 {
+        Mob::get_max_hp(self)
+    }
+
+    fn override_max_hp(&self, new_max_hp: i32) {
+        Mob::override_max_hp(self, new_max_hp);
+    }
+
+    fn is_objective_target(&self) -> bool {
+        false
+    }
+
+    fn is_spawner(&self) -> bool {
+        true
     }
 }
 
@@ -112,11 +138,10 @@ impl Damageable for Spawner {
         if !self.destructible {
             return;
         }
-        self.mob
-            .set_hp(self.mob.get_hp() - attack_info.get_damage());
+        self.mob.set_hp(self.mob.hp() - attack_info.get_damage());
         let game_object = self.game_object();
         game_object.apply_update();
-        if self.mob.get_hp() <= 0 {
+        if self.mob.hp() <= 0 {
             game_object.destroy();
         }
     }
@@ -144,16 +169,13 @@ impl GaugeComponent for Spawner {
 
 impl Component for Spawner {
     fn base(&self) -> &ComponentBase {
-        &self.base
+        self.mob.component_base()
     }
 
     fn update(&self) {
         let context = self.game_context();
         let delta_time = context.get_delta_time();
-        self.mob
-            .handle_delayed_attack_info(delta_time, |attack_info| {
-                Damageable::on_damaged(self, attack_info)
-            });
+        self.mob.update();
         if !self.is_running.get() {
             return;
         }
@@ -169,7 +191,7 @@ impl Component for Spawner {
         }
     }
 
-    component_interfaces!(Mob, Damageable, GaugeComponent);
+    component_interfaces!(Mob, Damageable, SpeedHolder, GaugeComponent, PveHealthMob);
 }
 
 #[cfg(test)]

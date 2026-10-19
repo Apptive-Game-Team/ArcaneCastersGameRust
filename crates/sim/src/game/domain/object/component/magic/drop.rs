@@ -5,23 +5,23 @@
 //! `Collidable` hook and `update`.
 
 use std::cell::Cell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use super::provisional_mob::{FallingMagic, ProvisionalMob};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
-use crate::game::domain::object::component::mob::mob::Mob;
+use crate::game::domain::object::component::mob::death_field::DropMarker;
+use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::Status;
-use crate::game::dto::frame::gauge_dto::GaugeDto;
 
 pub struct Drop {
-    base: ComponentBase,
-    pub(crate) mob: ProvisionalMob,
+    pub(crate) mob: MobBase,
     pub(crate) direction: Cell<i32>,
     damage: i32,
 }
@@ -30,14 +30,13 @@ impl Drop {
     pub const SPEED: i32 = 5;
 
     pub fn new(game_object: &GameObject, damage: i32) -> Rc<Self> {
-        Rc::new(Self::build(game_object, damage))
+        Rc::new_cyclic(|this: &Weak<Self>| Self::build(game_object, damage, this.clone()))
     }
 
-    /// The value itself, for a subclass that embeds it.
-    pub(crate) fn build(game_object: &GameObject, damage: i32) -> Self {
+    /// The value itself, for a subclass that embeds it. `this` is the outermost component.
+    pub(crate) fn build(game_object: &GameObject, damage: i32, this: Weak<dyn Mob>) -> Self {
         Self {
-            base: ComponentBase::new(game_object),
-            mob: ProvisionalMob::new(1, 0.0),
+            mob: MobBase::new(game_object, this, 1, 0.0),
             direction: Cell::new(-1),
             damage,
         }
@@ -47,26 +46,15 @@ impl Drop {
         self.damage
     }
 
-    pub fn get_hp(&self) -> i32 {
-        self.mob.get_hp()
-    }
-
-    pub(crate) fn on_death(&self) {
-        self.direction.set(0);
-        self.game_object().destroy();
-    }
-
-    /// `Drop.update()` including `Mob.update()`.
+    /// `Drop.update()`, which starts with `Mob.update()`.
     pub(crate) fn update_drop(&self) {
-        let context = self.game_context();
-        self.mob
-            .handle_delayed_attack_info(context.get_delta_time(), |attack_info| {
-                Damageable::on_damaged(self, attack_info)
-            });
+        self.mob.update();
         let game_object = self.game_object();
         game_object.set_position(game_object.get_position().plus_xyz(
             0.0,
-            self.direction.get() as f32 * Self::SPEED as f32 * context.get_delta_time(),
+            self.direction.get() as f32
+                * Self::SPEED as f32
+                * game_object.get_game_context().get_delta_time(),
             0.0,
         ));
         if game_object.get_position().get_y() < 0.0 {
@@ -76,30 +64,20 @@ impl Drop {
 }
 
 impl Mob for Drop {
-    fn apply_damage(&self, attack_info: AttackInfo) {
-        self.mob
-            .apply_damage(&self.game_object(), attack_info, || self.on_death());
+    fn mob_base(&self) -> &MobBase {
+        &self.mob
+    }
+
+    fn on_death(&self) {
+        self.direction.set(0);
+        self.game_object().destroy();
     }
 }
 
-impl Damageable for Drop {
-    fn on_damaged(&self, attack_info: AttackInfo) {
-        self.mob
-            .on_damaged(&self.game_object(), attack_info, || self.on_death());
-    }
+crate::impl_mob_damageable!(Drop);
+crate::impl_mob_traits!(Drop);
 
-    fn on_damaged_with_delay(&self, attack_info: AttackInfo, delay: f32) {
-        self.mob.on_damaged_with_delay(attack_info, delay);
-    }
-}
-
-impl GaugeComponent for Drop {
-    fn get_gauge(&self) -> GaugeDto {
-        self.mob.get_gauge()
-    }
-}
-
-impl FallingMagic for Drop {}
+impl DropMarker for Drop {}
 
 impl Collidable for Drop {
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
@@ -123,14 +101,22 @@ impl Collidable for Drop {
 
 impl Component for Drop {
     fn base(&self) -> &ComponentBase {
-        &self.base
+        self.mob.component_base()
     }
 
     fn update(&self) {
         self.update_drop();
     }
 
-    component_interfaces!(Mob, Damageable, GaugeComponent, Collidable, FallingMagic);
+    component_interfaces!(
+        Mob,
+        Damageable,
+        SpeedHolder,
+        GaugeComponent,
+        PveHealthMob,
+        Collidable,
+        DropMarker
+    );
 }
 
 #[cfg(test)]
@@ -206,9 +192,9 @@ mod tests {
         let drop = Drop::new(&object, 4);
         object.add_component_immediately(drop.clone());
 
-        drop.on_damaged(AttackInfo::new(1, ElementType::None));
+        Damageable::on_damaged(drop.as_ref(), AttackInfo::new(1, ElementType::None));
 
-        assert_eq!(drop.get_hp(), 0);
+        assert_eq!(Mob::get_hp(drop.as_ref()), 0);
         assert!(object.is_destroyed());
     }
 }

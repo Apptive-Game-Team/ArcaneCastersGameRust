@@ -166,7 +166,8 @@ impl Component for SpiritBombChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::magic::test_dummy_mob::DummyMob;
+    use crate::game::domain::object::component::mob::mob::Mob;
+    use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
     use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
     use crate::game::domain::object::component::test_support::context;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;

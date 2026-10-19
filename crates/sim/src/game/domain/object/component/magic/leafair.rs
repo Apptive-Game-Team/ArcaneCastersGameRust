@@ -1,9 +1,9 @@
 //! Port of `J/game/domain/object/component/magic/Leafair.java`.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use super::drop::Drop;
-use super::provisional_mob::{FallingMagic, mob_damageables};
+use super::mob_damageables;
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::magic::element_type::ElementType;
@@ -11,11 +11,13 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
-use crate::game::domain::object::component::mob::mob::Mob;
+use crate::game::domain::object::component::mob::death_field::DropMarker;
+use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
-use crate::game::dto::frame::gauge_dto::GaugeDto;
+use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::{Effect, Master, Status};
 
 pub struct Leafair {
@@ -26,8 +28,8 @@ pub struct Leafair {
 
 impl Leafair {
     pub fn new(game_object: &GameObject, damage: i32, heal_amount: i32, radius: f32) -> Rc<Self> {
-        Rc::new(Self {
-            drop: Drop::build(game_object, damage),
+        Rc::new_cyclic(|this: &Weak<Self>| Self {
+            drop: Drop::build(game_object, damage, this.clone()),
             heal_amount,
             radius,
         })
@@ -72,28 +74,19 @@ impl Leafair {
 }
 
 impl Mob for Leafair {
-    fn apply_damage(&self, attack_info: AttackInfo) {
-        Mob::apply_damage(&self.drop, attack_info);
+    fn mob_base(&self) -> &MobBase {
+        &self.drop.mob
+    }
+
+    fn on_death(&self) {
+        self.drop.on_death();
     }
 }
 
-impl Damageable for Leafair {
-    fn on_damaged(&self, attack_info: AttackInfo) {
-        self.drop.on_damaged(attack_info);
-    }
+crate::impl_mob_damageable!(Leafair);
+crate::impl_mob_traits!(Leafair);
 
-    fn on_damaged_with_delay(&self, attack_info: AttackInfo, delay: f32) {
-        self.drop.on_damaged_with_delay(attack_info, delay);
-    }
-}
-
-impl GaugeComponent for Leafair {
-    fn get_gauge(&self) -> GaugeDto {
-        self.drop.mob.get_gauge()
-    }
-}
-
-impl FallingMagic for Leafair {}
+impl DropMarker for Leafair {}
 
 impl Collidable for Leafair {
     fn on_collision_with_enemy(&self, _other_object: &GameObjectRef) {
@@ -135,7 +128,15 @@ impl Component for Leafair {
         }
     }
 
-    component_interfaces!(Mob, Damageable, GaugeComponent, Collidable, FallingMagic);
+    component_interfaces!(
+        Mob,
+        Damageable,
+        SpeedHolder,
+        GaugeComponent,
+        PveHealthMob,
+        Collidable,
+        DropMarker
+    );
 }
 
 #[cfg(test)]

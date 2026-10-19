@@ -13,7 +13,7 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::{Master, Status};
 
-use super::provisional_mob::mob_damageables;
+use super::mob_damageables;
 
 pub struct CraterEmber {
     base: ComponentBase,

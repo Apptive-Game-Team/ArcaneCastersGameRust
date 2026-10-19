@@ -117,7 +117,8 @@ impl Component for BombSpriteBomb {
 mod tests {
     use super::*;
     use crate::game::domain::magic::element_type::ElementType;
-    use crate::game::domain::object::component::magic::test_dummy_mob::DummyMob;
+    use crate::game::domain::object::component::mob::mob::Mob;
+    use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
     use crate::game::domain::object::component::test_support::{FixedPhysics, context};
     use crate::game::dto::Master;
 

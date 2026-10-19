@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::provisional_mob::mob_damageables;
+use super::mob_damageables;
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -63,7 +63,8 @@ impl Component for Rune {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::magic::test_dummy_mob::DummyMob;
+    use crate::game::domain::object::component::mob::mob::Mob;
+    use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
     use crate::game::domain::object::component::test_support::{
         FixedPhysics, context_with_parameters, detached,
     };

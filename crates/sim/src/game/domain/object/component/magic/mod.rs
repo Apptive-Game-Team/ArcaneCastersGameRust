@@ -29,7 +29,6 @@ pub mod magic_component;
 pub mod mind_control_shot;
 pub mod on_start_seed_spirit_evolver;
 pub mod overgrowth_explosion;
-pub mod provisional_mob;
 pub mod push_shot;
 pub mod rallying_totem;
 pub mod razor_gale;
@@ -42,8 +41,6 @@ pub mod shock_trap_detector;
 pub mod shot;
 pub mod spawner;
 pub mod spirit_bomb_channel;
-#[cfg(test)]
-pub(crate) mod test_dummy_mob;
 pub mod tidal_warhead_projectile;
 pub mod tornado;
 pub mod vine_hit_tracker;
@@ -123,4 +120,19 @@ pub(crate) fn forward_direction(master: crate::game::dto::Master) -> Option<Vect
 /// `Math.round(float)`: half rounds up.
 pub(crate) fn java_round(value: f32) -> i32 {
     (value as f64 + 0.5).floor() as i32
+}
+
+/// `target.getComponents(Mob.class)` cast to `Damageable`, which `Mob` implements in Java.
+pub(crate) fn mob_damageables(
+    target: &GameObject,
+) -> Vec<std::rc::Rc<dyn crate::game::domain::object::component::damageable::Damageable>> {
+    use crate::game::domain::object::component::component::{downcast_component, is_instance};
+    use crate::game::domain::object::component::damageable::Damageable;
+    use crate::game::domain::object::component::mob::mob::Mob;
+    target
+        .get_all_components()
+        .iter()
+        .filter(|component| is_instance::<dyn Mob>(component.as_ref()))
+        .filter_map(downcast_component::<dyn Damageable>)
+        .collect()
 }
