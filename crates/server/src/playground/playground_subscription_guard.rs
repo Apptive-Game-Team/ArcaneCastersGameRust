@@ -138,4 +138,67 @@ mod tests {
             Err(AccessDenied::InvalidPlayground)
         );
     }
+
+    /// A playground whose loop expired, closed or ended: the hooks see no accepting owner.
+    struct NotAccepting;
+
+    impl PlaygroundHooks for NotAccepting {}
+
+    #[test]
+    fn only_a_live_owner_administrator_may_subscribe_to_their_own_destination() {
+        let hooks = OwnedBy(7);
+        // the owner, but another member's destination
+        assert_eq!(
+            pre_send(
+                &subscribe("/game/playground-1/frameInfos/0"),
+                Some(&admin(7)),
+                &hooks
+            ),
+            Err(AccessDenied::PlaygroundDenied)
+        );
+        // the owner of a playground that no longer accepts commands
+        assert_eq!(
+            pre_send(
+                &subscribe("/game/playground-1/frameInfos/7"),
+                Some(&admin(7)),
+                &NotAccepting
+            ),
+            Err(AccessDenied::PlaygroundDenied)
+        );
+        // the wrong shape of destination
+        assert_eq!(
+            pre_send(
+                &subscribe("/game/playground-1/frameInfo/7"),
+                Some(&admin(7)),
+                &hooks
+            ),
+            Err(AccessDenied::InvalidPlayground)
+        );
+    }
+
+    #[test]
+    fn wildcard_and_missing_sessions_are_rejected_but_ordinary_destinations_pass() {
+        let hooks = OwnedBy(7);
+        assert_eq!(
+            pre_send(&subscribe("/game/*/frameInfos/0"), Some(&admin(7)), &hooks),
+            Err(AccessDenied::Wildcard)
+        );
+        assert_eq!(
+            pre_send(
+                &subscribe("/game/playground-test/frameInfos/7"),
+                Some(&admin(7)),
+                &hooks
+            ),
+            Err(AccessDenied::PlaygroundDenied)
+        );
+        let player = PrincipalDetails::new(Some(7), Vec::new());
+        assert_eq!(
+            pre_send(
+                &subscribe("/game/normal/frameInfos/7"),
+                Some(&player),
+                &hooks
+            ),
+            Ok(())
+        );
+    }
 }

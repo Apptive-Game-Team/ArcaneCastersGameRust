@@ -77,6 +77,11 @@ pub trait GameContextHooks {
     /// Ordinary matches isolate one failed object. Offline captures reject the incomplete
     /// recording.
     fn on_object_initialization_failed(&self, _game_object: &GameObjectRef, _error: &str) {}
+
+    /// Runs first in `createGameObject`, before the object is queued. The preview capture
+    /// overrides `createGameObject` to enforce its object limit here; a panic propagates to the
+    /// code that created the object, as the Java exception does.
+    fn before_create_game_object(&self, _context: &GameContext) {}
 }
 
 /// The ordinary session: every hook at its default.
@@ -196,6 +201,29 @@ impl GameContext {
             Rc::new(LenientPrefabHooks),
             Box::new(JavaRandom::new(0)),
             ObjectIdSource::Local(Cell::new(0)),
+        )
+    }
+
+    /// A context with its own [`GameContextHooks`] and RNG: what a Java subclass of `GameContext`
+    /// built outside a session (the magic preview capture) gets. Ids are numbered from 1 so that
+    /// no object has id 0, which events use for "no target", as with Java's process-wide
+    /// counter, where 0 went to the first object the process ever made.
+    pub fn with_hooks(
+        parameters: Parameters,
+        game_session_data: GameSessionData,
+        game_timer: GameTimer,
+        prefab_provider: Arc<PrefabProvider>,
+        hooks: Rc<dyn GameContextHooks>,
+        rng: Box<dyn RandomGenerator>,
+    ) -> Rc<Self> {
+        Self::build(
+            parameters,
+            game_session_data,
+            game_timer,
+            prefab_provider,
+            hooks,
+            rng,
+            ObjectIdSource::Local(Cell::new(1)),
         )
     }
 
@@ -390,6 +418,13 @@ impl GameContext {
         *self.observer.borrow_mut() = observer;
     }
 
+    /// `setObjectsInfoDtoBuilder`: the builder `init` would create, for a context that is never
+    /// bound to a session. It is also the object observer.
+    pub fn set_objects_info_dto_builder(&self, builder: Rc<ObjectsInfoDtoBuilder>) {
+        self.set_observer(Some(builder.clone()));
+        *self.objects_info_dto_builder.borrow_mut() = Some(builder);
+    }
+
     /// Replaces the RNG every random draw of this session goes through.
     pub fn set_rng(&self, rng: Box<dyn RandomGenerator>) {
         *self.rng.borrow_mut() = rng;
@@ -544,6 +579,7 @@ impl GameContext {
     /// missing parameter row, a bad prefab) must not end the whole match: drop that object, tell
     /// the client nothing about it, and go on.
     pub fn create_game_object(&self, game_object: &GameObjectRef) {
+        self.hooks().before_create_game_object(self);
         self.add_game_object(game_object.clone());
         let started = catch_unwind(AssertUnwindSafe(|| {
             game_object.start();

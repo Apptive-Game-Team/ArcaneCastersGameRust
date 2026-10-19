@@ -346,6 +346,26 @@ impl GameObject {
         self.components.borrow_mut().push(component);
     }
 
+    /// `getComponents().remove(component)`: takes the component straight out of the active list,
+    /// with no `on_destroy`. True when it was there.
+    pub fn remove_component_immediately(&self, component: &dyn Component) -> bool {
+        let target = component as *const dyn Component as *const ();
+        let mut components = self.components.borrow_mut();
+        match components
+            .iter()
+            .position(|candidate| Rc::as_ptr(candidate) as *const () == target)
+        {
+            Some(index) => {
+                let removed = components.remove(index);
+                drop(components);
+                // dropped after the borrow is released: a drop may re-enter this object
+                drop(removed);
+                true
+            }
+            None => false,
+        }
+    }
+
     // ---- lifecycle ----
 
     pub fn destroy(&self) {
@@ -366,6 +386,12 @@ impl GameObject {
         let colliders = std::mem::take(&mut *self.colliders.borrow_mut());
         // dropped after the borrows are released: a drop may re-enter this object
         drop((components, to_add, to_remove, colliders));
+    }
+
+    /// Java code that mutates `getPosition()` in place (`setX`, `setZ`): the position changes
+    /// with no bounds check and no update report.
+    pub fn set_position_in_place(&self, position: Vector3) {
+        self.position.set(position);
     }
 
     /// Moves the object; leaving the arena bounds destroys it instead.

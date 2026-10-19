@@ -25,15 +25,17 @@ impl<'a> GameObjectParameters<'a> {
     }
 
     pub fn int_value(&self, parameter_key: ParameterKey) -> i32 {
-        self.double_value(parameter_key) as i32
+        let value = self.double_value(parameter_key) as i32;
+        self.parameters.validate_int_value(parameter_key, value)
     }
 
     pub fn int_value_or_default(&self, parameter_key: ParameterKey, default_value: i32) -> i32 {
-        self.parameters.get_value_or_default(
+        let value = self.parameters.get_value_or_default(
             self.game_object_key,
             parameter_key,
             default_value as f64,
-        ) as i32
+        ) as i32;
+        self.parameters.validate_int_value(parameter_key, value)
     }
 
     pub fn long_value(&self, parameter_key: ParameterKey) -> i64 {

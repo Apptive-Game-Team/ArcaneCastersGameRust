@@ -14,6 +14,19 @@ use super::parameter::{GameObjectKey, GameObjectParameters, ParameterKey};
 pub trait ParameterSource: Send + Sync {
     /// The value of `parameter` for `game_object`, or `None` when the database has no row.
     fn find_value(&self, game_object: &str, parameter: &str) -> Option<f64>;
+
+    /// `getValueOrDefault`. A source that records or validates what it hands out (the preview
+    /// capture's parameters) overrides it to see the fallback too.
+    fn value_or_default(&self, game_object: &str, parameter: &str, default_value: f64) -> f64 {
+        self.find_value(game_object, parameter)
+            .unwrap_or(default_value)
+    }
+
+    /// Checks an integer `GameObjectParameters` read after the cast. The preview capture rejects
+    /// an interval that truncates to zero; ordinary sources accept every value.
+    fn validate_int_value(&self, _parameter: &str, value: i32) -> i32 {
+        value
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -111,8 +124,12 @@ impl Parameters {
         default_value: f64,
     ) -> f64 {
         self.source
-            .find_value(game_object.db_name(), parameter.db_name())
-            .unwrap_or(default_value)
+            .value_or_default(game_object.db_name(), parameter.db_name(), default_value)
+    }
+
+    /// See [`ParameterSource::validate_int_value`].
+    pub fn validate_int_value(&self, parameter: impl DbName, value: i32) -> i32 {
+        self.source.validate_int_value(parameter.db_name(), value)
     }
 }
 
