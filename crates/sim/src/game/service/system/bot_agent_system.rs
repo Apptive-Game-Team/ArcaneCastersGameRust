@@ -134,7 +134,16 @@ impl BotAgentSystem {
             // state. The executor gets an immutable copy and never reaches back into the live
             // objects.
             let mob_hp: MobHpReader<'_> = &*self.mob_hp;
-            let bot_eye = BotEye::observe(game_context.get_game_session_data(), bot_side, mob_hp);
+            // Game time rather than wall time, so motion reads the same at any tick rate or
+            // speed.
+            let game_time_seconds =
+                game_context.get_frame_num() as f64 / game_context.get_tick_rate() as f64;
+            let bot_eye = BotEye::observe_at(
+                game_context.get_game_session_data(),
+                bot_side,
+                mob_hp,
+                game_time_seconds,
+            );
             let action_sender = game_context.action_sender();
             let processing = processing.clone();
             debug!("[BotSystem] Submitting {} Bot task", label);
@@ -215,6 +224,7 @@ mod tests {
     };
     use crate::game::domain::bot::bot_spell_stats::test_support::TestMagic;
     use crate::game::domain::bot::bot_visible_object::BotVisibleObject;
+    use crate::game::domain::bot::rule_decision_source::RuleDecisionSource;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::parameters::{MapParameterSource, Parameters};
     use crate::game::dto::bot::bot_thought_info_dto::BotThoughtInfoDto;
@@ -291,7 +301,7 @@ mod tests {
         ));
         Arc::new(BotAgent::with_parts(
             session,
-            brain,
+            Box::new(RuleDecisionSource::new(brain)),
             director,
             Master::LeftPlayer,
             persona,
@@ -409,13 +419,13 @@ mod tests {
             };
             Arc::new(BotAgent::with_parts(
                 Arc::new(Exploding),
-                BotBrain::with_random(
+                Box::new(RuleDecisionSource::new(BotBrain::with_random(
                     Arc::new(OneMagic(magic)),
                     Arc::new(NoCounters),
                     persona.clone(),
                     0.5,
                     Box::new(JavaRandom::new(1)),
-                ),
+                ))),
                 BotEmoteDirector::with_random(persona.temperament, Box::new(JavaRandom::new(2))),
                 Master::LeftPlayer,
                 persona,

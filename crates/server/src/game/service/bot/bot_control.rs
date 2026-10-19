@@ -164,6 +164,7 @@ impl BotControl for SessionBotControl {
             self.counter_evaluator.clone(),
             opponent_novice_progress,
             game_context.get_parameters().clone(),
+            BotAgent::deck_cards(self.session_object.clone(), side),
         );
         self.set_agent(side, Some(Arc::new(agent)));
     }
