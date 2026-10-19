@@ -1,4 +1,5 @@
 // Ported from J/game/service/system.
+pub mod bot_agent_system;
 pub mod component_update_system;
 pub mod early_update_system;
 pub mod fever_time_system;
