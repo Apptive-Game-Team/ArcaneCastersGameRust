@@ -107,6 +107,14 @@ fn a_match_runs_on_its_own_thread_and_ends_after_the_grace_second() {
     assert!(handle.await_start(Duration::from_secs(5)));
     assert!(session.get_game_loop().unwrap().handle.is_running());
 
+    // Players become active in frame 1's state-initial system, after that frame's queued actions
+    // ran; a slow runner can drain the cast inside frame 1 and find no caster. Cast from frame 2.
+    let loop_handle = session.get_game_loop().unwrap().handle.clone();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while loop_handle.get_frame_num() < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
     // the STOMP inbound thread's useMagic: queued, run on the loop thread, answered to the user
     let cast_session = session.clone();
     assert!(
