@@ -8,22 +8,15 @@ use std::rc::{Rc, Weak};
 use super::behavior_mob::{AsBehaviorMob, BehaviorMob};
 use super::projectile_range_attack_mob::ProjectileRangeAttackMob;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::magic::shot::ShotTarget;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
-use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Status;
 use crate::game::util::interval_timer::IntervalTimer;
 
 const PROJECTILE_TYPE: &str = "WaterShot";
 const PROJECTILE_DURATION: f32 = 0.5;
-
-/// The slice of Java's `Shot` (`J/game/domain/object/component/magic/Shot.java`, the magic track)
-/// that `CloudDragonMob` calls on the chain lightning it spawns: `setTarget(Vector3)`. `Shot`
-/// must implement it and list it in `component_interfaces!`.
-pub trait TargetedShot {
-    fn set_target(&self, target: Vector3);
-}
 
 #[cfg(test)]
 type FireHook = Box<dyn Fn(&GameObjectRef)>;
@@ -110,7 +103,7 @@ impl CloudDragonMob {
             &self.game_context(),
         );
         chain_lightning
-            .get_component::<dyn TargetedShot>()
+            .get_component::<dyn ShotTarget>()
             .expect("ChainLightning prefab has no Shot component")
             .set_target(target.get_position());
         game_object.set_status(Status::Attack);

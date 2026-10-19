@@ -3,18 +3,11 @@
 use std::rc::{Rc, Weak};
 
 use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob};
+use crate::game::domain::object::component::magic::bomb_sprite_bomb::BombSpriteBomb;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
-use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Status;
-
-/// The slice of Java's `BombSpriteBomb` (`J/game/domain/object/component/magic/BombSpriteBomb.java`,
-/// the magic track) that `BombSpriteMob` calls: `setTarget(Vector3)`. `BombSpriteBomb` must
-/// implement it and list it in `component_interfaces!`.
-pub trait BombSpriteBombTarget {
-    fn set_target(&self, target: Vector3);
-}
 
 pub struct BombSpriteMob {
     parent: BehaviorMob,
@@ -68,7 +61,7 @@ impl BombSpriteMob {
                 return false;
             };
             let bomb = GameObject::new_with_parent(&bomber, PrefabType::BombSpriteBomb);
-            bomb.get_component::<dyn BombSpriteBombTarget>()
+            bomb.get_component::<BombSpriteBomb>()
                 .expect("BombSpriteBomb prefab has no BombSpriteBomb component")
                 .set_target(target.get_position().grounded());
             bomber.set_status(Status::Attack);
