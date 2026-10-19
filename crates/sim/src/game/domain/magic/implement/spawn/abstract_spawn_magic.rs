@@ -105,6 +105,10 @@ impl Magic for AbstractSpawnMagic {
     fn as_object_summoning(&self) -> Option<&dyn ObjectSummoningMagic> {
         Some(self)
     }
+
+    fn is_spawn_magic(&self) -> bool {
+        true
+    }
 }
 
 impl ObjectSummoningMagic for AbstractSpawnMagic {
