@@ -3,6 +3,7 @@
 use crate::alert::config::alert_properties::AlertProperties;
 use crate::auth::config::account_properties::AccountProperties;
 use crate::bot::config::bot_auto_match_properties::BotAutoMatchProperties;
+use crate::bot::llm::llm_bot_properties::LlmBotProperties;
 use crate::config::property_source::{ConfigError, PropertySource};
 use crate::game::config::bot_executor_properties::BotExecutorProperties;
 use crate::game::config::game_map_properties::GameMapProperties;
@@ -57,6 +58,8 @@ pub struct AppConfig {
     pub discord_webhook_url: Option<String>,
     pub bot_auto_match: BotAutoMatchProperties,
     pub bot_executor: BotExecutorProperties,
+    /// `bot.llm.*`.
+    pub bot_llm: LlmBotProperties,
     pub account: AccountProperties,
     pub lobby: LobbyProperties,
     pub alert: AlertProperties,
@@ -85,6 +88,7 @@ impl AppConfig {
             discord_webhook_url: source.string("DISCORD_WEBHOOK_URL"),
             bot_auto_match: BotAutoMatchProperties::from_source(source)?,
             bot_executor: BotExecutorProperties::from_source(source)?,
+            bot_llm: LlmBotProperties::from_source(source)?,
             account: AccountProperties::from_source(source),
             lobby: LobbyProperties::from_source(source)?,
             alert: AlertProperties::from_source(source)?,
