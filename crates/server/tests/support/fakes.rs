@@ -459,11 +459,15 @@ impl CacheInvalidation for CountingCache {
 }
 
 /// The parameters a match needs to start: the match clock and the mana cap.
+/// What a match reads before its first frame: the clock, the mana pool and the player objects'
+/// hit points. Without `player.hp` the player prefab panics, both players are dropped, and a PVE
+/// match ends on whichever check sees the missing player first.
 pub fn match_parameters(duration_millis: f64) -> MapParameterSource {
     MapParameterSource::new()
         .with("game", "duration", duration_millis)
         .with("game", "fever_duration", 0.0)
         .with("player", "max_mana", 10.0)
+        .with("player", "hp", 1000.0)
 }
 
 pub fn data_sources(
@@ -481,5 +485,15 @@ pub fn data_sources(
         tag_catalog: Arc::new(NoTags),
         pve_scenarios: Arc::new(OneScenario),
         scenario_maps: Arc::new(OneScenario),
+        inputs: Arc::new(NoPreviewInputs),
+    }
+}
+
+/// An empty parameter snapshot for the magic previews.
+pub struct NoPreviewInputs;
+
+impl ac_game_server::preview::magic_preview_service::PreviewInputSource for NoPreviewInputs {
+    fn snapshot(&self) -> anyhow::Result<std::collections::BTreeMap<String, f64>> {
+        Ok(std::collections::BTreeMap::new())
     }
 }

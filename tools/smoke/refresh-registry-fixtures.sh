@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Regenerates crates/server/tests/fixtures/database/*.txt from a replay of every database
-# migration, for tests/production_registries.rs. See README.md.
+# Regenerates crates/server/tests/fixtures/database/ from a replay of every database migration,
+# for tests/production_registries.rs and tests/standard_session.rs. See README.md.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -25,4 +25,12 @@ VERSION="$(psql_query "SELECT version FROM flyway_schema_history WHERE success
               UNION SELECT prefab_type FROM pve_scenario_event_actions WHERE prefab_type IS NOT NULL
               ORDER BY 1"
 } >"$FIXTURES/pve_prefab_types.txt"
+{
+  echo "# game_objects.name, parameters.name, parameter_values.value after V$VERSION (tools/smoke/refresh-registry-fixtures.sh)"
+  psql_query "SELECT g.name || E'\\t' || p.name || E'\\t' || v.value
+              FROM parameter_values v
+              JOIN game_objects g ON g.id = v.game_object_id
+              JOIN parameters p ON p.id = v.parameter_id
+              ORDER BY g.name, p.name"
+} >"$FIXTURES/parameters.tsv"
 log "wrote $FIXTURES; run cargo test -p ac-game-server --test production_registries"

@@ -29,6 +29,7 @@ use tokio::task::JoinHandle;
 use crate::app_state::{AppHooks, AppState};
 use crate::bot::controller::bot_persona_controller::BotPersonaController;
 use crate::bot::service::bot_game_scheduler::BotGameScheduler;
+use crate::debug::service::debug_service::DebugService;
 use crate::deck::service::deck_service::DeckService;
 use crate::game::config::bot_executor_config::BotThreadPool;
 use crate::game::controller::input_controller::InputController;
@@ -36,8 +37,10 @@ use crate::game::controller::parameter_controller::ParameterController;
 use crate::game::service::bot::bot_magic_catalog::{
     MagicMetadataInvalidation, MagicParserInvalidation, ParsedBotMagicCatalog,
 };
-use crate::game::service::cache_invalidation::{CacheInvalidation, NoPreviewCache};
+use crate::game::service::cache_invalidation::CacheInvalidation;
 use crate::management::HealthHooks;
+use crate::playground::playground_configuration::SystemPlaygroundClock;
+use crate::preview::magic_preview_service::{MagicPreviewService, PreviewInputSource};
 use crate::server::controller::server_state_controller::ServerStateController;
 use crate::server::service::server_status_tracker::{ExitProcess, ServerStatusTracker};
 use crate::session::controller::session_server_controller::SessionServerController;
@@ -62,6 +65,8 @@ pub struct DataSources {
     pub tag_catalog: Arc<dyn TagCatalog>,
     pub pve_scenarios: Arc<dyn PveScenarioSource>,
     pub scenario_maps: Arc<dyn ScenarioMapTypes + Send + Sync>,
+    /// The parameter snapshot the magic previews are recorded with.
+    pub inputs: Arc<dyn PreviewInputSource>,
 }
 
 pub struct GameServer {
@@ -72,6 +77,7 @@ pub struct GameServer {
     pub bot_thread_pool: Arc<BotThreadPool>,
     pub magic_parser: Arc<DatabaseMagicParser>,
     pub store: Arc<dyn GameStore>,
+    pub preview_service: MagicPreviewService,
     hooks: AppHooks,
     heartbeat_interval: Duration,
     watchdog_interval: Duration,
@@ -94,10 +100,11 @@ impl GameServer {
             tag_catalog,
             pve_scenarios,
             scenario_maps,
+            inputs,
         } = sources;
 
         let magic_parser = Arc::new(DatabaseMagicParser::new_unloaded(
-            magic_catalog,
+            magic_catalog.clone(),
             Arc::new(MagicRegistry::standard()),
         ));
         let magic_metadata = Arc::new(MagicMetadataService::new(tag_catalog.clone()));
@@ -114,6 +121,10 @@ impl GameServer {
         let frame_sink: Arc<dyn FrameSink> =
             Arc::new(MessagingFrameSink::new(state.messaging_template.clone()));
         let spectators: Arc<dyn SpectatorSubscriptionRegistry> = state.spectator_registry.clone();
+        let playground_loops = crate::playground::playground_loops(
+            &config.playground,
+            Arc::new(SystemPlaygroundClock),
+        );
         let loop_factory: Arc<dyn GameLoopFactory> = Arc::new(WordOnlineLoopFactory {
             tick_rate: config.game_tick.tick_rate as i32,
             store: store.clone(),
@@ -125,6 +136,7 @@ impl GameServer {
             bot_magic_catalog: bot_magic_catalog.clone(),
             counter_evaluator,
             pve_scenario_registry: PveScenarioRegistry::new(pve_scenarios),
+            playground: playground_loops.clone(),
         });
         let session_object_factory = SessionObjectFactory::new(
             frame_sink,
@@ -149,15 +161,17 @@ impl GameServer {
             Some(config.server.max_sessions),
         ));
 
+        let preview_service =
+            crate::preview::build_service(inputs, magic_parser.clone(), config.preview.clone());
         let caches: Vec<Arc<dyn CacheInvalidation>> = vec![
             parameter_cache,
             Arc::new(MagicParserInvalidation(magic_parser.clone())),
             bot_magic_catalog,
             Arc::new(MagicMetadataInvalidation(magic_metadata)),
-            Arc::new(NoPreviewCache),
+            Arc::new(preview_service.clone()),
         ];
         let defaults = AppHooks::default();
-        let hooks = AppHooks {
+        let mut hooks = AppHooks {
             session_server: Arc::new(SessionServerController::new(
                 session_service.clone(),
                 store.clone(),
@@ -174,6 +188,29 @@ impl GameServer {
             health: Arc::new(DatabaseHealth(store.clone())),
             ..defaults
         };
+        crate::preview::install(&mut hooks, preview_service.clone());
+        crate::debug::install(
+            &mut hooks,
+            DebugService::new(
+                session_service.clone(),
+                DeckService::new(store.clone()),
+                magic_parser.clone(),
+                magic_catalog.clone(),
+                store.clone(),
+            ),
+            config.server.server_url(),
+        );
+        crate::playground::install(
+            &mut hooks,
+            playground_loops.as_deref(),
+            crate::playground::PlaygroundDependencies {
+                session_service: session_service.clone(),
+                magic_parser: magic_parser.clone(),
+                magic_catalog,
+                store: store.clone(),
+                server_url: config.server.server_url(),
+            },
+        );
 
         Ok(GameServer {
             session_service,
@@ -183,6 +220,7 @@ impl GameServer {
             bot_thread_pool,
             magic_parser,
             store,
+            preview_service,
             hooks,
             heartbeat_interval: Duration::from_millis(config.server.heartbeat_interval_ms),
             watchdog_interval: config.watchdog.check_interval,
@@ -190,7 +228,7 @@ impl GameServer {
         })
     }
 
-    /// The hooks the router calls; the debug, playground and preview hooks stay unimplemented.
+    /// The hooks the router calls.
     pub fn hooks(&self) -> AppHooks {
         self.hooks.clone()
     }
@@ -201,11 +239,14 @@ impl GameServer {
         let tracker = self.tracker.clone();
         let store = self.store.clone();
         let magic_parser = self.magic_parser.clone();
+        let preview_service = self.preview_service.clone();
         let started = tokio::task::spawn_blocking(move || {
             tracker.on_start();
             store.abandon_leftover_sessions();
             // Java's @PostConstruct loads the magics at boot; a failure is retried on first use.
             let _ = magic_parser.get_all_magics();
+            // ApplicationReadyEvent: the previews are recorded once the magics are loaded.
+            preview_service.warm_up();
         })
         .await;
         if let Err(error) = started {
@@ -248,6 +289,7 @@ impl GameServer {
     pub async fn stop(&self) {
         let tracker = self.tracker.clone();
         let _ = tokio::task::spawn_blocking(move || tracker.on_destroy()).await;
+        self.preview_service.close();
         self.bot_thread_pool.shutdown();
     }
 }

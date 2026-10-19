@@ -49,6 +49,7 @@ use crate::game::service::bot::bot_control::{
     BotPresence, ContextBotInputHandler, SessionBotControl,
 };
 use crate::game::service::session_hooks::DatabaseSessionHooks;
+use crate::playground::playground_loop::PlaygroundLoops;
 use crate::statistic::aspect::frame_interval_aspect::FrameIntervalRecorder;
 use crate::statistic::aspect::update_time_aspect::TimedSystem;
 use crate::statistic::service::statistic_service::StatisticRecorder;
@@ -99,6 +100,8 @@ pub struct WordOnlineLoopFactory {
     pub bot_magic_catalog: Arc<dyn BotMagicCatalog>,
     pub counter_evaluator: Arc<dyn BotCounterScorer>,
     pub pve_scenario_registry: PveScenarioRegistry,
+    /// The playground loops when `playground.enabled`; a Playground session needs them.
+    pub playground: Option<Arc<PlaygroundLoops>>,
 }
 
 impl WordOnlineLoopFactory {
@@ -176,17 +179,22 @@ impl GameLoopFactory for WordOnlineLoopFactory {
         );
 
         let systems = timed_systems(&base, Box::new(bot_system), &spec.statistics);
-        let hooks: Box<dyn WordOnlineLoopHooks> =
-            if spec.session_object.get_session_type() == SessionType::PVE {
+        let hooks: Box<dyn WordOnlineLoopHooks> = match spec.session_object.get_session_type() {
+            SessionType::PVE => {
                 let mut pve_loop = PveLoop::new(
                     self.pve_scenario_registry.clone(),
                     Rc::new(PveScenarioComponentsImpl::standard()),
                 );
                 pve_loop.set_on_result_decided(Some(spec.on_result_decided));
                 Box::new(pve_loop)
-            } else {
-                Box::new(PvpLoopHooks)
-            };
+            }
+            SessionType::Playground => match &self.playground {
+                Some(playground) => Box::new(playground.new_loop()),
+                // Java has no PlaygroundLoop bean when the playground is off; the session fails.
+                None => panic!("playground is disabled; no PlaygroundLoop"),
+            },
+            _ => Box::new(PvpLoopHooks),
+        };
         Box::new(WordOnlineLoop::new(base, systems, hooks))
     }
 }

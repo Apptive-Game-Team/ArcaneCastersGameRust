@@ -141,6 +141,10 @@ async fn run() -> anyhow::Result<()> {
         )))),
         pve_scenarios: pve_scenarios.clone(),
         scenario_maps: pve_scenarios,
+        inputs: Arc::new(ac_game_server::preview::DatabasePreviewInputs::new(
+            pool.clone(),
+            handle.clone(),
+        )),
     };
     let exit_sender = shutdown_sender.clone();
     let game_server = Arc::new(GameServer::build(
