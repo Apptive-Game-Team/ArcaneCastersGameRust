@@ -29,6 +29,25 @@ pub enum FrameMessage<'a> {
     BotThought(&'a BotThoughtInfoDto),
     PveObjective(&'a PveObjectiveDto),
     PveScriptEvent(&'a PveScriptEventDto),
+    PlaygroundEnded(&'a PlaygroundEndedDto),
+}
+
+/// `PlaygroundLoop.EndMessage(type, reason)`: the last message a playground's owner gets before
+/// the loop closes. Java keeps it as a private record of the server's `PlaygroundLoop`; it sits
+/// here because the frame sink only takes [`FrameMessage`] payloads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlaygroundEndedDto {
+    pub r#type: String,
+    pub reason: String,
+}
+
+impl PlaygroundEndedDto {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            r#type: "playgroundEnded".to_string(),
+            reason: reason.into(),
+        }
+    }
 }
 
 impl FrameMessage<'_> {
@@ -44,6 +63,7 @@ impl FrameMessage<'_> {
             FrameMessage::BotThought(dto) => Some(&dto.r#type),
             FrameMessage::PveObjective(dto) => Some(&dto.r#type),
             FrameMessage::PveScriptEvent(_) => None,
+            FrameMessage::PlaygroundEnded(dto) => Some(&dto.r#type),
         }
     }
 }
