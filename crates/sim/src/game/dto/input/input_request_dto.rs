@@ -4,8 +4,8 @@ use super::card_aim_request_dto::CardAimRequestDto;
 use super::emote_request_dto::EmoteRequestDto;
 use super::magic_use_request_dto::MagicUseRequestDto;
 use super::pve_sync_request_dto::PveSyncRequestDto;
+use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::lenient::null_default;
-use crate::game::dto::wire::WireVector3;
 
 /// Mirrors `IllegalArgumentException` from the `to*` conversions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +32,11 @@ pub struct InputRequestDto {
     pub magic_id: i64,
     #[serde(default, deserialize_with = "null_default")]
     pub id: i32,
-    pub position: Option<WireVector3>,
+    #[serde(
+        default,
+        deserialize_with = "crate::game::dto::lenient::option_vector3"
+    )]
+    pub position: Option<Vector3>,
     /// The raw emote name; `Emote::from_name` validates it.
     pub emote: Option<String>,
     /// pveSync: the highest script event seq the client has received, 0 when none.

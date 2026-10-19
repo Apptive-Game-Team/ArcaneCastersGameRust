@@ -15,12 +15,10 @@ use crate::game::domain::bot::bot_persona::BotPersona;
 use crate::game::domain::bot::bot_side_util;
 use crate::game::domain::bot::cast_deadline::CastDeadline;
 use crate::game::domain::game_session_data::GameSessionData;
-use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::parameters::Parameters;
 use crate::game::dto::bot::bot_thought_info_dto::BotThoughtInfoDto;
 use crate::game::dto::frame::emote_frame_dto::EmoteFrameDto;
 use crate::game::dto::input::input_request_dto::InputRequestDto;
-use crate::game::dto::wire::WireVector3;
 use crate::game::dto::{Emote, Master};
 use crate::game::service::bot::bot_counter_evaluator::BotCounterScorer;
 use crate::game::service::game_action_queue::GameActionSender;
@@ -290,7 +288,7 @@ impl BotAgent {
             r#type: Some("useMagic".to_string()),
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             magic_id: decision.magic_id,
-            position: Some(to_wire(decision.target)),
+            position: Some(decision.target),
             ..InputRequestDto::default()
         };
         self.bot_action
@@ -330,13 +328,9 @@ impl BotAgent {
             } else {
                 vec![decision.magic_id]
             },
-            to_wire(decision.target),
+            decision.target,
         ));
     }
-}
-
-fn to_wire(position: Vector3) -> WireVector3 {
-    WireVector3::new(position.get_x(), position.get_y(), position.get_z())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -575,7 +569,7 @@ mod tests {
         assert!(thoughts[0].cards.is_empty());
         assert_eq!(
             thoughts[0].target,
-            to_wire(bot_side_util::get_player_position(Master::RightPlayer))
+            bot_side_util::get_player_position(Master::RightPlayer)
         );
     }
 

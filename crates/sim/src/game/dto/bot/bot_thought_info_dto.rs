@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Master;
-use crate::game::dto::wire::WireVector3;
 
 /// A bot decision explanation sent over the existing frame-info destination.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -12,7 +12,7 @@ pub struct BotThoughtInfoDto {
     pub rule_id: String,
     pub reason: String,
     pub cards: Vec<i64>,
-    pub target: WireVector3,
+    pub target: Vector3,
 }
 
 impl BotThoughtInfoDto {
@@ -21,7 +21,7 @@ impl BotThoughtInfoDto {
         rule_id: String,
         reason: String,
         cards: Vec<i64>,
-        target: WireVector3,
+        target: Vector3,
     ) -> Self {
         Self {
             r#type: "botThought".to_string(),

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::gauge_dto::GaugeDto;
-use crate::game::dto::wire::WireGizmo;
+use crate::game::domain::debug::Gizmo;
 use crate::game::dto::{Effect, Status};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -14,6 +14,6 @@ pub struct SnapshotObjectDto {
     pub master: String,
     pub status: Status,
     pub effects: Vec<Effect>,
-    pub gizmos: Vec<WireGizmo>,
+    pub gizmos: Vec<Gizmo>,
     pub gauges: Vec<GaugeDto>,
 }

@@ -28,9 +28,11 @@ use super::result::result_dto::ResultDto;
 use super::result::result_mmr_dto::ResultMmrDto;
 use super::result::result_type::ResultType;
 use super::updated_object_dto::UpdatedObjectDto;
-use super::wire::{GizmoCategory, WireGizmo, WireVector3};
 use super::{Effect, Emote, Master, Status};
+use crate::game::domain::debug::{Gizmo, GizmoCategory};
 use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::object::prefab::prefab_type::PrefabType;
+use crate::game::domain::object::vector3::Vector3;
 
 fn assert_wire<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(
     value: &T,
@@ -46,7 +48,7 @@ fn updated() -> UpdatedObjectDto {
         status: Status::Move,
         effects: vec![Effect::Burn],
         master: Master::LeftPlayer,
-        position: WireVector3::new(1.5, 0.0, -2.25),
+        position: Vector3::new(1.5, 0.0, -2.25),
         gauges: vec![GaugeDto {
             value: 7.5,
             max_value: 10.0,
@@ -58,12 +60,12 @@ fn updated() -> UpdatedObjectDto {
 fn objects() -> ObjectsInfoDto {
     ObjectsInfoDto {
         create: vec![CreatedObjectDto {
-            r#type: "FireShot".into(),
+            r#type: PrefabType::FireShot,
             id: 3,
-            position: WireVector3::new(5.0, 0.0, 6.0),
+            position: Vector3::new(5.0, 0.0, 6.0),
             master: Master::RightPlayer,
-            gizmos: vec![WireGizmo::circle(
-                WireVector3::default(),
+            gizmos: vec![Gizmo::circle(
+                Vector3::default(),
                 0.5,
                 GizmoCategory::Collider,
             )],
@@ -178,9 +180,9 @@ fn sync() {
 
 #[test]
 fn box_gizmo_keeps_box_size() {
-    let gizmo = WireGizmo::r#box(
-        WireVector3::new(0.0, 0.0, 1.0),
-        WireVector3::new(2.0, 1.0, 2.0),
+    let gizmo = Gizmo::box_(
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(2.0, 1.0, 2.0),
         GizmoCategory::SpawnArea,
     );
     assert_wire(
@@ -250,7 +252,7 @@ fn bot_thought() {
         "combo.mob-cluster".into(),
         "Explosion targets three mobs.".into(),
         vec![34],
-        WireVector3::new(5.0, 0.0, 6.0),
+        Vector3::new(5.0, 0.0, 6.0),
     );
     assert_wire(
         &dto,
@@ -296,12 +298,12 @@ fn float_formatting_matches_jackson_for_ordinary_values() {
     // Both print the shortest decimal that round-trips, with ".0" for whole numbers. They differ
     // only below 1e-3 and from 1e7 up: Java writes 1.0E-5, serde_json writes 0.00001. Both parse
     // to the same number, and the client reads either.
-    let v = WireVector3::new(0.1, 100.0, 1.0e-5);
+    let v = Vector3::new(0.1, 100.0, 1.0e-5);
     assert_eq!(
         serde_json::to_string(&v).unwrap(),
         r#"{"x":0.1,"y":100.0,"z":0.00001}"#
     );
-    let java: WireVector3 = serde_json::from_str(r#"{"x":0.1,"y":100.0,"z":1.0E-5}"#).unwrap();
+    let java: Vector3 = serde_json::from_str(r#"{"x":0.1,"y":100.0,"z":1.0E-5}"#).unwrap();
     assert_eq!(java, v);
 }
 
@@ -314,7 +316,7 @@ fn input_use_magic() {
     let magic_use = request.to_magic_use().unwrap();
     assert_eq!(magic_use.magic_id, 34);
     assert_eq!(magic_use.id, 7);
-    assert_eq!(magic_use.position, Some(WireVector3::new(9.0, 0.0, 5.0)));
+    assert_eq!(magic_use.position, Some(Vector3::new(9.0, 0.0, 5.0)));
     assert!(request.to_emote().is_err());
 }
 

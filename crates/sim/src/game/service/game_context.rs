@@ -4,11 +4,15 @@
 //! build it on the thread that runs the loop. Other threads reach it only through
 //! [`GameContext::action_sender`].
 //!
-//! What the Java context holds that belongs to later tracks (the session object, the result
-//! checker, the magic input handler and parser, the card select visualizer, the flow field
-//! navigation, the loop) is kept as a typed session service: `insert_service(Rc<T>)` once at
-//! session setup, `service::<T>()` wherever Java calls the getter. The client-facing
-//! `ObjectsInfoDtoBuilder` plugs in as the [`GameObjectObserver`].
+//! The session-level collaborators Java keeps as context fields have typed getters: the session
+//! object, the result checker, the magic parser and input handler, the card select visualizer,
+//! the objects info builder (which is also the [`GameObjectObserver`]), plus the end-of-game
+//! [`SessionHooks`] and the [`BotControl`] that Java reaches through the loop. `init` wires them
+//! as Java's `GameContext.init` does. Anything else a later track needs (the flow field
+//! navigation, PVE state) is kept as a typed session service: `insert_service(Rc<T>)` once at
+//! session setup, `service::<T>()` wherever Java calls the getter. Java's `getGameLoop()` has no
+//! counterpart: what callers read through it is reachable from here (`get_bot_control`) or handed
+//! to them by the loop (the last snapshot).
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -20,9 +24,15 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use tracing::error;
 
+use super::card_select_visualizer::{CardSelectEffects, CardSelectVisualizer};
 use super::game_action_queue::{GameActionQueue, GameActionSender};
 use super::game_timer::{GameTimer, SystemClock};
+use super::magic_input_handler::{MagicInputHandler, MagicLookup};
 use super::mana_charger::ManaCharger;
+use super::objects_info_dto_builder::ObjectsInfoDtoBuilder;
+use super::result_checker::{ResultChecker, StandardResultChecker};
+use super::session_hooks::{NoSessionHooks, SessionHooks};
+use super::word_online_loop::BotControl;
 use crate::game::config::game_tick_properties::{self, DEFAULT_TICK_RATE, InvalidTickRate};
 use crate::game::domain::game_session_data::GameSessionData;
 use crate::game::domain::map::terrain::Terrain;
@@ -32,6 +42,8 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::parameters::Parameters;
 use crate::game::domain::player_data::PlayerData;
+use crate::game::domain::session_object::SessionObject;
+use crate::game::dto::frame::objects_info_dto::ObjectsInfoDto;
 use crate::game::dto::{Master, Status};
 use crate::game::util::panics::panic_message;
 use crate::game::util::physics::Physics;
@@ -123,6 +135,15 @@ pub struct GameContext {
     rng: RefCell<Box<dyn RandomGenerator>>,
     services: RefCell<HashMap<TypeId, Rc<dyn Any>>>,
     object_ids: ObjectIdSource,
+    session_object: RefCell<Option<Arc<SessionObject>>>,
+    result_checker: RefCell<Option<Rc<dyn ResultChecker>>>,
+    magic_parser: RefCell<Option<Arc<dyn MagicLookup + Send + Sync>>>,
+    magic_input_handler: RefCell<Option<Rc<MagicInputHandler>>>,
+    card_select_effects: RefCell<Option<Arc<dyn CardSelectEffects>>>,
+    card_select_visualizer: RefCell<Option<Rc<CardSelectVisualizer>>>,
+    objects_info_dto_builder: RefCell<Option<Rc<ObjectsInfoDtoBuilder>>>,
+    session_hooks: RefCell<Rc<dyn SessionHooks>>,
+    bot_control: RefCell<Option<Rc<dyn BotControl>>>,
 }
 
 impl GameContext {
@@ -200,6 +221,15 @@ impl GameContext {
                 rng: RefCell::new(rng),
                 services: RefCell::new(HashMap::new()),
                 object_ids,
+                session_object: RefCell::new(None),
+                result_checker: RefCell::new(None),
+                magic_parser: RefCell::new(None),
+                magic_input_handler: RefCell::new(None),
+                card_select_effects: RefCell::new(None),
+                card_select_visualizer: RefCell::new(None),
+                objects_info_dto_builder: RefCell::new(None),
+                session_hooks: RefCell::new(Rc::new(NoSessionHooks)),
+                bot_control: RefCell::new(None),
             }
         })
     }
@@ -223,6 +253,121 @@ impl GameContext {
                 next.set(id.wrapping_add(1));
                 id
             }
+        }
+    }
+
+    // ---- session wiring (Java: constructor injection and GameContext.init) ----
+
+    /// The magic parser (a singleton in Java, injected into the context and its input handler).
+    /// Builds the session's [`MagicInputHandler`] on it.
+    pub fn set_magic_parser(&self, magic_parser: Arc<dyn MagicLookup + Send + Sync>) {
+        *self.magic_input_handler.borrow_mut() =
+            Some(Rc::new(MagicInputHandler::new(magic_parser.clone())));
+        *self.magic_parser.borrow_mut() = Some(magic_parser);
+    }
+
+    /// The factory of the card selection effects (`CardSelectedStatusEffect`,
+    /// `IdleAuraStatusEffect`); `init` hands it to the visualizer.
+    pub fn set_card_select_effects(&self, effects: Option<Arc<dyn CardSelectEffects>>) {
+        *self.card_select_effects.borrow_mut() = effects;
+    }
+
+    pub fn set_session_hooks(&self, session_hooks: Rc<dyn SessionHooks>) {
+        *self.session_hooks.borrow_mut() = session_hooks;
+    }
+
+    pub fn set_bot_control(&self, bot_control: Option<Rc<dyn BotControl>>) {
+        *self.bot_control.borrow_mut() = bot_control;
+    }
+
+    /// `init(sessionObject, gameLoop)`: binds the context to its session, deals both decks,
+    /// creates the result checker and the objects info builder, and points the physics queries
+    /// at the session's object list.
+    pub fn init(&self, session_object: Arc<SessionObject>) {
+        *self.card_select_visualizer.borrow_mut() = Some(Rc::new(CardSelectVisualizer::new(
+            self.magic_parser.borrow().clone(),
+            self.card_select_effects.borrow().clone(),
+        )));
+        self.game_session_data.init_card_deck(
+            session_object.get_left_user_card_deck(),
+            session_object.get_right_user_card_deck(),
+        );
+        *self.result_checker.borrow_mut() =
+            Some(Rc::new(StandardResultChecker::new(session_object.clone())));
+        let builder = Rc::new(ObjectsInfoDtoBuilder::new());
+        self.set_observer(Some(builder.clone()));
+        *self.objects_info_dto_builder.borrow_mut() = Some(builder);
+        self.set_physics(Rc::new(SimplePhysics::new(
+            self.game_session_data.game_objects().clone(),
+        )));
+        *self.session_object.borrow_mut() = Some(session_object);
+    }
+
+    pub fn get_session_object(&self) -> Option<Arc<SessionObject>> {
+        self.session_object.borrow().clone()
+    }
+
+    /// `getResultChecker()`. Panics before `init`, where Java dereferences null.
+    pub fn get_result_checker(&self) -> Rc<dyn ResultChecker> {
+        self.try_get_result_checker()
+            .expect("the result checker is created by GameContext::init")
+    }
+
+    pub fn try_get_result_checker(&self) -> Option<Rc<dyn ResultChecker>> {
+        self.result_checker.borrow().clone()
+    }
+
+    /// `setResultChecker`: a PVE loop replaces the plain checker with its own.
+    pub fn set_result_checker(&self, result_checker: Rc<dyn ResultChecker>) {
+        *self.result_checker.borrow_mut() = Some(result_checker);
+    }
+
+    pub fn set_loser(&self, master: Master) {
+        self.get_result_checker().set_loser(master);
+    }
+
+    pub fn get_magic_parser(&self) -> Option<Arc<dyn MagicLookup + Send + Sync>> {
+        self.magic_parser.borrow().clone()
+    }
+
+    /// `getMagicInputHandler()`; `None` until a magic parser is set.
+    pub fn get_magic_input_handler(&self) -> Option<Rc<MagicInputHandler>> {
+        self.magic_input_handler.borrow().clone()
+    }
+
+    pub fn get_card_select_visualizer(&self) -> Option<Rc<CardSelectVisualizer>> {
+        self.card_select_visualizer.borrow().clone()
+    }
+
+    /// `getObjectsInfoDtoBuilder()`: where components add projections. `None` before `init`.
+    pub fn get_objects_info_dto_builder(&self) -> Option<Rc<ObjectsInfoDtoBuilder>> {
+        self.objects_info_dto_builder.borrow().clone()
+    }
+
+    /// `getObjectsInfoDto()`: this frame's object changes, handed over once.
+    pub fn get_objects_info_dto(&self) -> ObjectsInfoDto {
+        self.get_objects_info_dto_builder()
+            .map(|builder| builder.get_objects_info_dto())
+            .unwrap_or_default()
+    }
+
+    pub fn session_hooks(&self) -> Rc<dyn SessionHooks> {
+        self.session_hooks.borrow().clone()
+    }
+
+    pub fn get_bot_control(&self) -> Option<Rc<dyn BotControl>> {
+        self.bot_control.borrow().clone()
+    }
+
+    pub fn select_card(&self, user_id: i64, magic_id: i64) {
+        if let Some(visualizer) = self.get_card_select_visualizer() {
+            visualizer.select_card(self, user_id, magic_id);
+        }
+    }
+
+    pub fn unselect_card(&self, user_id: i64, magic_id: i64) {
+        if let Some(visualizer) = self.get_card_select_visualizer() {
+            visualizer.unselect_card(self, user_id, magic_id);
         }
     }
 
@@ -371,6 +516,12 @@ impl GameContext {
                 game_object.get_type() == PrefabType::Player && game_object.get_master() == master
             })
             .cloned()
+    }
+
+    /// `findPlayerGameObject(long userId)`: the player object of that user's side.
+    pub fn find_player_game_object_by_user(&self, user_id: i64) -> Option<GameObjectRef> {
+        let side = self.get_session_object()?.get_user_side(user_id)?;
+        self.find_player_game_object(side)
     }
 
     pub fn update_game_object(&self, game_object: &GameObjectRef) {

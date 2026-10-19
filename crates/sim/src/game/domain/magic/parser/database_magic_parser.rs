@@ -1,0 +1,287 @@
+//! Port of `J/game/domain/magic/parser/DatabaseMagicParser.java`.
+//!
+//! Java reads the `magics` rows through `MagicRepository` and the beans through Spring. The port
+//! reads the rows through [`MagicCatalog`], which `ac-data` implements, and the beans through the
+//! [`MagicRegistry`]. One parser serves every session (`Arc<DatabaseMagicParser>`), as the Java
+//! singleton does.
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use tracing::{info, warn};
+
+use super::magic_parser::MagicParser;
+use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::magic::magic::BoundMagic;
+use crate::game::domain::magic::magic_registry::MagicRegistry;
+use crate::game::dto::magic_info_dto::MagicInfoDto;
+
+pub const INVALID_MAGIC_ID: i64 = 0;
+
+/// The `magics` table as `DatabaseMagicParser` reads it (Java's `MagicRepository`).
+pub trait MagicCatalog: Send + Sync {
+    /// `getAllMagic()`: every `magics` row.
+    fn get_all_magic(&self) -> Vec<MagicInfoDto>;
+    /// `existUserMagic(userId, magicId)`: whether the user owns that magic. Java runs this query
+    /// on the loop thread for every human cast; so does the port.
+    fn exist_user_magic(&self, user_id: i64, magic_id: i64) -> bool;
+}
+
+pub struct DatabaseMagicParser {
+    // A card is a magic, so there is no combination to key on: the id on the card is the lookup.
+    magic_id_map: RwLock<HashMap<i64, Arc<BoundMagic>>>,
+    catalog: Arc<dyn MagicCatalog>,
+    registry: Arc<MagicRegistry>,
+}
+
+impl std::fmt::Debug for DatabaseMagicParser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatabaseMagicParser")
+            .field("registry", &self.registry)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DatabaseMagicParser {
+    /// Builds the parser and loads the rows, as Java's `@PostConstruct init()`.
+    pub fn new(catalog: Arc<dyn MagicCatalog>, registry: Arc<MagicRegistry>) -> Self {
+        let parser = Self::new_unloaded(catalog, registry);
+        parser.init();
+        parser
+    }
+
+    /// Builds the parser without reading the catalog; the first lookup loads it.
+    pub fn new_unloaded(catalog: Arc<dyn MagicCatalog>, registry: Arc<MagicRegistry>) -> Self {
+        Self {
+            magic_id_map: RwLock::new(HashMap::new()),
+            catalog,
+            registry,
+        }
+    }
+
+    pub fn registry(&self) -> &Arc<MagicRegistry> {
+        &self.registry
+    }
+
+    fn init(&self) {
+        let mut loaded = HashMap::new();
+        for magic_info_dto in self.catalog.get_all_magic() {
+            let name = magic_info_dto.name.unwrap_or_default();
+            let Some(implementation) = self.registry.get_bean(&name) else {
+                warn!("[Magic:Loading] magic ({}) bean is not available", name);
+                continue;
+            };
+            let id = magic_info_dto.id.unwrap_or(INVALID_MAGIC_ID);
+            let element = magic_info_dto.element.unwrap_or(ElementType::None);
+            loaded.insert(
+                id,
+                Arc::new(BoundMagic::new(id, name, element, implementation)),
+            );
+        }
+        let mut names: Vec<&str> = loaded.values().map(|magic| magic.name.as_str()).collect();
+        names.sort_unstable();
+        info!("[Magic:Loaded]: {:?}", names);
+        *self.write_map() = loaded;
+    }
+
+    fn read_map(&self) -> std::sync::RwLockReadGuard<'_, HashMap<i64, Arc<BoundMagic>>> {
+        self.magic_id_map
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn write_map(&self) -> std::sync::RwLockWriteGuard<'_, HashMap<i64, Arc<BoundMagic>>> {
+        self.magic_id_map
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn ensure_loaded(&self) {
+        if self.read_map().is_empty() {
+            self.init();
+        }
+    }
+
+    pub fn invalidate_cache(&self) {
+        self.write_map().clear();
+    }
+
+    /// `parseMagicForBot(String magicName)`.
+    pub fn parse_magic_for_bot_by_name(&self, magic_name: &str) -> Option<Arc<BoundMagic>> {
+        self.ensure_loaded();
+
+        if magic_name.trim().is_empty() {
+            return None;
+        }
+
+        let Some(implementation) = self.registry.get_bean(magic_name) else {
+            warn!(
+                "[MagicNotFound] No magic bean found for name: {}",
+                magic_name
+            );
+            return None;
+        };
+
+        // Java's bean is a singleton, so a bean that has a magics row comes back with the id the
+        // row gave it.
+        let bound = self
+            .read_map()
+            .values()
+            .find(|magic| magic.name == magic_name)
+            .cloned();
+        // A bean with no magics row never went through init, so it carries no name to read
+        // parameters under. The bean name is that name.
+        let magic = bound.unwrap_or_else(|| {
+            Arc::new(BoundMagic::new(
+                INVALID_MAGIC_ID,
+                magic_name,
+                ElementType::None,
+                implementation,
+            ))
+        });
+        if magic.id <= 0 {
+            warn!(
+                "[MagicIdMissing] Magic '{}' has non-positive id ({}).",
+                magic_name, magic.id
+            );
+        }
+        Some(magic)
+    }
+
+    /// `parseMagicForBot(long magicId)`.
+    pub fn parse_magic_for_bot(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {
+        self.get_magic(magic_id)
+    }
+
+    /// Every magic that has both a magics row and a bean. The bot prices the summon catalogue
+    /// from it.
+    pub fn get_all_magics(&self) -> Vec<Arc<BoundMagic>> {
+        self.ensure_loaded();
+        let mut magics: Vec<Arc<BoundMagic>> = self.read_map().values().cloned().collect();
+        // Java copies a ConcurrentHashMap's values, whose order is the hash order of the ids. Sort
+        // by id so callers see one stable order.
+        magics.sort_by_key(|magic| magic.id);
+        magics
+    }
+
+    pub fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {
+        self.ensure_loaded();
+
+        if magic_id <= INVALID_MAGIC_ID {
+            return None;
+        }
+
+        let magic = self.read_map().get(&magic_id).cloned();
+        if magic.is_none() {
+            warn!("[MagicNotFound] No magic mapped for id: {}", magic_id);
+        }
+        magic
+    }
+}
+
+impl MagicParser for DatabaseMagicParser {
+    fn parse_magic(&self, user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
+        let magic = self.get_magic(magic_id)?;
+
+        if !self.catalog.exist_user_magic(user_id, magic.id) {
+            info!(
+                "[Magic:NotOwned] User {} does not have Magic(id:{}) yet. Rejecting magic cast.",
+                user_id, magic.id
+            );
+            return None;
+        }
+
+        Some(magic)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::game::domain::magic::magic::Magic;
+    use crate::game::domain::object::vector3::Vector3;
+    use crate::game::dto::Master;
+    use crate::game::service::game_context::GameContext;
+
+    struct Noop;
+    impl Magic for Noop {
+        fn run(&self, _: &GameContext, _: Master, _: Vector3) {}
+    }
+
+    #[derive(Default)]
+    struct Catalog {
+        loads: AtomicUsize,
+    }
+    impl MagicCatalog for Catalog {
+        fn get_all_magic(&self) -> Vec<MagicInfoDto> {
+            self.loads.fetch_add(1, Ordering::SeqCst);
+            vec![
+                MagicInfoDto {
+                    id: Some(34),
+                    name: Some("leafair".into()),
+                    element: Some(ElementType::Nature),
+                },
+                MagicInfoDto {
+                    id: Some(35),
+                    name: Some("no_bean".into()),
+                    element: None,
+                },
+            ]
+        }
+        fn exist_user_magic(&self, user_id: i64, _magic_id: i64) -> bool {
+            user_id == 1
+        }
+    }
+
+    fn parser() -> (Arc<Catalog>, DatabaseMagicParser) {
+        let mut registry = MagicRegistry::new();
+        registry.register("leafair", Arc::new(Noop));
+        registry.register("rowless", Arc::new(Noop));
+        let catalog = Arc::new(Catalog::default());
+        let parser = DatabaseMagicParser::new(catalog.clone(), Arc::new(registry));
+        (catalog, parser)
+    }
+
+    #[test]
+    fn binds_rows_that_have_a_bean_and_skips_the_rest() {
+        let (_, parser) = parser();
+        let magic = parser.get_magic(34).unwrap();
+        assert_eq!(
+            (magic.id, magic.name.as_str(), magic.element),
+            (34, "leafair", ElementType::Nature)
+        );
+        assert!(parser.get_magic(35).is_none());
+        assert!(parser.get_magic(INVALID_MAGIC_ID).is_none());
+        assert_eq!(parser.get_all_magics().len(), 1);
+    }
+
+    #[test]
+    fn refuses_a_magic_the_user_does_not_own() {
+        let (_, parser) = parser();
+        assert!(parser.parse_magic(1, 34).is_some());
+        assert!(parser.parse_magic(2, 34).is_none());
+    }
+
+    #[test]
+    fn a_bot_bean_without_a_row_is_named_after_the_bean() {
+        let (_, parser) = parser();
+        assert_eq!(
+            parser.parse_magic_for_bot_by_name("leafair").unwrap().id,
+            34
+        );
+        let rowless = parser.parse_magic_for_bot_by_name("rowless").unwrap();
+        assert_eq!((rowless.id, rowless.name.as_str()), (0, "rowless"));
+        assert!(parser.parse_magic_for_bot_by_name(" ").is_none());
+        assert!(parser.parse_magic_for_bot_by_name("missing").is_none());
+    }
+
+    #[test]
+    fn invalidate_cache_reloads_on_the_next_lookup() {
+        let (catalog, parser) = parser();
+        parser.invalidate_cache();
+        assert!(parser.get_magic(34).is_some());
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
+    }
+}
