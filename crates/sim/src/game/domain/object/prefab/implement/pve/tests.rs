@@ -18,7 +18,6 @@ use super::simple_pve_boss_initializer::{BossMagicParser, BossMagicParserService
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::Component;
-use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::magic::spawner::Spawner;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::statemachine::attacker::melee_attack_mob::MeleeAttackMob;
@@ -41,7 +40,6 @@ use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::pve::pve_objective_target;
 use crate::game::dto::Master;
 use crate::game::dto::frame::gauge_category::GaugeCategory;
-use crate::game::dto::frame::gauge_dto::GaugeDto;
 use crate::game::service::game_context::GameContext;
 
 const TICK_SEC: f32 = 0.05;
@@ -406,17 +404,7 @@ mod simple_pve_boss {
         assert_eq!(nest.get_component::<PVEBossMob>().unwrap().get_hp(), 900);
 
         // The client's hp bar is the HP gauge; the Spawner's 0/0 must not replace the boss's.
-        // `GaugeExtractor` walks `dyn util::gauge_extractor::GaugeComponent`, a second trait that no
-        // component implements yet, so the same merge runs here over `component::gauge_component`.
-        let mut hp_gauges: Vec<GaugeDto> = Vec::new();
-        for gauge_component in nest.get_components::<dyn GaugeComponent>() {
-            let gauge = gauge_component.get_gauge();
-            if gauge.max_value < 0.0 {
-                continue;
-            }
-            hp_gauges.retain(|existing| existing.category != gauge.category);
-            hp_gauges.push(gauge);
-        }
+        let mut hp_gauges = crate::game::util::gauge_extractor::extract_gauge_dto(&nest);
         hp_gauges.retain(|gauge| gauge.category == GaugeCategory::Hp);
         assert_eq!(hp_gauges.len(), 1);
         assert_eq!(hp_gauges[0].value, 900.0);

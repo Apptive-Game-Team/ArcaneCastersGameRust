@@ -1,19 +1,13 @@
-//! Port of `J/game/util/GaugeExtractor.java`, and of the interface it reads,
-//! `J/game/domain/object/component/GaugeComponent.java`.
+//! Port of `J/game/util/GaugeExtractor.java`.
 
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::frame::gauge_category::GaugeCategory;
 use crate::game::dto::frame::gauge_dto::GaugeDto;
 
-/// `GaugeComponent`: a component that shows a bar on the client. List it in the component's
-/// `component_interfaces!(GaugeComponent)` so the extractor finds it.
-///
-/// It sits here rather than in `domain/object/component/gauge_component.rs`, where the file
-/// mapping puts it, only because that directory belonged to another track when the frame
-/// builders were ported; moving it there changes no caller but the import.
-pub trait GaugeComponent {
-    fn get_gauge(&self) -> GaugeDto;
-}
+/// The extractor walks the one `GaugeComponent` trait every component lists in its
+/// `component_interfaces!`. A second copy of the trait used to live here, so the extractor found
+/// no component and the client got no gauges.
+pub use crate::game::domain::object::component::gauge_component::GaugeComponent;
 
 pub fn extract_gauge_dto(game_object: &GameObject) -> Vec<GaugeDto> {
     let mut gauges = Vec::new();
