@@ -15,25 +15,14 @@ use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
 /// the same warning, so the port does too.
 const MAGICS_WITHOUT_A_JAVA_BEAN: [&str; 2] = ["pve_nature_slime_nest", "water_slime_nest"];
 
-/// Rows whose bean Java added on `dev` after the reference commit (`4f019bbb` arcane infantry and
-/// crater carrier; bean shooter). Port them with the Java change that brings them to `deploy`,
-/// then delete them here.
-const MAGICS_AFTER_THE_REFERENCE: [&str; 3] = ["arcane_infantry", "bean_shooter", "crater_carrier"];
-
 /// Scenario prefab types Java added on `dev` after the reference commit (`2f0bc0a8` corrupted
 /// spirits; the brick golem of the fortress adventure).
 /// Prefab types Java `dev` added after the reference commit. The enum has them; their
 /// initializers are being ported. Remove each entry as its initializer lands.
-const PREFAB_TYPES_AWAITING_INITIALIZERS: [&str; 9] = [
+const PREFAB_TYPES_AWAITING_INITIALIZERS: [&str; 3] = [
     "PveBrickGolem",
     "PveCorruptedVineSpirit",
     "PveCorruptedWindSpirit",
-    "BeanShooter",
-    "Bean",
-    "ArcaneInfantry",
-    "CraterCarrier",
-    "CraterShell",
-    "CraterExplosion",
 ];
 
 fn awaiting_initializer(prefab_type: PrefabType) -> bool {
@@ -59,10 +48,7 @@ fn every_magic_row_has_a_registered_bean() {
         .filter(|name| !registry.contains_bean(name))
         .collect();
 
-    let mut expected: Vec<&str> = MAGICS_WITHOUT_A_JAVA_BEAN
-        .into_iter()
-        .chain(MAGICS_AFTER_THE_REFERENCE)
-        .collect();
+    let mut expected: Vec<&str> = MAGICS_WITHOUT_A_JAVA_BEAN.to_vec();
     expected.sort_unstable();
     // Equal, not a subset: a bean ported later must leave the known-gap lists too.
     assert_eq!(missing, expected, "magics rows with no bean");
