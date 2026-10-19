@@ -255,10 +255,12 @@ catch it yourself unless the Java code catches it.
 
 `GameContext` is per session and `!Send`. What later tracks add to it:
 
-- Session services that Java keeps as context fields (`SessionObject`, `ResultChecker`,
-  `MagicInputHandler`, `DatabaseMagicParser`, `CardSelectVisualizer`, `FlowFieldNavigation`, the
-  loop): `ctx.insert_service(Rc::new(x))` at setup, `ctx.service::<X>()` where Java calls the
-  getter. A track that wants a typed getter instead adds a field in its own pull request.
+- Session services that Java keeps as context fields have typed getters on `GameContext`:
+  `get_session_object`, `get_result_checker` (and `try_get_result_checker`), `get_magic_parser`,
+  `get_magic_input_handler`, `get_card_select_visualizer`, `get_objects_info_dto_builder`,
+  `session_hooks` and `get_bot_control`, each with a matching `set_*` or `init` at setup. The
+  getters that can be unset return `Option`. Services without a typed getter (`FlowFieldNavigation`,
+  the loop) go through `ctx.insert_service(Rc::new(x))` and `ctx.service::<X>()`.
 - The client-facing `ObjectsInfoDtoBuilder` implements `GameObjectObserver` and is set with
   `set_observer`.
 - Context subclasses (preview and capture contexts) implement `GameContextHooks`.
@@ -267,9 +269,12 @@ catch it yourself unless the Java code catches it.
 
 ## 7. Tests
 
-- `GameContext::for_test()` gives empty parameters, ids from 0, a seeded RNG (0) and the standard
-  prefab provider with `LenientPrefabHooks`: a prefab without an initializer starts bare, so a test
-  can build the object by hand as Java tests do against a mocked context.
+- `GameContext::for_test()` gives empty parameters, ids from 0, a seeded RNG (0) and a prefab
+  provider that registers only the terrain and wall initializers, with `LenientPrefabHooks`: any
+  other prefab starts bare, so a test can build the object by hand as Java tests do against a mocked
+  context. A test that needs a real initializer builds its own `PrefabProvider`, registers it, and
+  supplies the parameter rows it reads (`GameContext::for_test_with`). Examples: the tests in
+  `rock_blast_magic.rs` and `crates/sim/tests/session_loop.rs`.
 - `GameObject::new_detached` builds an object without queueing or starting it (what a mocked
   context gives a Java test). Keep the returned `Rc` alive; nothing else owns a detached object.
 - Load parameters from the Java fixtures with `MapParameterSource::load_fixture_sql` (see

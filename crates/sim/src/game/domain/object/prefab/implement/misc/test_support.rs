@@ -9,7 +9,6 @@ use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_provider::PrefabProvider;
 use crate::game::domain::object::vector3::Vector3;
-use crate::game::domain::parameter::{GameObjectKey, ParameterKey};
 use crate::game::domain::parameters::{MapParameterSource, Parameters};
 use crate::game::dto::Master;
 use crate::game::service::game_context::GameContext;
@@ -20,17 +19,6 @@ pub fn context_with(source: MapParameterSource) -> Rc<GameContext> {
         Parameters::new(Arc::new(source)),
         Arc::new(PrefabProvider::standard()),
     )
-}
-
-/// A source that answers 1.0 for every parameter of `object`. Java's mocked `Parameters` answers
-/// 0 for anything not stubbed; a real table throws for a missing row, so the allowlist tests,
-/// which do not care about values, fill every row.
-pub fn every_parameter(object: GameObjectKey) -> MapParameterSource {
-    let mut source = MapParameterSource::new();
-    for parameter in ParameterKey::VALUES {
-        source.insert(object.db_name(), parameter.db_name(), 1.0);
-    }
-    source
 }
 
 /// `new GameObject(Master.LeftPlayer, type, Vector3.ZERO, context)` followed by
