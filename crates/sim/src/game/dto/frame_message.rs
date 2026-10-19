@@ -15,6 +15,7 @@ use super::frame::frame_info_dto::FrameInfoDto;
 use super::input::input_response_dto::InputResponseDto;
 use super::pve::pve_objective_dto::PveObjectiveDto;
 use super::pve::pve_script_event_dto::PveScriptEventDto;
+use super::pve::pve_state_dto::PveStateDto;
 use super::result::result_dto::ResultDto;
 use super::sync::sync_info_dto::SyncInfoDto;
 
@@ -29,6 +30,7 @@ pub enum FrameMessage<'a> {
     BotThought(&'a BotThoughtInfoDto),
     PveObjective(&'a PveObjectiveDto),
     PveScriptEvent(&'a PveScriptEventDto),
+    PveState(&'a PveStateDto),
     PlaygroundEnded(&'a PlaygroundEndedDto),
 }
 
@@ -63,6 +65,7 @@ impl FrameMessage<'_> {
             FrameMessage::BotThought(dto) => Some(&dto.r#type),
             FrameMessage::PveObjective(dto) => Some(&dto.r#type),
             FrameMessage::PveScriptEvent(_) => None,
+            FrameMessage::PveState(dto) => Some(&dto.r#type),
             FrameMessage::PlaygroundEnded(dto) => Some(&dto.r#type),
         }
     }

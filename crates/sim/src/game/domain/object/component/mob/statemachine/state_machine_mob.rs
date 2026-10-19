@@ -6,7 +6,7 @@
 //! reference cycle.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
@@ -23,6 +23,9 @@ pub trait State: Any {
 pub struct StateMachineMob {
     mob: MobBase,
     current_state: RefCell<Option<Rc<dyn State>>>,
+    /// Stands in for a Java subclass that overrides `setState` with an empty body
+    /// (`PveBrickGolemMob`): while set, `set_state` ignores every request.
+    state_locked: Cell<bool>,
 }
 
 impl StateMachineMob {
@@ -30,6 +33,7 @@ impl StateMachineMob {
         Self {
             mob: MobBase::new(game_object, this, max_hp, speed),
             current_state: RefCell::new(None),
+            state_locked: Cell::new(false),
         }
     }
 
@@ -41,12 +45,20 @@ impl StateMachineMob {
     /// `setState` (a move state that finds its target gone drops straight back to idle), so no
     /// borrow is held across either call.
     pub fn set_state(&self, new_state: Rc<dyn State>) {
+        if self.state_locked.get() {
+            return;
+        }
         let old_state = self.current_state.borrow().clone();
         if let Some(old_state) = old_state {
             old_state.on_exit();
         }
         *self.current_state.borrow_mut() = Some(new_state.clone());
         new_state.on_enter();
+    }
+
+    /// Makes `set_state` a no-op for good; see `state_locked`.
+    pub fn lock_state(&self) {
+        self.state_locked.set(true);
     }
 
     /// `currentState`.

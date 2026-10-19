@@ -10,6 +10,9 @@ use std::rc::Rc;
 use super::super::build::test_support::{
     Initialized, component, components_of, context_with, initialize, prefab_types_spawned,
 };
+use super::pve_brick_golem_prefab_initializer::PveBrickGolemPrefabInitializer;
+use super::pve_corrupted_vine_spirit_prefab_initializer::PveCorruptedVineSpiritPrefabInitializer;
+use super::pve_corrupted_wind_spirit_prefab_initializer::PveCorruptedWindSpiritPrefabInitializer;
 use super::pve_dimension_toad_prefab_initializer::PveDimensionToadPrefabInitializer;
 use super::pve_evil_ent_prefab_initializer::PveEvilEntPrefabInitializer;
 use super::pve_fire_tadpole_prefab_initializer::PveFireTadpolePrefabInitializer;
@@ -62,6 +65,15 @@ fn started(built: &Initialized) -> GameObjectRef {
 fn every_pve_initializer_is_registered_under_its_bean_name() {
     let provider = PrefabProvider::standard();
     for (prefab_type, bean_name) in [
+        (PrefabType::PveBrickGolem, "pve_brick_golem_prefab"),
+        (
+            PrefabType::PveCorruptedVineSpirit,
+            "pve_corrupted_vine_spirit_prefab",
+        ),
+        (
+            PrefabType::PveCorruptedWindSpirit,
+            "pve_corrupted_wind_spirit_prefab",
+        ),
         (PrefabType::PveDimensionToad, "pve_dimension_toad_prefab"),
         (PrefabType::PveEvilEnt, "pve_evil_ent_prefab"),
         (PrefabType::PveFireTadpole, "pve_fire_tadpole_prefab"),
@@ -646,5 +658,110 @@ mod simple_pve_boss {
             let ids: Vec<i64> = boss.magics().iter().map(|magic| magic.get_id()).collect();
             assert_eq!(ids, [1]);
         }
+    }
+}
+
+/// `PveCorruptedSpiritPrefabInitializerTest` (the bean names are in the registration test above).
+mod corrupted_spirits {
+    use super::*;
+    use crate::game::domain::object::component::mob::statemachine::attacker::self_destruct_mob::SelfDestructMob;
+    use crate::game::domain::object::component::physic::z_physics::ZPhysics;
+
+    fn rows() -> Vec<(&'static str, &'static str, f64)> {
+        let mut rows = Vec::new();
+        for spirit in ["pve_corrupted_vine_spirit", "pve_corrupted_wind_spirit"] {
+            rows.extend([
+                (spirit, "hp", 40.0),
+                (spirit, "damage", 8.0),
+                (spirit, "mass", 1.0),
+                (spirit, "speed", 1.0),
+                (spirit, "attack_interval", 1.0),
+                (spirit, "attack_range", 1.5),
+                (spirit, "radius", 0.4),
+            ]);
+        }
+        rows
+    }
+
+    #[test]
+    fn corrupted_vine_spirit_is_a_ground_melee_mob() {
+        let built = initialize(
+            &PveCorruptedVineSpiritPrefabInitializer,
+            Master::RightPlayer,
+            Vector3::new(14.0, 0.0, 5.0),
+            &rows(),
+        );
+        built.game_object.flush_components();
+
+        let go = &built.game_object;
+        assert!(go.get_component::<MeleeAttackMob>().is_some());
+        assert!(!go.get_component::<ZPhysics>().unwrap().is_aerial());
+        assert!(go.get_element().native_has(ElementType::Nature));
+    }
+
+    #[test]
+    fn corrupted_wind_spirit_is_an_aerial_self_destruct_mob() {
+        let built = initialize(
+            &PveCorruptedWindSpiritPrefabInitializer,
+            Master::RightPlayer,
+            Vector3::new(14.0, 0.0, 5.0),
+            &rows(),
+        );
+        built.game_object.flush_components();
+
+        let go = &built.game_object;
+        assert!(go.get_component::<SelfDestructMob>().is_some());
+        assert!(go.get_component::<ZPhysics>().unwrap().is_aerial());
+        assert!(go.get_element().native_has(ElementType::Wind));
+    }
+}
+
+/// `PveBrickGolemPrefabInitializerTest`.
+mod brick_golem {
+    use super::*;
+    use crate::game::domain::object::component::mob::statemachine::attacker::pve_brick_golem_mob::PveBrickGolemMob;
+    use crate::game::domain::parameter::game_object_key::GameObjectKey;
+    use crate::game::domain::pve::pve_objective_target::PveObjectiveTarget;
+    use crate::game::dto::Status;
+    use crate::game::service::pve::pve_scenario_installer::PveScenarioInstaller;
+
+    #[test]
+    fn builds_a_stationary_rock_boss_from_its_own_parameter_object() {
+        let rows = [
+            ("pve_brick_golem", "hp", 4000.0),
+            ("pve_brick_golem", "mass", -1.0),
+            ("pve_brick_golem", "radius", 2.0),
+            ("pve_brick_golem", "damage", 30.0),
+            ("pve_brick_golem", "attack_interval", 4.0),
+            ("pve_brick_golem", "attack_range", 12.0),
+            ("pve_brick_golem", "effect_radius", 2.0),
+            ("pve_brick_golem", "sub_damage", 12.0),
+            ("pve_brick_golem", "sub_attack_interval", 3.0),
+            ("pve_brick_golem", "sub_attack_range", 4.0),
+        ];
+        let built = initialize(
+            &PveBrickGolemPrefabInitializer,
+            Master::RightPlayer,
+            Vector3::new(14.0, 0.0, 5.0),
+            &rows,
+        );
+        let boss = &built.game_object;
+        boss.set_status(Status::Idle);
+        boss.flush_components();
+
+        let mob = PveScenarioInstaller::find_health_mob(boss).expect("health mob");
+        assert!(boss.get_component::<PveBrickGolemMob>().is_some());
+        assert_eq!(mob.get_max_hp(), 4000);
+        let golem = boss.get_component::<dyn Mob>().unwrap();
+        assert_eq!(golem.get_speed().borrow().total(), 0.0);
+        assert!(!boss.get_components::<dyn Collidable>().is_empty());
+        assert!(boss.get_element().native_has(ElementType::Rock));
+        assert!(boss.get_component::<Spawner>().is_none());
+        assert!(boss.get_component::<dyn PveObjectiveTarget>().is_some());
+        assert_eq!(
+            PrefabType::PveBrickGolem.get_bean_name(),
+            "pve_brick_golem_prefab"
+        );
+        assert_eq!(GameObjectKey::PveBrickGolem.db_name(), "pve_brick_golem");
     }
 }

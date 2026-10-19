@@ -1,4 +1,7 @@
 // Ported from J/game/domain/object/prefab/implement/pve.
+pub mod pve_brick_golem_prefab_initializer;
+pub mod pve_corrupted_vine_spirit_prefab_initializer;
+pub mod pve_corrupted_wind_spirit_prefab_initializer;
 pub mod pve_dimension_toad_prefab_initializer;
 pub mod pve_evil_ent_prefab_initializer;
 pub mod pve_fire_tadpole_prefab_initializer;
@@ -17,6 +20,22 @@ use std::sync::Arc;
 use crate::game::domain::object::prefab::prefab_provider::PrefabProvider;
 
 pub fn register(provider: &mut PrefabProvider) {
+    provider.register(
+        "pve_brick_golem_prefab",
+        Arc::new(pve_brick_golem_prefab_initializer::PveBrickGolemPrefabInitializer),
+    );
+    provider.register(
+        "pve_corrupted_vine_spirit_prefab",
+        Arc::new(
+            pve_corrupted_vine_spirit_prefab_initializer::PveCorruptedVineSpiritPrefabInitializer,
+        ),
+    );
+    provider.register(
+        "pve_corrupted_wind_spirit_prefab",
+        Arc::new(
+            pve_corrupted_wind_spirit_prefab_initializer::PveCorruptedWindSpiritPrefabInitializer,
+        ),
+    );
     provider.register(
         "pve_dimension_toad_prefab",
         Arc::new(pve_dimension_toad_prefab_initializer::PveDimensionToadPrefabInitializer),

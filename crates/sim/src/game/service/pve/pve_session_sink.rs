@@ -6,6 +6,7 @@
 
 use crate::game::dto::pve::pve_objective_dto::PveObjectiveDto;
 use crate::game::dto::pve::pve_script_event_dto::PveScriptEventDto;
+use crate::game::dto::pve::pve_state_dto::PveStateDto;
 
 pub trait PveSessionSink {
     fn get_left_user_id(&self) -> i64;
@@ -14,4 +15,6 @@ pub trait PveSessionSink {
     fn send_objective(&self, user_id: i64, dto: &PveObjectiveDto);
     /// `sessionObject.sendFrameInfo(userId, scriptEventDto)`.
     fn send_script_event(&self, user_id: i64, dto: &PveScriptEventDto);
+    /// `sessionObject.sendFrameInfo(userId, stateDto)`.
+    fn send_state(&self, user_id: i64, dto: &PveStateDto);
 }
