@@ -11,10 +11,12 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::pve::pve_install_object::PveInstallObject;
 use crate::game::domain::pve::pve_install_object_action::PveInstallObjectAction;
+use crate::game::domain::pve::pve_pull_player_units_action::PvePullPlayerUnitsAction;
 use crate::game::domain::pve::pve_scenario::PveScenario;
 use crate::game::domain::pve::pve_scenario_action::PveScenarioAction;
 use crate::game::domain::pve::pve_scenario_event::PveScenarioEvent;
 use crate::game::domain::pve::pve_scenario_rules::PveScenarioRules;
+use crate::game::domain::pve::pve_set_bgm_action::PveSetBgmAction;
 use crate::game::domain::pve::pve_set_spawner_action::PveSetSpawnerAction;
 use crate::game::domain::pve::pve_shield::PveShield;
 use crate::game::domain::pve::pve_spawn_wave_action::PveSpawnWaveAction;
@@ -45,6 +47,7 @@ pub struct PveActionRow {
     pub position_x: Option<i32>,
     pub position_z: Option<i32>,
     pub max_hp: Option<i32>,
+    pub bgm_key: Option<String>,
 }
 
 /// One row of `pve_scenario_events` with its `pve_scenario_event_lines` (ordered by
@@ -104,11 +107,23 @@ pub enum PveScenarioConversionError {
 }
 
 /// `PveScenarioRepository.findById` without the SQL: `None` when the scenario has no installer
-/// row (Java returns `Optional.empty()`), so the registry reports it as unknown.
+/// row, no objective row and no Survive rule (Java returns `Optional.empty()`), so the registry
+/// reports it as unknown. A Survive scenario only has to outlast the timer, and a scenario with
+/// objectives installs them later through InstallObject, so either may start with no installer.
 pub fn build_scenario(
     rows: &PveScenarioRows,
 ) -> Result<Option<PveScenario>, PveScenarioConversionError> {
-    if rows.installers.is_empty() {
+    let rules = match &rows.rules {
+        Some(row) => PveScenarioRules {
+            win_condition: parse_win_condition(&row.win_condition)?,
+            survive_seconds: row.survive_seconds,
+        },
+        None => PveScenarioRules::default_rules(),
+    };
+    if rows.installers.is_empty()
+        && rows.objectives.is_empty()
+        && rules.win_condition != PveWinCondition::Survive
+    {
         return Ok(None);
     }
     let installers = rows
@@ -121,13 +136,6 @@ pub fn build_scenario(
         .iter()
         .map(to_event)
         .collect::<Result<Vec<_>, _>>()?;
-    let rules = match &rows.rules {
-        Some(row) => PveScenarioRules {
-            win_condition: parse_win_condition(&row.win_condition)?,
-            survive_seconds: row.survive_seconds,
-        },
-        None => PveScenarioRules::default_rules(),
-    };
     Ok(Some(PveScenario {
         objective_installer_ids: rows.objectives.clone(),
         installers,
@@ -235,6 +243,14 @@ fn to_action(row: &PveActionRow) -> Result<PveScenarioAction, PveScenarioConvers
                 .transpose()?,
             interval_seconds: row.interval_seconds,
         })),
+        "PullPlayerUnits" => Ok(PveScenarioAction::PullPlayerUnits(
+            PvePullPlayerUnitsAction {
+                installer_id: row.installer_id.clone(),
+            },
+        )),
+        "PlayBgm" => Ok(PveScenarioAction::SetBgm(PveSetBgmAction {
+            bgm_key: row.bgm_key.clone(),
+        })),
         other => Err(PveScenarioConversionError::UnknownActionType(
             other.to_owned(),
         )),
@@ -293,12 +309,89 @@ mod tests {
             position_x: Some(1),
             position_z: Some(2),
             max_hp: None,
+            bgm_key: None,
         }
     }
 
     #[test]
     fn no_installer_row_means_no_scenario() {
         assert_eq!(build_scenario(&PveScenarioRows::default()), Ok(None));
+    }
+
+    #[test]
+    fn survive_scenario_with_no_installers_loads() {
+        let rows = PveScenarioRows {
+            rules: Some(PveRulesRow {
+                win_condition: "Survive".to_owned(),
+                survive_seconds: Some(90),
+            }),
+            ..Default::default()
+        };
+
+        let scenario = build_scenario(&rows).unwrap().unwrap();
+
+        assert!(scenario.installers.is_empty());
+        assert!(scenario.objective_installer_ids.is_empty());
+        assert_eq!(scenario.rules.win_condition, PveWinCondition::Survive);
+    }
+
+    #[test]
+    fn scenario_with_no_installers_loads_when_an_objective_is_installed_later() {
+        let rows = PveScenarioRows {
+            objectives: vec!["gate_a".to_owned()],
+            ..Default::default()
+        };
+
+        let scenario = build_scenario(&rows).unwrap().unwrap();
+
+        assert!(scenario.installers.is_empty());
+        assert_eq!(scenario.objective_installer_ids, vec!["gate_a".to_owned()]);
+    }
+
+    #[test]
+    fn destroy_objectives_scenario_with_no_installer_and_no_objective_still_fails_to_load() {
+        let rows = PveScenarioRows {
+            rules: Some(PveRulesRow {
+                win_condition: "DestroyObjectives".to_owned(),
+                survive_seconds: None,
+            }),
+            ..Default::default()
+        };
+
+        assert_eq!(build_scenario(&rows), Ok(None));
+    }
+
+    #[test]
+    fn maps_play_bgm_rows_with_and_without_bgm_key() {
+        let mut with_key = action("PlayBgm");
+        with_key.bgm_key = Some("boss_battle".to_owned());
+        let without_key = action("PlayBgm");
+
+        assert_eq!(
+            to_action(&with_key),
+            Ok(PveScenarioAction::SetBgm(PveSetBgmAction {
+                bgm_key: Some("boss_battle".to_owned()),
+            }))
+        );
+        assert_eq!(
+            to_action(&without_key),
+            Ok(PveScenarioAction::SetBgm(PveSetBgmAction { bgm_key: None }))
+        );
+    }
+
+    #[test]
+    fn maps_a_pull_player_units_row_to_its_destination_installer() {
+        let mut row = action("PullPlayerUnits");
+        row.installer_id = Some("corrupted".to_owned());
+
+        assert_eq!(
+            to_action(&row),
+            Ok(PveScenarioAction::PullPlayerUnits(
+                PvePullPlayerUnitsAction {
+                    installer_id: Some("corrupted".to_owned()),
+                }
+            ))
+        );
     }
 
     #[test]

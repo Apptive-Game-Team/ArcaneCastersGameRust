@@ -4,6 +4,7 @@ pub mod fire_drop_prefab_initializer;
 pub mod frenzy_totem_prefab_initializer;
 pub mod leafair_prefab_initializer;
 pub mod nature_drop_prefab_initializer;
+pub mod rallying_totem_prefab_initializer;
 pub mod rock_drop_prefab_initializer;
 pub mod wind_drop_prefab_initializer;
 
@@ -27,6 +28,10 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "nature_drop_prefab",
         Arc::new(nature_drop_prefab_initializer::NatureDropPrefabInitializer::default()),
+    );
+    provider.register(
+        "rallying_totem_prefab",
+        Arc::new(rallying_totem_prefab_initializer::RallyingTotemPrefabInitializer),
     );
     provider.register(
         "rock_drop_prefab",
@@ -54,6 +59,7 @@ mod tests {
             PrefabType::WindDrop,
             PrefabType::FrenzyTotem,
             PrefabType::Leafair,
+            PrefabType::RallyingTotem,
         ] {
             let initializer = provider
                 .get(prefab_type)

@@ -21,6 +21,7 @@ use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::magic::firework_launcher::FireworkLauncher;
 use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher;
 use crate::game::domain::object::component::magic::grass_spread::GrassSpread;
+use crate::game::domain::object::component::magic::seed_spirit_vine_summoner::SeedSpiritVineSummoner;
 use crate::game::domain::object::component::magic::shock_trap_detector::ShockTrapDetector;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
@@ -71,7 +72,6 @@ fn every_build_initializer_is_registered_under_its_bean_name() {
         PrefabType::FireworkTower,
         PrefabType::GrassGenerator,
         PrefabType::LifeTree,
-        PrefabType::RallyingTotem,
         PrefabType::RepairTotem,
         PrefabType::RockTurret,
         PrefabType::ShockTrap,
@@ -264,6 +264,12 @@ mod grass_generator {
         assert!(component::<RigidBody>(generator).is_some());
         assert!(component::<DummyMob>(generator).is_some());
         assert!(component::<GrassSpread>(generator).is_some());
+        assert_eq!(
+            component::<SeedSpiritVineSummoner>(generator)
+                .unwrap()
+                .radius(),
+            7.0
+        );
         assert!(component::<BuildingEffectReceiver>(generator).is_some());
         assert_eq!(circle_radius(generator), (5.0, false));
         let gauge = time_to_live_gauge(generator);

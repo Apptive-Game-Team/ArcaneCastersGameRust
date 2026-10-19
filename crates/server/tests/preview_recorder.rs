@@ -106,8 +106,8 @@ fn all_production_magic_scenarios_run() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(magics.len(), 85);
-    assert_eq!(scenarios, 129);
+    assert_eq!(magics.len(), 88);
+    assert_eq!(scenarios, 132);
 }
 
 #[test]

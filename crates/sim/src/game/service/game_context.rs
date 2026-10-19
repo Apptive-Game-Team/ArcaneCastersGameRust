@@ -642,6 +642,16 @@ impl GameContext {
         self.get_physics().overlap_sphere_all(position, distance)
     }
 
+    pub fn raycast_all(
+        &self,
+        origin: Vector3,
+        direction: Vector3,
+        max_distance: f32,
+    ) -> Vec<crate::game::util::raycast_hit::RaycastHit> {
+        self.get_physics()
+            .raycast_all(origin, direction, max_distance)
+    }
+
     // ---- events ----
 
     /// `addEvent`. Java collects `GameEventDto`s; the port keeps one list per event type so the

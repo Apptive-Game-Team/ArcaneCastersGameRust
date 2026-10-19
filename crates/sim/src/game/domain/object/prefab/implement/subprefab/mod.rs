@@ -1,5 +1,7 @@
 // Ported from J/game/domain/object/prefab/implement/subprefab.
 pub mod crater_ember_prefab_initializer;
+pub mod crater_explosion_prefab_initializer;
+pub mod crater_shell_prefab_initializer;
 pub mod firework_shell_prefab_initializer;
 pub mod magma_fist_prefab_initializer;
 pub mod meteor_drop_prefab_initializer;
@@ -14,6 +16,14 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "crater_ember_prefab",
         Arc::new(crater_ember_prefab_initializer::CraterEmberPrefabInitializer),
+    );
+    provider.register(
+        "crater_explosion_prefab",
+        Arc::new(crater_explosion_prefab_initializer::CraterExplosionPrefabInitializer),
+    );
+    provider.register(
+        "crater_shell_prefab",
+        Arc::new(crater_shell_prefab_initializer::CraterShellPrefabInitializer),
     );
     provider.register(
         "firework_shell_prefab",
@@ -48,6 +58,8 @@ mod tests {
         register(&mut provider);
         for prefab_type in [
             PrefabType::CraterEmber,
+            PrefabType::CraterExplosion,
+            PrefabType::CraterShell,
             PrefabType::FireworkShell,
             PrefabType::MagmaFist,
             PrefabType::MeteorDrop,

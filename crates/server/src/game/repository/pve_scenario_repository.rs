@@ -85,6 +85,7 @@ fn to_action_row(action: PveScenarioAction) -> PveActionRow {
         position_x: None,
         position_z: None,
         max_hp: None,
+        bgm_key: None,
     };
     match action {
         PveScenarioAction::SpawnWave {
@@ -124,6 +125,14 @@ fn to_action_row(action: PveScenarioAction) -> PveActionRow {
             prefab_type,
             interval_seconds,
             ..empty("SetSpawner")
+        },
+        PveScenarioAction::PlayBgm { bgm_key } => PveActionRow {
+            bgm_key,
+            ..empty("PlayBgm")
+        },
+        PveScenarioAction::PullPlayerUnits { installer_id } => PveActionRow {
+            installer_id,
+            ..empty("PullPlayerUnits")
         },
     }
 }

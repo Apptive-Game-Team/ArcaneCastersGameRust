@@ -28,6 +28,7 @@ use crate::game::dto::Master;
 use crate::game::dto::frame_message::FrameMessage;
 use crate::game::dto::pve::pve_objective_dto::PveObjectiveDto;
 use crate::game::dto::pve::pve_script_event_dto::PveScriptEventDto;
+use crate::game::dto::pve::pve_state_dto::PveStateDto;
 
 /// Called once when the match result is decided, before it is broadcast. The server writes the
 /// cleared stage here (AGENTS.md section 6: a PVE win is recorded before the statistics save and
@@ -244,6 +245,10 @@ impl PveSessionSink for SessionPveSink {
     fn send_script_event(&self, user_id: i64, dto: &PveScriptEventDto) {
         self.0
             .send_frame_info(user_id, FrameMessage::PveScriptEvent(dto));
+    }
+
+    fn send_state(&self, user_id: i64, dto: &PveStateDto) {
+        self.0.send_frame_info(user_id, FrameMessage::PveState(dto));
     }
 }
 

@@ -1,8 +1,10 @@
 // Ported from J/game/domain/object/prefab/implement/misc.
 pub mod aqua_archer_prefab_initializer;
+pub mod arcane_infantry_prefab_initializer;
 pub mod bubble_spirit_prefab_initializer;
 pub mod chain_lightning_prefab_initializer;
 pub mod chicken_commando_prefab_initializer;
+pub mod crater_carrier_prefab_initializer;
 pub mod dimension_toad_prefab_initializer;
 pub mod fire_child_spirit_prefab_initializer;
 pub mod fire_lord_spirit_prefab_initializer;
@@ -45,6 +47,14 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "aqua_archer_prefab",
         Arc::new(aqua_archer_prefab_initializer::AquaArcherPrefabInitializer),
+    );
+    provider.register(
+        "arcane_infantry_prefab",
+        Arc::new(arcane_infantry_prefab_initializer::ArcaneInfantryPrefabInitializer),
+    );
+    provider.register(
+        "crater_carrier_prefab",
+        Arc::new(crater_carrier_prefab_initializer::CraterCarrierPrefabInitializer),
     );
     provider.register(
         "bubble_spirit_prefab",

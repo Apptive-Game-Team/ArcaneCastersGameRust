@@ -8,13 +8,14 @@ use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::frame::projectile::position_projectile_target::PositionProjectileTarget;
 use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
 use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
-use crate::game::dto::frame::projectile::reference_projectile_target::ReferenceProjectileTarget;
 use crate::game::service::game_context::GameContext;
 
+pub mod bean_projectile;
 pub mod bomb_sprite_bomb;
 pub mod boulder_strike_shot;
 pub mod chain_shot;
 pub mod crater_ember;
+pub mod crater_shell;
 pub mod crater_spawner;
 pub mod drop;
 pub mod explode;
@@ -35,6 +36,7 @@ pub mod razor_gale;
 pub mod rolling_rock;
 pub mod rune;
 pub mod seed_spirit_evolver;
+pub mod seed_spirit_vine_summoner;
 pub mod sequential_line_spawner;
 pub mod shock_overload_explosion;
 pub mod shock_trap_detector;
@@ -44,6 +46,7 @@ pub mod spirit_bomb_channel;
 pub mod tidal_warhead_projectile;
 pub mod tornado;
 pub mod vine_hit_tracker;
+pub mod vine_line;
 pub mod vine_spawn_context;
 pub mod vine_toss;
 pub mod vine_world_growth;
@@ -67,24 +70,6 @@ pub(crate) fn create_projection_between_positions(
         end: ProjectileTarget::Position(position_target(end)),
         duration,
         width: 0.0,
-    });
-}
-
-/// `ObjectsInfoDtoBuilder.createProjection(GameObject, GameObject, type, duration, width)`.
-pub(crate) fn create_projection_between_objects(
-    context: &GameContext,
-    start: &GameObject,
-    end: &GameObject,
-    projectile_type: &str,
-    duration: f32,
-    width: f32,
-) {
-    context.add_event(ProjectileDto {
-        r#type: projectile_type.to_string(),
-        start: ProjectileTarget::Reference(ReferenceProjectileTarget { id: start.get_id() }),
-        end: ProjectileTarget::Reference(ReferenceProjectileTarget { id: end.get_id() }),
-        duration,
-        width,
     });
 }
 

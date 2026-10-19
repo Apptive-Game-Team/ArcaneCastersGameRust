@@ -2,19 +2,14 @@
 
 use std::rc::Rc;
 
-use super::sequential_line_spawner::SequentialLineSpawner;
 use super::shot::{Shot, ShotTarget};
-use super::vine_hit_tracker::VineHitTracker;
-use super::vine_spawn_context;
+use super::vine_line;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::mob_status_hooks::DirectionalShot;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
-use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
-use crate::game::domain::parameter::game_object_key::GameObjectKey;
-use crate::game::domain::parameter::parameter_key::ParameterKey;
 
 pub struct VineToss {
     shot: Shot,
@@ -31,16 +26,6 @@ impl VineToss {
 impl ShotTarget for VineToss {
     fn set_target(&self, target_position: Vector3) {
         let game_object = self.game_object();
-        let context = self.game_context();
-        let (vine_count, vine_spacing, vine_spawn_interval) = {
-            let vine_toss_parameters = context.get_parameters().object(GameObjectKey::VineToss);
-            (
-                vine_toss_parameters.int_value(ParameterKey::VineCount),
-                vine_toss_parameters.float_value(ParameterKey::VineSpacing),
-                vine_toss_parameters.float_value(ParameterKey::VineSpawnInterval),
-            )
-        };
-
         let direction = target_position
             .subtract(game_object.get_position())
             .normalize();
@@ -49,29 +34,13 @@ impl ShotTarget for VineToss {
             return;
         }
 
-        let hit_tracker = Rc::new(VineHitTracker::new());
-        let first_position = game_object
-            .get_position()
-            .plus(direction.multiply(vine_spacing));
-        let first_vine = vine_spawn_context::run_with_tracker(&hit_tracker, || {
-            GameObject::new(
-                game_object.get_master(),
-                PrefabType::Vine,
-                first_position,
-                &context,
-            )
-        });
-        first_vine.add_component(SequentialLineSpawner::new(
-            &first_vine,
+        vine_line::spawn(
+            &self.game_context(),
             game_object.get_master(),
-            PrefabType::Vine,
-            first_position,
+            game_object.get_position(),
             direction,
-            vine_spacing,
-            vine_spawn_interval,
-            vine_count,
-            hit_tracker,
-        ));
+        );
+
         game_object.destroy();
     }
 }
@@ -107,7 +76,9 @@ impl Component for VineToss {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::domain::object::component::magic::sequential_line_spawner::SequentialLineSpawner;
     use crate::game::domain::object::component::test_support::{context_with_parameters, detached};
+    use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::dto::Master;
 
     fn vine_toss_parameters() -> std::rc::Rc<crate::game::service::game_context::GameContext> {

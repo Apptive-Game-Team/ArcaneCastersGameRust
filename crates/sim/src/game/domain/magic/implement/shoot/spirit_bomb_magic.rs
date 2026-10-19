@@ -7,6 +7,8 @@ use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::parameter::game_object_key::GameObjectKey;
+use crate::game::domain::parameter::parameter_key::ParameterKey;
 use crate::game::dto::Master;
 use crate::game::service::game_context::GameContext;
 
@@ -38,9 +40,7 @@ impl Magic for SpiritBombMagic {
             return;
         };
 
-        let direction = position
-            .grounded()
-            .subtract(player.get_position().grounded());
+        let direction = position.subtract(player.get_position());
         if direction == Vector3::ZERO {
             return;
         }
@@ -73,7 +73,17 @@ impl Magic for SpiritBombMagic {
         }
 
         let total_damage = java_round(absorbed_hp as f32 * Self::DAMAGE_FRACTION);
-        player.add_component(SpiritBombChannel::new(&player, position, total_damage));
+        // 클릭은 방향만 정한다. 빔은 클릭 거리와 상관없이 마법 사거리 끝까지 뻗는다.
+        let beam_length = game_context
+            .get_parameters()
+            .get_value(GameObjectKey::SpiritBomb, ParameterKey::Range)
+            as f32;
+        player.add_component(SpiritBombChannel::new(
+            &player,
+            position,
+            total_damage,
+            beam_length,
+        ));
     }
 }
 
@@ -84,14 +94,14 @@ mod tests {
     use crate::game::domain::magic::element_type::ElementType;
     use crate::game::domain::object::component::magic::spirit_bomb_channel::SpiritBombChannel;
     use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
-    use crate::game::domain::object::component::test_support::{context, detached};
+    use crate::game::domain::object::component::test_support::{context_with_parameters, detached};
     use crate::game::dto::Status;
     use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
     use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
 
     #[test]
     fn drains_only_health_above_half_and_starts_channel_with_absorbed_damage() {
-        let context = context();
+        let context = context_with_parameters(&[("spirit_bomb", "range", 18.0)]);
         let player = detached(
             &context,
             Master::LeftPlayer,

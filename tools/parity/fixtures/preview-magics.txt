@@ -1,4 +1,6 @@
 aqua_archer
+arcane_infantry
+bean_shooter
 bomb_sprite
 boulder_strike
 bubble_generator
@@ -8,6 +10,7 @@ chain_lightning
 chicken_commando
 cloud_dragon
 crater
+crater_carrier
 dimension_toad
 dragon_tower
 earth_call
