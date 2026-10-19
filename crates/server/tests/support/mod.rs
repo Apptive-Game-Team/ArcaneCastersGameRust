@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+pub mod fakes;
+pub mod sessions;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 

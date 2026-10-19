@@ -32,3 +32,40 @@ async fn set_state_draining(State(state): State<AppState>, context: RequestConte
     };
     respond(&context, result.await)
 }
+
+/// `ServerStateController`.
+pub struct ServerStateController {
+    store: std::sync::Arc<dyn crate::store::GameStore>,
+    session_service: std::sync::Arc<crate::session::service::session_service::SessionService>,
+}
+
+impl ServerStateController {
+    pub fn new(
+        store: std::sync::Arc<dyn crate::store::GameStore>,
+        session_service: std::sync::Arc<crate::session::service::session_service::SessionService>,
+    ) -> Self {
+        Self {
+            store,
+            session_service,
+        }
+    }
+}
+
+#[async_trait]
+impl ServerStateHooks for ServerStateController {
+    async fn set_state_draining(&self, _context: &RequestContext) -> HttpResult {
+        use ac_data::server::server_repository::ServerState;
+        use axum::response::IntoResponse;
+
+        let store = self.store.clone();
+        let session_service = self.session_service.clone();
+        crate::session::controller::session_server_controller::blocking(move || {
+            store.set_server_status(ServerState::Draining)?;
+            session_service.submit_session_num_change();
+            Ok::<(), ac_data::DataError>(())
+        })
+        .await?
+        .map_err(AppError::internal)?;
+        Ok(axum::http::StatusCode::OK.into_response())
+    }
+}
