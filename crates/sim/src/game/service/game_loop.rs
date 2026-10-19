@@ -719,6 +719,12 @@ mod tests {
 
         assert!(handle.await_start(TIMEOUT));
         assert!(handle.is_running());
+        // The fps is measured from finished frames; closing before the second one ends leaves it
+        // at zero on a loaded test machine.
+        let deadline = std::time::Instant::now() + TIMEOUT;
+        while handle.get_frame_num() < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
 
         handle.close();
         thread.join().unwrap();
