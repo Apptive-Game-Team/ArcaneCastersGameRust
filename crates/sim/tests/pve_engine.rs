@@ -24,6 +24,7 @@ use ac_sim::game::domain::pve::pve_scenario::PveScenario;
 use ac_sim::game::domain::pve::pve_scenario_action::PveScenarioAction;
 use ac_sim::game::domain::pve::pve_scenario_event::PveScenarioEvent;
 use ac_sim::game::domain::pve::pve_scenario_rules::PveScenarioRules;
+use ac_sim::game::domain::pve::pve_set_bgm_action::PveSetBgmAction;
 use ac_sim::game::domain::pve::pve_set_spawner_action::PveSetSpawnerAction;
 use ac_sim::game::domain::pve::pve_shield::PveShield;
 use ac_sim::game::domain::pve::pve_spawn_wave_action::PveSpawnWaveAction;
@@ -35,6 +36,7 @@ use ac_sim::game::dto::pve::pve_objective_dto::{
     PveObjectiveDto, PveWinCondition as PveWinConditionDto,
 };
 use ac_sim::game::dto::pve::pve_script_event_dto::PveScriptEventDto;
+use ac_sim::game::dto::pve::pve_state_dto::PveStateDto;
 use ac_sim::game::service::game_context::GameContext;
 use ac_sim::game::service::pve::pve_match::{DEFAULT_SCENARIO_ID, PveMatch};
 use ac_sim::game::service::pve::pve_scenario_components::PveScenarioComponents;
@@ -215,6 +217,7 @@ fn new_context() -> Rc<GameContext> {
 enum Sent {
     Objective(PveObjectiveDto),
     Script(PveScriptEventDto),
+    State(PveStateDto),
 }
 
 #[derive(Default)]
@@ -246,6 +249,16 @@ impl RecordingSink {
             })
             .collect()
     }
+    fn states_to(&self, user_id: i64) -> Vec<PveStateDto> {
+        self.sent
+            .borrow()
+            .iter()
+            .filter_map(|(to, sent)| match sent {
+                Sent::State(dto) if *to == user_id => Some(dto.clone()),
+                _ => None,
+            })
+            .collect()
+    }
     fn len(&self) -> usize {
         self.sent.borrow().len()
     }
@@ -270,6 +283,11 @@ impl PveSessionSink for RecordingSink {
         self.sent
             .borrow_mut()
             .push((user_id, Sent::Script(dto.clone())));
+    }
+    fn send_state(&self, user_id: i64, dto: &PveStateDto) {
+        self.sent
+            .borrow_mut()
+            .push((user_id, Sent::State(dto.clone())));
     }
 }
 
@@ -1005,7 +1023,8 @@ fn does_not_replay_events_older_than_the_replay_window() {
         f.update_at(frame);
     }
     f.sink.clear();
-    let window = REPLAY_SECONDS * 20;
+    // The window is counted in the session's tick rate, not in a fixed 20.
+    let window = REPLAY_SECONDS * f.context.get_tick_rate();
 
     // seq 1 was sent at frame 10, seq 2 at frame 20: only seq 2 is still inside the window.
     f.context.set_frame_num(10 + window + 1);
@@ -1030,6 +1049,105 @@ fn does_not_replay_events_older_than_the_replay_window() {
             .collect::<Vec<_>>(),
         vec![3]
     );
+}
+
+// ---- state channels ----
+
+fn bgm(key: Option<&str>) -> PveScenarioAction {
+    PveScenarioAction::SetBgm(PveSetBgmAction {
+        bgm_key: key.map(str::to_owned),
+    })
+}
+
+fn fixture_with_bgm_events() -> Fixture {
+    fixture(scenario(vec![
+        event(
+            "boss",
+            PveTriggerType::FrameNumGte,
+            10,
+            None,
+            &["here I come"],
+            vec![bgm(Some("boss_battle"))],
+        ),
+        event(
+            "again",
+            PveTriggerType::FrameNumGte,
+            20,
+            None,
+            &[],
+            vec![bgm(Some("boss_battle"))],
+        ),
+        event(
+            "calm",
+            PveTriggerType::FrameNumGte,
+            30,
+            None,
+            &[],
+            vec![bgm(None)],
+        ),
+    ]))
+}
+
+#[test]
+fn play_bgm_action_pushes_the_bgm_state_to_both_users_only_when_the_value_changes() {
+    let mut f = fixture_with_bgm_events();
+
+    for frame in [10, 20, 30] {
+        f.update_at(frame);
+    }
+
+    for user_id in [1, 2] {
+        // "again" sets the same key, so it is not a change and sends nothing.
+        let states = f.sink.states_to(user_id);
+        assert_eq!(
+            states,
+            vec![
+                PveStateDto::new("bgm", Some("boss_battle"), 1),
+                PveStateDto::new("bgm", None, 2),
+            ]
+        );
+        assert_eq!(states[0].r#type, "pveState");
+    }
+    // The dialogue seq is a separate counter and is unaffected by state changes.
+    assert_eq!(
+        f.sink
+            .events_to(1)
+            .iter()
+            .map(|e| e.seq)
+            .collect::<Vec<_>>(),
+        vec![1]
+    );
+}
+
+#[test]
+fn pve_sync_carries_the_current_bgm_long_after_the_event_left_the_replay_window() {
+    let mut f = fixture_with_bgm_events();
+    f.update_at(10);
+    f.sink.clear();
+
+    let window = REPLAY_SECONDS * f.context.get_tick_rate();
+    f.context.set_frame_num(10 + window + 1);
+    f.system.send_recent_events_to(&f.context, 7, 0);
+    f.system.send_states_to(&f.context, 7);
+
+    // The dialogue of that event is too old to replay; the bgm state is not.
+    let sent = f.sink.sent.borrow().clone();
+    assert_eq!(
+        sent,
+        vec![(
+            7,
+            Sent::State(PveStateDto::new("bgm", Some("boss_battle"), 1))
+        )]
+    );
+}
+
+#[test]
+fn pve_sync_sends_no_state_before_any_channel_is_set() {
+    let f = fixture_with_bgm_events();
+
+    f.system.send_states_to(&f.context, 7);
+
+    assert_eq!(f.sink.len(), 0);
 }
 
 // ---- shields (the engine half of PveShieldTest) ----

@@ -24,10 +24,7 @@ const MAGICS_AFTER_THE_REFERENCE: [&str; 3] = ["arcane_infantry", "bean_shooter"
 /// spirits; the brick golem of the fortress adventure).
 /// Prefab types Java `dev` added after the reference commit. The enum has them; their
 /// initializers are being ported. Remove each entry as its initializer lands.
-const PREFAB_TYPES_AWAITING_INITIALIZERS: [&str; 9] = [
-    "PveBrickGolem",
-    "PveCorruptedVineSpirit",
-    "PveCorruptedWindSpirit",
+const PREFAB_TYPES_AWAITING_INITIALIZERS: [&str; 6] = [
     "BeanShooter",
     "Bean",
     "ArcaneInfantry",

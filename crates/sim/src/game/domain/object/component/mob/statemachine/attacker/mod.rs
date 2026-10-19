@@ -15,6 +15,7 @@ pub mod non_attacking_coward_mob;
 pub mod player_prio_mob;
 pub mod projectile_range_attack_mob;
 pub mod pve_boss_mob;
+pub mod pve_brick_golem_mob;
 pub mod pve_evil_ent_mob;
 pub mod pve_gate_keeper_mob;
 pub mod range_attack_mob;

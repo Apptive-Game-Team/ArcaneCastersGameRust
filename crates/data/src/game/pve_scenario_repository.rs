@@ -39,6 +39,13 @@ pub enum PveScenarioAction {
         prefab_type: Option<String>,
         interval_seconds: Option<f32>,
     },
+    /// `bgm_key` is `None` for the battle scene's default track.
+    PlayBgm {
+        bgm_key: Option<String>,
+    },
+    PullPlayerUnits {
+        installer_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,17 +105,22 @@ pub async fn find_map_type(pool: &PgPool, scenario_id: i64) -> DataResult<Option
     Ok(map_type)
 }
 
-/// `None` when the scenario has no installers, like Java.
+/// A scenario may start with no structure: a Survive scenario only has to outlast the timer, and a
+/// scenario with objectives installs them later through InstallObject. With no installer, no
+/// objective and no Survive rule, the id is treated as unknown and this returns `None`, like
+/// Java.
 pub async fn find_by_id(pool: &PgPool, scenario_id: i64) -> DataResult<Option<PveScenario>> {
     let installers = find_installers(pool, scenario_id).await?;
-    if installers.is_empty() {
+    let objectives = find_objectives(pool, scenario_id).await?;
+    let rules = find_rules(pool, scenario_id).await?;
+    if installers.is_empty() && objectives.is_empty() && rules.win_condition != "Survive" {
         return Ok(None);
     }
     Ok(Some(PveScenario {
-        objectives: find_objectives(pool, scenario_id).await?,
+        objectives,
         installers,
         events: find_events(pool, scenario_id).await?,
-        rules: find_rules(pool, scenario_id).await?,
+        rules,
         shields: find_shields(pool, scenario_id).await?,
     }))
 }
@@ -190,7 +202,7 @@ async fn find_event_actions(
 ) -> DataResult<Vec<PveScenarioAction>> {
     let rows = sqlx::query(
         "SELECT action_type, installer_id, prefab_type, count, interval_seconds, \
-                position_x, position_z, max_hp \
+                position_x, position_z, max_hp, bgm_key \
          FROM pve_scenario_event_actions WHERE event_row_id = $1 ORDER BY action_order",
     )
     .bind(event_row_id)
@@ -227,6 +239,12 @@ fn to_action(row: &PgRow) -> DataResult<PveScenarioAction> {
             count: row.try_get("count")?,
             prefab_type,
             interval_seconds: row.try_get("interval_seconds")?,
+        },
+        "PullPlayerUnits" => PveScenarioAction::PullPlayerUnits {
+            installer_id: row.try_get("installer_id")?,
+        },
+        "PlayBgm" => PveScenarioAction::PlayBgm {
+            bgm_key: row.try_get("bgm_key")?,
         },
         other => {
             return Err(DataError::InvalidArgument(format!(

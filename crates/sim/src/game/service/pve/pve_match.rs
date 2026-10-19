@@ -90,8 +90,8 @@ impl PveMatch {
     }
 
     /// `PveLoop.sendPveStateTo`: answers a client's `pveSync` request on the loop thread, with the
-    /// current objective and the recent script events newer than `last_event_seq`, to that user
-    /// only.
+    /// current objective, the recent script events newer than `last_event_seq`, then every state
+    /// channel set so far, to that user only.
     pub fn send_pve_state_to(
         &mut self,
         game_context: &GameContext,
@@ -101,6 +101,7 @@ impl PveMatch {
         self.objective_system.send_current_to(game_context, user_id);
         self.script_system
             .send_recent_events_to(game_context, user_id, last_event_seq);
+        self.script_system.send_states_to(game_context, user_id);
     }
 
     /// The loop's `ResultChecker`: `ctx.setResultChecker(resultChecker)` takes this.
