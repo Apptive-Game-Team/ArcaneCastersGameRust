@@ -109,4 +109,73 @@ mod tests {
         }
         assert_eq!(player.mana, 8);
     }
+
+    // ---- the rest of ManaChargerTest ----
+
+    fn charge_intervals(charger: &mut ManaCharger, player: &mut PlayerData, count: usize) {
+        for _ in 0..count {
+            charger.charge_mana(player, MANA_CHARGE_INTERVAL);
+        }
+    }
+
+    #[test]
+    fn charges_the_default_one_mana_each_interval() {
+        let mut charger = ManaCharger::with_max_mana(20);
+        let mut player = PlayerData::new(ManaCharger::with_max_mana(20));
+        charge_intervals(&mut charger, &mut player, 5);
+        assert_eq!(player.mana, 5);
+    }
+
+    #[test]
+    fn accumulates_mana_well_fractional_bonus_across_intervals() {
+        let mut charger = ManaCharger::with_max_mana(20);
+        let mut player = PlayerData::new(ManaCharger::with_max_mana(20));
+        charger.update_mana_charge(0.8);
+        charge_intervals(&mut charger, &mut player, 5);
+        assert_eq!(player.mana, 9);
+    }
+
+    #[test]
+    fn discards_fractional_mana_while_at_the_maximum() {
+        let mut charger = ManaCharger::with_max_mana(20);
+        let mut player = PlayerData::new(ManaCharger::with_max_mana(20));
+        charger.update_mana_charge(0.8);
+        charge_intervals(&mut charger, &mut player, 1);
+        player.mana = 20;
+
+        charger.charge_mana(&mut player, MANA_CHARGE_INTERVAL);
+        player.mana = 0;
+        charger.charge_mana(&mut player, MANA_CHARGE_INTERVAL);
+
+        assert_eq!(player.mana, 1);
+    }
+
+    #[test]
+    fn charges_the_same_mana_in_a_minute_at_any_tick_rate() {
+        for tick_rate in [20, 60] {
+            let mut charger = ManaCharger::with_max_mana(10_000);
+            let mut player = PlayerData::new(ManaCharger::with_max_mana(10_000));
+            let delta_time = 1.0 / tick_rate as f32;
+            for _ in 0..60 * tick_rate {
+                charger.charge_mana(&mut player, delta_time);
+            }
+            // One mana every 0.25 s.
+            assert_eq!(player.mana, 240, "tick rate {tick_rate}");
+        }
+    }
+
+    #[test]
+    fn charges_the_first_mana_after_a_quarter_second() {
+        for tick_rate in [20, 60] {
+            let mut charger = ManaCharger::with_max_mana(20);
+            let mut player = PlayerData::new(ManaCharger::with_max_mana(20));
+            let delta_time = 1.0 / tick_rate as f32;
+            for _ in 1..tick_rate / 4 {
+                charger.charge_mana(&mut player, delta_time);
+            }
+            assert_eq!(player.mana, 0);
+            charger.charge_mana(&mut player, delta_time);
+            assert_eq!(player.mana, 1, "tick rate {tick_rate}");
+        }
+    }
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::game::dto::wire::WireVector3;
+use crate::game::domain::object::vector3::Vector3;
 
 /// The `targetType` field is written by the enclosing `ProjectileTarget` enum.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -11,7 +11,7 @@ pub struct PositionProjectileTarget {
 }
 
 impl PositionProjectileTarget {
-    pub fn from_position(position: WireVector3) -> Self {
+    pub fn from_position(position: Vector3) -> Self {
         Self {
             x: position.x,
             y: position.y,
