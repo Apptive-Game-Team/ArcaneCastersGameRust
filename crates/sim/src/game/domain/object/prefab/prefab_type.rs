@@ -582,7 +582,7 @@ mod tests {
 
     #[test]
     fn has_every_java_entry() {
-        assert_eq!(PrefabType::VALUES.len(), 127);
+        assert_eq!(PrefabType::VALUES.len(), 136);
         assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
     }

@@ -28,6 +28,14 @@ fn end_with_loser(fixture: &Fixture, session_id: &str, loser: Master) {
     );
 }
 
+/// The session leaves the map before the teardown writes statistics, the record, the lobby
+/// notification and the win, so tests that check those wait for the last call they expect.
+fn recorded(fixture: &Fixture, call: &str) -> bool {
+    let store = fixture.store.clone();
+    let call = call.to_string();
+    wait_until(ENDED, move || store.calls().contains(&call))
+}
+
 fn ended(fixture: &Fixture, session_id: &str) -> bool {
     let service = fixture.service.clone();
     let session_id = session_id.to_string();
@@ -243,6 +251,7 @@ fn a_match_that_ends_in_the_loop_saves_statistics_then_the_record_then_the_lobby
         .unwrap();
     end_with_loser(&fixture, "session-1", Master::RightPlayer);
     assert!(ended(&fixture, "session-1"));
+    assert!(recorded(&fixture, "increment_total_wins 1"));
 
     let calls = fixture.store.calls();
     let position = |name: &str| {
@@ -287,6 +296,7 @@ fn a_pve_win_marks_the_scenario_finished_before_statistics_and_the_lobby() {
         .unwrap();
     // the scenario is cleared by surviving one second
     assert!(ended(&fixture, "pve-1"));
+    assert!(recorded(&fixture, "notify_lobby pve-1"));
 
     let calls = fixture.store.calls();
     let position = |name: &str| {
