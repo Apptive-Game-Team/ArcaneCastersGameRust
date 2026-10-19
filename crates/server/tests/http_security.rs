@@ -175,3 +175,86 @@ async fn cors_allows_the_listed_origins_only() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body, "Invalid CORS request");
 }
+
+/// Builds one request with or without a bearer token.
+type RequestFor = fn(Option<&str>) -> Request<Body>;
+
+fn post(path: &str, token: Option<&str>, body: &str) -> Request<Body> {
+    let mut builder = Request::post(path)
+        .header("accept-language", "en")
+        .header("content-type", "application/json");
+    if let Some(token) = token {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    builder.body(Body::from(body.to_string())).unwrap()
+}
+
+#[tokio::test]
+async fn debug_routes_need_an_administrator() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let player = player_token(7);
+    let server = server_token();
+    let admin = admin_token(7);
+    let requests: Vec<RequestFor> = vec![
+        |token| get("/api/debug/magics", token),
+        |token| get("/api/debug/prefabs", token),
+        |token| get("/api/debug/game-sessions", token),
+        |token| post("/api/debug/game/left", token, ""),
+        |token| post("/api/debug/game/pve/1", token, ""),
+        |token| post("/api/debug/magic", token, "{}"),
+        |token| post("/api/debug/prefab", token, "{}"),
+    ];
+    for request in requests {
+        let (status, _, _) = call(&app.router, request(None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        for token in [&player, &server] {
+            let (status, _, body) = call(&app.router, request(Some(token))).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            assert_eq!(body, "Unauthorized.");
+        }
+        let (status, _, _) = call(&app.router, request(Some(&admin))).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    }
+}
+
+#[tokio::test]
+async fn playground_routes_need_an_administrator_and_creation_a_server() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let player = player_token(7);
+    let server = server_token();
+    let admin = admin_token(7);
+    let requests: Vec<RequestFor> = vec![
+        |token| get("/api/dev/playgrounds/p1/magics", token),
+        |token| get("/api/dev/playgrounds/p1/snapshot", token),
+        |token| post("/api/dev/playgrounds/p1/cast", token, "{}"),
+        |token| post("/api/dev/playgrounds/p1/clear", token, "{}"),
+        |token| post("/api/dev/playgrounds/p1/immunity", token, "{}"),
+        |token| {
+            let mut builder = Request::delete("/api/dev/playgrounds/p1");
+            if let Some(token) = token {
+                builder = builder.header("authorization", format!("Bearer {token}"));
+            }
+            builder.body(Body::empty()).unwrap()
+        },
+    ];
+    for request in requests {
+        let (status, _, _) = call(&app.router, request(None)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        for token in [&player, &server] {
+            let (status, _, _) = call(&app.router, request(Some(token))).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        let (status, _, _) = call(&app.router, request(Some(&admin))).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    }
+
+    let create = |token| post("/api/server/playgrounds", token, r#"{"ownerId":7}"#);
+    for token in [&player, &admin] {
+        let (status, _, _) = call(&app.router, create(Some(token))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _, _) = call(&app.router, create(Some(&server))).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    let (status, _, _) = call(&app.router, create(None)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

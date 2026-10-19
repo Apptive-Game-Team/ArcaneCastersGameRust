@@ -209,7 +209,9 @@ impl GameLoopHandle {
         self.start_signal.notify_all();
     }
 
-    fn mark_running(&self) {
+    /// Called by the loop thread on entry. Tests that drive frames by hand call it to stand in for
+    /// a ticking loop.
+    pub fn mark_running(&self) {
         *self
             .loop_thread
             .lock()

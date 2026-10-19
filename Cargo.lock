@@ -32,6 +32,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tokio-tungstenite 0.26.2",
@@ -44,6 +45,12 @@ dependencies = [
 [[package]]
 name = "ac-parity"
 version = "0.1.0"
+dependencies = [
+ "ac-game-server",
+ "ac-sim",
+ "anyhow",
+ "serde_json",
+]
 
 [[package]]
 name = "ac-protocol"

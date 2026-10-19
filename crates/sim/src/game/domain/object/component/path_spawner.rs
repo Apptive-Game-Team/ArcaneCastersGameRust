@@ -25,6 +25,14 @@ impl PathSpawner {
             last_spawn_position: Cell::new(game_object.get_position()),
         })
     }
+
+    /// Java keeps the object's own position vector here until the first spawn, so code that
+    /// mutates that vector in place (the magic preview's `stageSwarm`) moves this position too.
+    pub fn move_with_unmoved_object(&self, previous: Vector3, position: Vector3) {
+        if self.last_spawn_position.get() == previous {
+            self.last_spawn_position.set(position);
+        }
+    }
 }
 
 impl Component for PathSpawner {
