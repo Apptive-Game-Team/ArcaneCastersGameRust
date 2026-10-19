@@ -139,6 +139,18 @@ pub async fn connect(url: &str, user: &str, password: &str) -> DataResult<PgPool
     Ok(pool)
 }
 
+/// A pool that opens its first connection on first use, as Hikari does when nothing touches the
+/// datasource at startup. The server comes up, serves `/healthcheck`, and reports the database
+/// down on `/actuator/health` until it is reachable; every query fails with the pool's error in
+/// the meantime and the caller logs it.
+pub fn connect_lazy(url: &str, user: &str, password: &str) -> DataResult<PgPool> {
+    let options = JdbcUrl::parse(url)?.connect_options(user, password);
+    Ok(PgPoolOptions::new()
+        .max_connections(MAX_CONNECTIONS)
+        .acquire_timeout(Duration::from_secs(30))
+        .connect_lazy_with(options))
+}
+
 pub async fn connect_from_env() -> DataResult<PgPool> {
     let var = |name: &str| {
         std::env::var(name).map_err(|_| DataError::Config(format!("{name} is not set")))

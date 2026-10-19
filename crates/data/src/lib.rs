@@ -18,6 +18,6 @@ pub mod game;
 pub mod server;
 pub mod statistic;
 
-pub use connection::{JdbcUrl, connect, connect_from_env};
+pub use connection::{JdbcUrl, connect, connect_from_env, connect_lazy};
 pub use error::{DataError, DataResult};
 pub use sqlx::PgPool;

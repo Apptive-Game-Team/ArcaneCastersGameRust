@@ -65,6 +65,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ac-smoke"
+version = "0.1.0"
+dependencies = [
+ "ac-protocol",
+ "anyhow",
+ "axum",
+ "futures-util",
+ "jsonwebtoken",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.26.2",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

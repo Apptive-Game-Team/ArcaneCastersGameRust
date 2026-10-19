@@ -84,7 +84,9 @@ async fn run() -> anyhow::Result<()> {
     }
     let prometheus = management::install_recorder()?;
 
-    let pool = ac_data::connect(
+    // Connects on first use: a database that is down at boot leaves the server up, logging each
+    // failed query, and `/actuator/health` reports DOWN until it is reachable.
+    let pool = ac_data::connect_lazy(
         config
             .datasource
             .url
@@ -93,8 +95,7 @@ async fn run() -> anyhow::Result<()> {
         config.datasource.username.as_deref().unwrap_or_default(),
         config.datasource.password.as_deref().unwrap_or_default(),
     )
-    .await
-    .context("connecting to the database")?;
+    .context("configuring the database pool")?;
     let handle = Handle::current();
 
     let (shutdown_sender, shutdown) = watch::channel(false);
@@ -142,13 +143,13 @@ async fn run() -> anyhow::Result<()> {
         scenario_maps: pve_scenarios,
     };
     let exit_sender = shutdown_sender.clone();
-    let game_server = GameServer::build(
+    let game_server = Arc::new(GameServer::build(
         &state,
         sources,
         Arc::new(move || {
             let _ = exit_sender.send(true);
         }),
-    )?;
+    )?);
     state.hooks = game_server.hooks();
 
     let app = app_router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -167,7 +168,11 @@ async fn run() -> anyhow::Result<()> {
         config.management_port
     );
 
-    let scheduled = game_server.start(shutdown.clone()).await;
+    // The startup sequence waits on the database; run it beside the listeners so `/healthcheck`
+    // answers while a database that is down at boot times out.
+    let starting = game_server.clone();
+    let startup_shutdown = shutdown.clone();
+    let scheduled = tokio::spawn(async move { starting.start(startup_shutdown).await });
 
     let signal_sender = shutdown_sender.clone();
     tokio::spawn(async move {
@@ -184,6 +189,18 @@ async fn run() -> anyhow::Result<()> {
         management_server.await
     });
 
+    // A startup sequence still waiting on the database is dropped rather than waited out.
+    if !scheduled.is_finished() {
+        scheduled.abort();
+    }
+    let scheduled = match scheduled.await {
+        Ok(tasks) => tasks,
+        Err(error) if error.is_cancelled() => Vec::new(),
+        Err(error) => {
+            tracing::error!("[Server] startup task failed: {error}");
+            Vec::new()
+        }
+    };
     for task in scheduled {
         task.abort();
     }
