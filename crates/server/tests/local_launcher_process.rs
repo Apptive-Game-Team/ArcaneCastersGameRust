@@ -166,6 +166,8 @@ async fn ready_serves_requests_and_end_of_input_exits() {
         .await
         .unwrap();
     assert_eq!(health.status(), 200);
+    // On Windows the process may write only under dataDir (low integrity, see LocalLauncher).
+    assert!(process.directory.join("data/tmp").is_dir());
     // Every log line went to dataDir/logs, none to stdout.
     assert!(
         process

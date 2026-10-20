@@ -42,6 +42,11 @@ impl LocalInit {
         self.data_dir.join("logs")
     }
 
+    /// Where temporary files go instead of the user's temp folder.
+    pub fn temporary_directory(&self) -> PathBuf {
+        self.data_dir.join("tmp")
+    }
+
     /// `None` is stdin closing before the first line.
     pub fn parse(line: Option<&str>) -> Result<LocalInit, LocalStartupException> {
         let Some(line) = line else {

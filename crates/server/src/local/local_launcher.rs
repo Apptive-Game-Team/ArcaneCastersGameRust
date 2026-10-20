@@ -3,7 +3,8 @@
 //! Starts a server the desktop client runs as its child process, controlled over stdin and
 //! stdout (root plan, local hosting contracts, section 4).
 //!
-//! 1. Read the `init` line. No port is opened before the token is known.
+//! 1. Read the `init` line. No port is opened before the token is known. Temporary files go
+//!    under `dataDir/tmp`.
 //! 2. Send every log line to `dataDir/logs/local-server.log`, so stdout carries protocol lines
 //!    only.
 //! 3. Load the static data into memory and start the server on 127.0.0.1, port 0.
@@ -87,6 +88,7 @@ enum Never {}
 
 fn run(protocol: &Arc<LocalProtocol>) -> Result<Never, LocalStartupException> {
     let init = LocalInit::parse(read_init_line().as_deref())?;
+    use_data_dir_for_temporary_files(&init)?;
     start_logging(&init)?;
     tracing::info!("[Local] Starting; {init:?}");
 
@@ -123,6 +125,24 @@ fn read_init_line() -> Option<String> {
         Ok(0) | Err(_) => None,
         Ok(_) => Some(line.trim_end_matches(['\r', '\n']).to_string()),
     }
+}
+
+// Unity hands over a folder under AppData\LocalLow on Windows, and the bundle is unpacked there
+// too. An executable carrying LocalLow's low integrity label runs as a low integrity process,
+// which may write nowhere else, so nothing this process writes may land in %TEMP%. The Rust
+// server writes no temporary file of its own (Java's came from Tomcat); the temp folder
+// variables point at dataDir/tmp anyway, so nothing it links or starts later can reach %TEMP%.
+fn use_data_dir_for_temporary_files(init: &LocalInit) -> Result<(), LocalStartupException> {
+    let directory = init.temporary_directory();
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| reason(&format!("cannot create {}", directory.display()), error))?;
+    for variable in ["TMPDIR", "TMP", "TEMP"] {
+        // SAFETY: called on the main thread before any other thread of this process starts
+        // (the stdin reader, the runtime and the logger all start after it), so nothing reads the
+        // environment concurrently.
+        unsafe { std::env::set_var(variable, &directory) };
+    }
+    Ok(())
 }
 
 // Console output would mix with the protocol lines on stdout; logs go to dataDir/logs only.
