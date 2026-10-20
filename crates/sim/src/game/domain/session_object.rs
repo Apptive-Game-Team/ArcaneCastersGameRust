@@ -16,6 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tracing::{trace, warn};
 
+use super::bot::bot_persona::BotPersona;
 use super::map::game_map::GameMap;
 use super::session_type::SessionType;
 use crate::game::dto::Master;
@@ -116,6 +117,11 @@ pub struct SessionObject {
     left_emote_cooldown_until_millis: AtomicI64,
     right_emote_cooldown_until_millis: AtomicI64,
     game_loop: OnceLock<LoopLink>,
+    // Resolved by the loop's init before the first frame and read on the loop thread afterwards,
+    // so a bot takeover or the match end never queries the database. Per session on purpose: the
+    // admin server edits bot_personas directly, so a shared cache would go stale.
+    bot_personas: RwLock<HashMap<i64, BotPersona>>,
+    novice_progresses: RwLock<HashMap<i64, f64>>,
     // Wired by GameLoop::initialize_loop. A session with no registry has no spectators.
     spectator_subscription_registry: RwLock<Option<Arc<dyn SpectatorSubscriptionRegistry>>>,
     // Magic ids each human user owns, read once on the request thread when the session is created
@@ -205,6 +211,8 @@ impl SessionObject {
             left_emote_cooldown_until_millis: AtomicI64::new(0),
             right_emote_cooldown_until_millis: AtomicI64::new(0),
             game_loop: OnceLock::new(),
+            bot_personas: RwLock::new(HashMap::new()),
+            novice_progresses: RwLock::new(HashMap::new()),
             spectator_subscription_registry: RwLock::new(None),
             owned_magic_ids_by_user: RwLock::new(HashMap::new()),
         })
@@ -315,6 +323,44 @@ impl SessionObject {
 
     pub fn is_right_bot(&self) -> bool {
         self.get_right_user_id() < 0
+    }
+
+    // ---- bot takeover information ----
+
+    pub fn put_bot_persona(&self, participant_id: i64, persona: BotPersona) {
+        self.bot_personas
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, persona);
+    }
+
+    /// The persona loaded for that participant at session creation; humans and unknown ids get
+    /// `BotPersona.DEFAULT`.
+    pub fn get_bot_persona(&self, participant_id: i64) -> BotPersona {
+        self.bot_personas
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .cloned()
+            .unwrap_or_else(BotPersona::default_persona)
+    }
+
+    pub fn put_novice_progress(&self, participant_id: i64, progress: f64) {
+        self.novice_progresses
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, progress);
+    }
+
+    /// The tutorial progress loaded for that participant at session creation; 1.0 when none was
+    /// loaded.
+    pub fn get_novice_progress(&self, participant_id: i64) -> f64 {
+        self.novice_progresses
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .copied()
+            .unwrap_or(1.0)
     }
 
     // ---- the loop ----

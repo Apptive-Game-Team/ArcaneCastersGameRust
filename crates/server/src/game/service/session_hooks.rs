@@ -7,11 +7,13 @@
 use std::sync::Arc;
 
 use ac_data::game::mmr_service::ResultType as RecordedResultType;
+use ac_sim::game::domain::bot::bot_persona::BotPersona;
 use ac_sim::game::dto::Master;
 use ac_sim::game::dto::result::result_mmr_dto::ResultMmrDto;
 use ac_sim::game::dto::result::result_type::ResultType;
 use ac_sim::game::service::session_hooks::SessionHooks;
 
+use crate::game::service::bot::bot_control::to_sim_persona;
 use crate::statistic::service::statistic_service::StatisticRecorder;
 use crate::store::GameStore;
 
@@ -69,6 +71,14 @@ impl SessionHooks for DatabaseSessionHooks {
         self.store
             .novice_progress(user_id)
             .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    fn bot_persona(&self, participant_id: i64) -> BotPersona {
+        let persona = self
+            .store
+            .find_bot_persona_or_default(participant_id)
+            .unwrap_or_else(|error| panic!("{error}"));
+        to_sim_persona(persona)
     }
 
     fn save_magic(&self, _master: Master, user_id: i64, magic_id: i64) {
