@@ -14,7 +14,8 @@ use ac_sim::game::dto::Master;
 use ac_sim::game::service::game_context::GameContext;
 use support::fakes::{FakeGameStore, match_parameters};
 use support::sessions::{
-    Fixture, NeverStartingFactory, fixture, fixture_with, loop_factory, pvp, session, wait_until,
+    Fixture, NeverStartingFactory, fixture, fixture_with, loop_factory, pvp, queued_fixture,
+    session, wait_until,
 };
 
 const ENDED: Duration = Duration::from_secs(5);
@@ -211,6 +212,7 @@ fn teardown_publishes_decreased_session_count_records_a_draw_and_notifies_the_lo
 
     assert_eq!(*published.lock().unwrap(), [1, 0]);
     assert!(!fixture.service.is_session_active("session-1"));
+    assert!(recorded(&fixture, "notify_lobby session-1"));
     assert_eq!(fixture.lobby.notified(), ["session-1"]);
     let record_ends = fixture.store.record_ends();
     assert_eq!(record_ends.len(), 1);
@@ -237,6 +239,7 @@ fn teardown_publishes_decreased_session_count_even_when_statistics_save_fails() 
         .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1);
 
     assert!(fixture.service.get_session_entries().is_empty());
+    assert!(recorded(&fixture, "increment_total_wins 1"));
     assert_eq!(fixture.store.record_ends()[0].statistic_game_id, None);
     assert_eq!(fixture.lobby.notified(), ["session-1"]);
     assert_eq!(*fixture.store.total_wins.lock().unwrap(), [1]);
@@ -260,7 +263,7 @@ fn a_match_that_ends_in_the_loop_saves_statistics_then_the_record_then_the_lobby
             .position(|call| call == name)
             .unwrap_or_else(|| panic!("{name} missing from {calls:?}"))
     };
-    assert!(position("update_match_result") < position("mark_online 1"));
+    assert!(position("save_match_result") < position("mark_online 1"));
     assert!(position("mark_online 2") < position("save_game_result"));
     assert!(position("save_game_result") < position("record_end session-1"));
     assert!(position("record_end session-1") < position("notify_lobby session-1"));
@@ -423,6 +426,7 @@ fn beating_the_hospitality_bot_advances_novice_progress() {
         .service
         .on_loop_terminated(&practice, Some(Master::RightPlayer), 5);
 
+    assert!(recorded(&fixture, "advance_novice_progress 5"));
     assert_eq!(*fixture.store.novice_advanced.lock().unwrap(), [5]);
     assert_eq!(*fixture.store.total_wins.lock().unwrap(), [5]);
 }
@@ -439,4 +443,124 @@ fn debug_sessions_are_not_recorded_and_do_not_notify_the_lobby() {
     assert!(fixture.store.saved_results.lock().unwrap().is_empty());
     assert!(fixture.lobby.notified().is_empty());
     assert!(fixture.store.total_wins.lock().unwrap().is_empty());
+}
+
+fn position_of(calls: &[String], name: &str) -> usize {
+    calls
+        .iter()
+        .position(|call| call == name)
+        .unwrap_or_else(|| panic!("{name} missing from {calls:?}"))
+}
+
+#[test]
+fn on_loop_terminated_returns_with_the_session_removed_and_the_writes_still_queued() {
+    let fixture = queued_fixture();
+    fixture
+        .service
+        .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
+        .unwrap();
+    let session_object = fixture.service.get_session_object("session-1").unwrap();
+
+    fixture
+        .service
+        .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1);
+
+    assert!(fixture.service.get_session_object("session-1").is_none());
+    for call in [
+        "save_game_result",
+        "record_end session-1",
+        "notify_lobby session-1",
+    ] {
+        assert!(!fixture.store.calls().contains(&call.to_string()), "{call}");
+    }
+    assert_eq!(fixture.executor.queued_task_count(), 1);
+    // the watchdog finds nothing to reap and writes nothing
+    assert!(
+        !fixture
+            .service
+            .reap_stuck_session(&session_object, "stalled")
+    );
+    assert!(fixture.store.record_ends().is_empty());
+
+    fixture.executor.run_queued();
+
+    let calls = fixture.store.calls();
+    assert!(position_of(&calls, "save_game_result") < position_of(&calls, "record_end session-1"));
+    assert!(
+        position_of(&calls, "record_end session-1") < position_of(&calls, "notify_lobby session-1")
+    );
+    assert!(
+        position_of(&calls, "notify_lobby session-1")
+            < position_of(&calls, "increment_total_wins 1")
+    );
+    assert_eq!(fixture.store.record_ends().len(), 1);
+    assert_eq!(fixture.lobby.notified(), ["session-1"]);
+}
+
+#[test]
+fn the_ratings_are_read_when_the_session_is_created_and_never_at_match_end() {
+    let fixture = queued_fixture();
+    fixture
+        .service
+        .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
+        .unwrap();
+    assert_eq!(*fixture.store.rating_reads.lock().unwrap(), [1, 2]);
+
+    end_with_loser(&fixture, "session-1", Master::RightPlayer);
+    assert!(ended(&fixture, "session-1"));
+    fixture.executor.run_queued();
+
+    assert_eq!(*fixture.store.rating_reads.lock().unwrap(), [1, 2]);
+}
+
+#[test]
+fn the_result_goes_out_before_the_writes_and_the_session_end_runs_after_them() {
+    let fixture = queued_fixture();
+    fixture
+        .service
+        .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
+        .unwrap();
+
+    end_with_loser(&fixture, "session-1", Master::RightPlayer);
+    assert!(ended(&fixture, "session-1"));
+
+    // the players have their result while nothing is stored yet
+    assert!(!fixture.frames.of_type("result").is_empty());
+    assert!(fixture.store.match_results.lock().unwrap().is_empty());
+    assert!(fixture.store.marked_online.lock().unwrap().is_empty());
+    assert!(fixture.store.saved_results.lock().unwrap().is_empty());
+
+    fixture.executor.run_queued();
+
+    // equal ratings of 1000: the left player won, so 1010 and 990 are stored
+    assert_eq!(
+        *fixture.store.match_results.lock().unwrap(),
+        [(1, 2, 1010, 990)]
+    );
+    let calls = fixture.store.calls();
+    assert!(position_of(&calls, "save_match_result") < position_of(&calls, "mark_online 1"));
+    assert!(position_of(&calls, "mark_online 1") < position_of(&calls, "mark_online 2"));
+    assert!(position_of(&calls, "mark_online 2") < position_of(&calls, "save_game_result"));
+    assert!(
+        position_of(&calls, "save_game_result") < position_of(&calls, "increment_total_wins 1")
+    );
+}
+
+#[test]
+fn a_failed_rating_save_still_marks_both_users_online_and_ends_the_session() {
+    let fixture = queued_fixture();
+    fixture.store.fail_rating_save.store(true, Ordering::SeqCst);
+    fixture
+        .service
+        .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
+        .unwrap();
+
+    end_with_loser(&fixture, "session-1", Master::RightPlayer);
+    assert!(ended(&fixture, "session-1"));
+    fixture.executor.run_queued();
+
+    assert_eq!(*fixture.store.marked_online.lock().unwrap(), [1, 2]);
+    assert!(fixture.store.match_results.lock().unwrap().is_empty());
+    assert_eq!(fixture.store.record_ends().len(), 1);
+    assert_eq!(fixture.lobby.notified(), ["session-1"]);
 }

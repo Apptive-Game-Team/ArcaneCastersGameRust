@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest};
 use ac_data::bot::llm_api_key_repository::StoredLlmKey;
 use ac_data::deck::deck_repository::CardsDto;
-use ac_data::game::mmr_service::{ResultMmr, ResultType};
+use ac_data::game::mmr_service::{RatingRef, ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
 use ac_data::statistic::game_result::{GameResult, GameSessionStatus, SessionType};
 
@@ -34,6 +34,18 @@ pub trait GameStore: Send + Sync {
         right_user_id: i64,
         outcome_left: ResultType,
     ) -> DataResult<ResultMmr>;
+
+    /// `resolveRatingRef`: the stored rating (1000 when there is none) with where it is stored.
+    fn resolve_rating_ref(&self, participant_id: i64) -> DataResult<RatingRef>;
+
+    /// `saveMatchResult`, one transaction: stores a result computed from these two references.
+    fn save_match_result(
+        &self,
+        left: RatingRef,
+        right: RatingRef,
+        new_left: i16,
+        new_right: i16,
+    ) -> DataResult<()>;
 
     // ---- UserService ----
 

@@ -22,6 +22,7 @@ use super::pve::pve_scenario_registry::PveScenarioRegistry;
 use super::pve::pve_session_sink::PveSessionSink;
 use super::pve_result_checker::PveResultChecker;
 use super::result_checker::{ResultChecker, ResultCheckerBase};
+use super::session_hooks::GameEndPersistence;
 use super::word_online_loop::WordOnlineLoopHooks;
 use crate::game::domain::session_object::SessionObject;
 use crate::game::dto::Master;
@@ -157,12 +158,13 @@ impl WordOnlineLoopHooks for PveLoop {
         result_checker.broadcast_result(PveMatch::game_end_mmr());
 
         let session_hooks = game_loop.session_hooks().clone();
-        for user_id in PveMatch::users_to_mark_online(
-            session_object.get_left_user_id(),
-            session_object.get_right_user_id(),
-        ) {
-            session_hooks.mark_online(user_id);
-        }
+        session_hooks.persist_after_game_end(GameEndPersistence {
+            rated_match: None,
+            mark_online: PveMatch::users_to_mark_online(
+                session_object.get_left_user_id(),
+                session_object.get_right_user_id(),
+            ),
+        });
         game_loop.close();
     }
 }
@@ -357,7 +359,7 @@ mod tests {
         assert_eq!(results[0]["leftPlayer"], "Win");
         assert_eq!(results[0]["newLeftPlayerMmr"], 0);
         // the bot side (-1) is not marked online, and nothing is rated
-        assert_eq!(*hooks.marked_online.borrow(), [7]);
-        assert_eq!(hooks.match_results.get(), 0);
+        assert_eq!(hooks.marked_online(), [7]);
+        assert!(hooks.rated_matches().is_empty());
     }
 }

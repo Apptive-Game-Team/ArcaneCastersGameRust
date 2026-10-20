@@ -61,6 +61,23 @@ pub async fn set_mmr<'e>(db: impl PgExecutor<'e>, user_id: i64, mmr: i16) -> Dat
     Ok(())
 }
 
+/// Moves the stored rating by `delta` in one statement, so two overlapping matches of the same
+/// participant both count. `fallback_mmr` stands in for a rating that was never set.
+pub async fn add_mmr<'e>(
+    db: impl PgExecutor<'e>,
+    user_id: i64,
+    delta: i16,
+    fallback_mmr: i16,
+) -> DataResult<()> {
+    sqlx::query("UPDATE users SET mmr = COALESCE(mmr, $3::smallint) + $2::smallint WHERE id = $1")
+        .bind(user_id)
+        .bind(delta)
+        .bind(fallback_mmr)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn update_status<'e>(
     db: impl PgExecutor<'e>,
     user_id: i64,

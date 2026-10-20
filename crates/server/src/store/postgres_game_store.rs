@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest};
 use ac_data::bot::llm_api_key_repository::{self, StoredLlmKey};
 use ac_data::deck::deck_repository::{self, CardsDto};
-use ac_data::game::mmr_service::{self, ResultMmr, ResultType};
+use ac_data::game::mmr_service::{self, RatingRef, ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
 use ac_data::server::server_status_service::ServerStatusService;
 use ac_data::statistic::game_result::{GameResult, GameSessionStatus, SessionType};
@@ -70,6 +70,22 @@ impl GameStore for PostgresGameStore {
             left_user_id,
             right_user_id,
             outcome_left,
+        ))
+    }
+
+    fn resolve_rating_ref(&self, participant_id: i64) -> DataResult<RatingRef> {
+        self.block_on(mmr_service::resolve_rating_ref(&self.pool, participant_id))
+    }
+
+    fn save_match_result(
+        &self,
+        left: RatingRef,
+        right: RatingRef,
+        new_left: i16,
+        new_right: i16,
+    ) -> DataResult<()> {
+        self.block_on(mmr_service::save_match_result(
+            &self.pool, &left, &right, new_left, new_right,
         ))
     }
 
