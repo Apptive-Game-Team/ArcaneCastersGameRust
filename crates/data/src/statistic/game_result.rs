@@ -114,6 +114,9 @@ pub struct GameResult {
     pub win_user_id: Option<i64>,
     pub loss_user_id: Option<i64>,
     pub duration_seconds: i64,
+    /// The same length in milliseconds, for the `matchResult` line of a locally hosted server
+    /// (Java's `GameResultDto.duration().toMillis()`); `statistic_games` keeps the seconds.
+    pub duration_millis: i64,
     pub decks: Vec<StatisticDeck>,
     pub magics: Vec<StatisticMagic>,
     pub update_times: Vec<(String, UpdateTimeStatistic)>,

@@ -54,6 +54,7 @@ use crate::session::service::game_loop_watchdog::GameLoopWatchdog;
 use crate::session::service::session_service::SessionService;
 use crate::session::util::game_loop_factory::{GameLoopFactory, WordOnlineLoopFactory};
 use crate::session::util::session_object_factory::{SessionObjectFactory, to_sim_map_properties};
+use crate::statistic::service::statistic_service::GameResultSink;
 use crate::store::{GameStore, LobbyNotifier};
 use crate::websocket::frame_sink::MessagingFrameSink;
 
@@ -96,6 +97,17 @@ impl GameServer {
         state: &AppState,
         sources: DataSources,
         exit_process: ExitProcess,
+    ) -> anyhow::Result<GameServer> {
+        GameServer::build_with_result_sink(state, sources, exit_process, None)
+    }
+
+    /// [`build`](Self::build), with match results going to `result_sink` instead of
+    /// `statistic_games` when one is given (a locally hosted server).
+    pub fn build_with_result_sink(
+        state: &AppState,
+        sources: DataSources,
+        exit_process: ExitProcess,
+        result_sink: Option<Arc<dyn GameResultSink>>,
     ) -> anyhow::Result<GameServer> {
         let config = &state.config;
         let DataSources {
@@ -156,8 +168,11 @@ impl GameServer {
             to_sim_map_properties(&config.game_map),
             scenario_maps,
         );
-        let session_service =
+        let mut session_service =
             SessionService::new(session_object_factory, loop_factory, store.clone(), lobby);
+        if let Some(result_sink) = result_sink {
+            session_service = session_service.with_game_result_sink(result_sink);
+        }
 
         let watchdog = Arc::new(GameLoopWatchdog::new(
             session_service.clone(),

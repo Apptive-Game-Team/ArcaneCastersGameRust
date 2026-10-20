@@ -154,12 +154,14 @@ impl GameResultBuilder {
         win_user_id: Option<i64>,
         loss_user_id: Option<i64>,
     ) -> GameResult {
+        let duration = self.start_time.elapsed();
         GameResult {
             session_type,
             outcome,
             win_user_id,
             loss_user_id,
-            duration_seconds: self.start_time.elapsed().as_secs() as i64,
+            duration_seconds: duration.as_secs() as i64,
+            duration_millis: duration.as_millis() as i64,
             decks: self.deck_dtos.clone(),
             magics: self.magic_dtos.clone(),
             update_times: self.update_time_statistics.clone(),

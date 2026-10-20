@@ -23,6 +23,12 @@ use crate::session::controller::session_server_controller;
 use crate::websocket::web_socket_config;
 
 pub fn app_router(state: AppState) -> Router {
+    app_router_with(state, Router::new())
+}
+
+/// [`app_router`] plus `extra` routes behind the same layers (the local session route of a
+/// locally hosted server).
+pub fn app_router_with(state: AppState, extra: Router<AppState>) -> Router {
     let mut router = Router::new()
         .route("/healthcheck", get(healthcheck))
         .merge(session_server_controller::routes())
@@ -31,7 +37,8 @@ pub fn app_router(state: AppState) -> Router {
         .merge(bot_persona_controller::routes())
         .merge(debug_controller::routes())
         .merge(magic_preview_controller::routes())
-        .merge(web_socket_config::routes());
+        .merge(web_socket_config::routes())
+        .merge(extra);
     if state.config.playground.enabled {
         router = router
             .merge(playground_controller::routes())

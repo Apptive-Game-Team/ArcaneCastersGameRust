@@ -348,6 +348,7 @@ async fn statistics_and_session_records() {
         win_user_id: Some(a),
         loss_user_id: Some(b),
         duration_seconds: 61,
+        duration_millis: 61_000,
         decks: vec![StatisticDeck {
             magic_id,
             user_id: a,

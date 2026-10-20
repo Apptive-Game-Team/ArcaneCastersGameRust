@@ -18,6 +18,7 @@ use ac_game_server::game::repository::pve_scenario_repository::DatabasePveScenar
 use ac_game_server::game::repository::tag_repository::DatabaseTagCatalog;
 use ac_game_server::game::service::parameter_service::DatabaseParameterSource;
 use ac_game_server::game_server::{DataSources, GameServer};
+use ac_game_server::local::local_launcher;
 use ac_game_server::management::{self, ManagementState};
 use ac_game_server::router::app_router;
 use ac_game_server::store::{BlockingLobbyNotifier, PostgresGameStore};
@@ -33,6 +34,14 @@ const MAX_RUNTIME_WORKERS: usize = 4;
 const MAX_BLOCKING_THREADS: usize = 64;
 
 fn main() -> anyhow::Result<()> {
+    // A server the desktop client runs reads its init line from stdin before anything starts,
+    // and keeps stdout for its protocol lines.
+    let args: Vec<String> = std::env::args().collect();
+    if local_launcher::is_requested(&args) {
+        install_panic_hook();
+        std::process::exit(local_launcher::launch());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
