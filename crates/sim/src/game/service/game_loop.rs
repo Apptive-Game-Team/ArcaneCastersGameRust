@@ -24,7 +24,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{error, info, warn};
 
 use super::game_context::GameContext;
-use super::session_hooks::SessionHooks;
+use super::mmr_service::{RatingRef, compute_match_result};
+use super::session_hooks::{GameEndPersistence, RatedMatch, SessionHooks};
 use crate::game::config::game_config::{LEFT_PLAYER_POSITION, RIGHT_PLAYER_POSITION};
 use crate::game::domain::map::terrain::Terrain;
 use crate::game::domain::object::game_object::GameObject;
@@ -318,6 +319,11 @@ pub struct GameLoop {
     spectator_subscription_registry: Option<Arc<dyn SpectatorSubscriptionRegistry>>,
     on_terminated: Option<OnTerminated>,
     session_hooks: Rc<dyn SessionHooks>,
+    // Both sides' ratings as the session started, read while the session is created. A player is
+    // in one session at a time, so they are still the stored ratings when the match ends, and the
+    // result needs no query on the loop thread.
+    left_rating_at_start: Option<RatingRef>,
+    right_rating_at_start: Option<RatingRef>,
     game_context: Rc<GameContext>,
     last_snapshot: Rc<LastSnapshot>,
     timing: LoopTiming,
@@ -338,6 +344,8 @@ impl GameLoop {
             spectator_subscription_registry: None,
             on_terminated: None,
             session_hooks,
+            left_rating_at_start: None,
+            right_rating_at_start: None,
             game_context,
             last_snapshot: Rc::new(LastSnapshot::default()),
             timing: LoopTiming::RealTime,
@@ -393,7 +401,18 @@ impl GameLoop {
         session_object: Arc<SessionObject>,
         on_terminated: Option<OnTerminated>,
     ) {
-        self.initialize_loop(session_object, on_terminated, true);
+        self.initialize_loop(session_object.clone(), on_terminated, true);
+        // A playground session never reaches a rating and must not read one.
+        if session_object.get_session_type() != SessionType::Playground {
+            self.left_rating_at_start = Some(
+                self.session_hooks
+                    .resolve_rating_ref(session_object.get_left_user_id()),
+            );
+            self.right_rating_at_start = Some(
+                self.session_hooks
+                    .resolve_rating_ref(session_object.get_right_user_id()),
+            );
+        }
     }
 
     pub fn initialize_loop(
@@ -464,8 +483,8 @@ impl GameLoop {
         }
     }
 
-    /// Java's `GameLoop.handleGameEnd()`: rates the match, tells both players the result, puts
-    /// both users back online and stops the loop.
+    /// Java's `GameLoop.handleGameEnd()`: rates the match in memory, tells both players the
+    /// result, hands the rating save and `markOnline` to the teardown executor and stops the loop.
     pub fn handle_game_end(&mut self) {
         let result_checker = self.game_context.get_result_checker();
         let loser = result_checker.get_loser();
@@ -482,27 +501,41 @@ impl GameLoop {
             _ => ResultType::Draw,
         };
 
-        let left_mmr = self.session_hooks.fetch_rating(left_id);
-        let right_mmr = self.session_hooks.fetch_rating(right_id);
-        let mut mmr_dto = ResultMmrDto {
-            last_left_mmr: left_mmr,
-            last_right_mmr: right_mmr,
-            new_left_mmr: left_mmr,
-            new_right_mmr: right_mmr,
-        };
+        // Read now only when init did not run, which is a loop built by hand.
+        let left = self
+            .left_rating_at_start
+            .unwrap_or_else(|| self.session_hooks.resolve_rating_ref(left_id));
+        let right = self
+            .right_rating_at_start
+            .unwrap_or_else(|| self.session_hooks.resolve_rating_ref(right_id));
 
-        if matches!(
+        let rated = matches!(
             session_object.get_session_type(),
             SessionType::PVP | SessionType::Practice
-        ) {
-            mmr_dto = self
-                .session_hooks
-                .update_match_result(left_id, right_id, outcome_left);
-        }
+        );
+        let mmr_dto = if rated {
+            compute_match_result(&left, &right, outcome_left)
+        } else {
+            ResultMmrDto {
+                last_left_mmr: left.rating,
+                last_right_mmr: right.rating,
+                new_left_mmr: left.rating,
+                new_right_mmr: right.rating,
+            }
+        };
+        // The result goes out before anything is written: the player sees the numbers that are
+        // about to be stored, not the ones that have been.
         result_checker.broadcast_result(mmr_dto);
 
-        self.session_hooks.mark_online(left_id);
-        self.session_hooks.mark_online(right_id);
+        self.session_hooks
+            .persist_after_game_end(GameEndPersistence {
+                rated_match: rated.then_some(RatedMatch {
+                    left,
+                    right,
+                    result: mmr_dto,
+                }),
+                mark_online: vec![left_id, right_id],
+            });
 
         // Loop end
         self.close();
@@ -836,8 +869,8 @@ mod tests {
         run_loop(&mut body);
 
         assert_eq!(sink.count_of_type("result"), 2);
-        assert_eq!(*hooks.marked_online.borrow(), [1, 2]);
-        assert_eq!(hooks.match_results.get(), 1);
+        assert_eq!(hooks.marked_online(), [1, 2]);
+        assert_eq!(hooks.rated_matches().len(), 1);
     }
 
     #[test]
@@ -849,7 +882,90 @@ mod tests {
         run_loop(&mut body);
 
         assert_eq!(sink.count_of_type("result"), 2);
-        assert_eq!(*hooks.marked_online.borrow(), [1, 2]);
+        assert_eq!(hooks.marked_online(), [1, 2]);
+    }
+
+    // ---- GameLoopGameEndTest ----
+
+    fn initialized_loop(
+        hooks: Rc<RecordingHooks>,
+        sink: Arc<RecordingSink>,
+        session_type: SessionType,
+    ) -> GameLoop {
+        let context = GameContext::for_test();
+        let mut game_loop = GameLoop::new(GameLoopHandle::new(), context.clone(), hooks);
+        let mut config = SessionConfig::new("session-1", 11, 22);
+        config.session_type = session_type;
+        let session = SessionObject::new(config, sink);
+        context.init(session.clone());
+        game_loop.init(session, None);
+        game_loop
+    }
+
+    #[test]
+    fn reads_both_ratings_at_init_and_none_at_match_end() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let mut game_loop = initialized_loop(
+            hooks.clone(),
+            Arc::new(RecordingSink::default()),
+            SessionType::PVP,
+        );
+        assert_eq!(*hooks.resolved.borrow(), [11, 22]);
+
+        game_loop.game_context.set_loser(Master::RightPlayer);
+        game_loop.handle_game_end();
+
+        assert_eq!(*hooks.resolved.borrow(), [11, 22]);
+    }
+
+    #[test]
+    fn broadcasts_the_computed_result_before_anything_is_stored() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let sink = Arc::new(RecordingSink::default());
+        *hooks.sink.borrow_mut() = Some(sink.clone());
+        let mut game_loop = initialized_loop(hooks.clone(), sink.clone(), SessionType::PVP);
+
+        game_loop.game_context.set_loser(Master::RightPlayer);
+        game_loop.handle_game_end();
+
+        assert_eq!(sink.count_of_type("result"), 2);
+        assert_eq!(*hooks.results_sent_before_persist.borrow(), [2]);
+        let rated = hooks.rated_matches();
+        assert_eq!(rated.len(), 1);
+        // equal ratings of 1000: the winner gains 10 and the loser drops 10
+        assert_eq!(
+            (rated[0].result.new_left_mmr, rated[0].result.new_right_mmr),
+            (1010, 990)
+        );
+        let results = sink.sent_to("/game/session-1/frameInfos/11");
+        assert_eq!(results[0]["newLeftPlayerMmr"], 1010);
+        assert_eq!(hooks.marked_online(), [11, 22]);
+    }
+
+    #[test]
+    fn a_session_that_is_not_rated_sends_the_starting_ratings_and_stores_no_rating() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let sink = Arc::new(RecordingSink::default());
+        let mut game_loop = initialized_loop(hooks.clone(), sink.clone(), SessionType::PVE);
+
+        game_loop.game_context.set_loser(Master::RightPlayer);
+        game_loop.handle_game_end();
+
+        assert!(hooks.rated_matches().is_empty());
+        assert_eq!(hooks.marked_online(), [11, 22]);
+        let results = sink.sent_to("/game/session-1/frameInfos/11");
+        assert_eq!(results[0]["newLeftPlayerMmr"], 1000);
+    }
+
+    #[test]
+    fn a_playground_session_does_not_read_a_rating() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let _game_loop = initialized_loop(
+            hooks.clone(),
+            Arc::new(RecordingSink::default()),
+            SessionType::Playground,
+        );
+        assert!(hooks.resolved.borrow().is_empty());
     }
 
     // ---- GameLoopMapTest ----

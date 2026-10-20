@@ -415,7 +415,6 @@ mod tests {
     use super::*;
     use crate::game::domain::session_object::SessionConfig;
     use crate::game::domain::session_object::test_support::RecordingSink;
-    use crate::game::dto::result::result_type::ResultType;
     use crate::game::service::game_loop::GameLoopHandle;
     use crate::game::service::game_timer::{Clock, GameTimer};
     use crate::game::service::session_hooks::test_support::RecordingHooks;
@@ -525,8 +524,13 @@ mod tests {
         f.update(TICK_RATE + 2);
         assert_eq!(result_checker.get_loser(), Some(Master::LeftPlayer));
         assert_eq!(f.sink.count_of_type("result"), 2);
-        assert_eq!(f.hooks.match_results.get(), 1);
-        assert_eq!(f.hooks.last_outcome.get(), Some(ResultType::Lose));
+        let rated = f.hooks.rated_matches();
+        assert_eq!(rated.len(), 1);
+        // the left player lost at equal ratings
+        assert_eq!(
+            (rated[0].result.new_left_mmr, rated[0].result.new_right_mmr),
+            (990, 1010)
+        );
         assert_eq!(f.late_updates.get(), (TICK_RATE + 2) as usize);
         assert!(f.word_online_loop.base().handle().is_stop_requested());
     }

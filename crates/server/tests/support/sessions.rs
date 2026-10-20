@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ac_game_server::deck::service::deck_service::DeckService;
+use ac_game_server::game::config::session_teardown_executor::SessionTeardownExecutor;
 use ac_game_server::game::service::bot::bot_magic_catalog::ParsedBotMagicCatalog;
 use ac_game_server::session::service::session_service::SessionService;
 use ac_game_server::session::util::game_loop_factory::{
@@ -110,6 +111,7 @@ impl GameLoopFactory for NeverStartingFactory {
 
 pub struct Fixture {
     pub service: Arc<SessionService>,
+    pub executor: Arc<SessionTeardownExecutor>,
     pub store: Arc<FakeGameStore>,
     pub lobby: Arc<RecordingLobby>,
     pub frames: Arc<RecordingFrames>,
@@ -124,6 +126,24 @@ pub fn fixture() -> Fixture {
 }
 
 pub fn fixture_with(store: Arc<FakeGameStore>, factory: Arc<dyn GameLoopFactory>) -> Fixture {
+    fixture_with_executor(store, factory, SessionTeardownExecutor::new())
+}
+
+/// A fixture whose match end writes wait in a queue until `executor.run_queued()`.
+pub fn queued_fixture() -> Fixture {
+    let store = FakeGameStore::new();
+    fixture_with_executor(
+        store.clone(),
+        Arc::new(loop_factory(store, match_parameters(180_000.0))),
+        SessionTeardownExecutor::queued(),
+    )
+}
+
+pub fn fixture_with_executor(
+    store: Arc<FakeGameStore>,
+    factory: Arc<dyn GameLoopFactory>,
+    executor: Arc<SessionTeardownExecutor>,
+) -> Fixture {
     let lobby = Arc::new(RecordingLobby::default());
     *lobby.calls_store.lock().unwrap() = Some(store.clone());
     let frames = Arc::new(RecordingFrames::default());
@@ -141,9 +161,11 @@ pub fn fixture_with(store: Arc<FakeGameStore>, factory: Arc<dyn GameLoopFactory>
         store.clone(),
         lobby.clone(),
     )
-    .with_start_timeout(Duration::from_millis(300));
+    .with_start_timeout(Duration::from_millis(300))
+    .with_teardown_executor(executor.clone());
     Fixture {
         service,
+        executor,
         store,
         lobby,
         frames,

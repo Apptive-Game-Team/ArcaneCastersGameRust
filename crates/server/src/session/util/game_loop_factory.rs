@@ -49,6 +49,7 @@ use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
 use crate::game::service::bot::bot_control::{
     BotPresence, ContextBotInputHandler, SessionBotControl,
 };
+use crate::game::service::end_persistence::EndPersistence;
 use crate::game::service::session_hooks::DatabaseSessionHooks;
 use crate::playground::playground_loop::PlaygroundLoops;
 use crate::statistic::aspect::frame_interval_aspect::FrameIntervalRecorder;
@@ -75,6 +76,8 @@ pub struct LoopSpec {
     pub tick_rate: Option<i32>,
     pub statistics: Arc<StatisticRecorder>,
     pub bot_presence: Arc<BotPresence>,
+    /// Where `handle_game_end` hands the writes that follow the result broadcast.
+    pub end_persistence: Arc<EndPersistence>,
     /// Called by a PVE loop when the result is decided, before it is broadcast.
     pub on_result_decided: OnResultDecided,
 }
@@ -165,6 +168,7 @@ impl GameLoopFactory for WordOnlineLoopFactory {
         let session_hooks = Rc::new(DatabaseSessionHooks::new(
             self.store.clone(),
             spec.statistics.clone(),
+            spec.end_persistence.clone(),
         ));
         let mut base = GameLoop::new(spec.handle.clone(), game_context.clone(), session_hooks);
         base.set_spectator_subscription_registry(Some(self.spectators.clone()));
