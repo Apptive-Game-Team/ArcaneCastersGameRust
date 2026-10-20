@@ -146,6 +146,10 @@ there instead of copying values by hand.
 Before handing off: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
 and `cargo test` must pass for the whole workspace.
 
+`scripts/ci/boot-check.sh <image> <database-repo>/migration` boots a built image against a
+freshly migrated Postgres and waits for `/actuator/health` to report UP. CI runs it before
+pushing the image.
+
 ## 9. Git
 
 - Default branch: `dev`. Deploy branch: `deploy`.

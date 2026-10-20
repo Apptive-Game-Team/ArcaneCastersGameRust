@@ -60,6 +60,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Tests run on the build toolchain; the image runs on distroless. Boot the image itself
+      # before pushing it, so an image that builds but cannot start never reaches a server.
+      - name: Build amd64 image for the boot check
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ac-game:boot-check
+          cache-from: type=gha
+
+      - name: Checkout database migrations
+        uses: actions/checkout@v4
+        with:
+          repository: Apptive-Game-Team/ArcaneCastersDatabase
+          ref: dev
+          path: .boot-check/database
+          sparse-checkout: migration
+
+      - name: Boot the image against a migrated database
+        run: scripts/ci/boot-check.sh ac-game:boot-check .boot-check/database/migration
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
