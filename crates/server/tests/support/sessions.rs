@@ -130,6 +130,7 @@ pub fn fixture_with(store: Arc<FakeGameStore>, factory: Arc<dyn GameLoopFactory>
     let session_object_factory = SessionObjectFactory::new(
         frames.clone(),
         DeckService::new(store.clone()),
+        Arc::new(NoMagics),
         GameMapProperties {
             selection: Selection::River,
         },

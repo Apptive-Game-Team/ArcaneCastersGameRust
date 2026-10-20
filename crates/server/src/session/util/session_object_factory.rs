@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use ac_protocol::common::SessionType as WireSessionType;
 use ac_protocol::session::dto::session_dto::SessionDto;
 use ac_sim::game::config::game_map_properties::{GameMapProperties, Selection};
+use ac_sim::game::domain::magic::parser::database_magic_parser::MagicCatalog;
 use ac_sim::game::domain::map::game_map::GameMap;
 use ac_sim::game::domain::map::game_map_selector::{GameMapSelector, ScenarioMapTypes};
 use ac_sim::game::domain::session_object::{FrameSink, SessionConfig, SessionObject};
@@ -39,6 +40,7 @@ pub fn to_sim_map_properties(config: &MapConfig) -> GameMapProperties {
 pub struct SessionObjectFactory {
     frame_sink: Arc<dyn FrameSink>,
     deck_service: DeckService,
+    magic_repository: Arc<dyn MagicCatalog>,
     map_properties: GameMapProperties,
     scenario_maps: Arc<dyn ScenarioMapTypes + Send + Sync>,
     // Java's GameMapSelector keeps one `new Random()` for the process.
@@ -49,12 +51,14 @@ impl SessionObjectFactory {
     pub fn new(
         frame_sink: Arc<dyn FrameSink>,
         deck_service: DeckService,
+        magic_repository: Arc<dyn MagicCatalog>,
         map_properties: GameMapProperties,
         scenario_maps: Arc<dyn ScenarioMapTypes + Send + Sync>,
     ) -> Self {
         Self {
             frame_sink,
             deck_service,
+            magic_repository,
             map_properties,
             scenario_maps,
             map_random: Mutex::new(JavaRandom::from_entropy()),
@@ -80,7 +84,7 @@ impl SessionObjectFactory {
         // the loop both read it from the session, so neither can disagree with the other.
         let map = self.choose_map(session_type, session_dto.scenario_id);
 
-        match session_type {
+        let session_object = match session_type {
             SessionType::PVE => {
                 let left_cards = if uid1 >= 0 {
                     self.deck_service.get_selected_cards(uid1)?
@@ -92,7 +96,7 @@ impl SessionObjectFactory {
                 config.session_type = SessionType::PVE;
                 config.scenario_id = session_dto.scenario_id;
                 config.map = map;
-                Ok(self.new_session(config))
+                self.new_session(config)
             }
             SessionType::Playground => {
                 if !session_id.starts_with("playground-")
@@ -106,7 +110,7 @@ impl SessionObjectFactory {
                 let mut config = SessionConfig::new(session_id, uid1, -1);
                 config.session_type = SessionType::Playground;
                 config.map = map;
-                Ok(self.new_session(config))
+                self.new_session(config)
             }
             SessionType::Practice => {
                 let uid2 = required_uid2(session_dto)?;
@@ -115,7 +119,7 @@ impl SessionObjectFactory {
                 config.right_user_cards = self.deck_service.get_participant_cards(uid2)?;
                 config.session_type = SessionType::Practice;
                 config.map = map;
-                Ok(self.new_session(config))
+                self.new_session(config)
             }
             SessionType::PVP => {
                 let uid2 = required_uid2(session_dto)?;
@@ -129,9 +133,31 @@ impl SessionObjectFactory {
                     session_dto.right_deck_card_ids.as_deref(),
                 )?;
                 config.map = map;
-                Ok(self.new_session(config))
+                self.new_session(config)
             }
+        };
+        self.load_owned_magics(&session_object, uid1)?;
+        if let Some(uid2) = session_dto.uid2 {
+            self.load_owned_magics(&session_object, uid2)?;
         }
+        Ok(session_object)
+    }
+
+    // Bots and the empty slot carry negative ids and cast through the bot path, so only a human
+    // user costs a query. This runs on the request thread, before the loop starts.
+    fn load_owned_magics(
+        &self,
+        session_object: &SessionObject,
+        user_id: i64,
+    ) -> Result<(), SessionError> {
+        if user_id > 0 {
+            let magic_ids = self
+                .magic_repository
+                .find_user_magic_ids(user_id)
+                .map_err(SessionError::internal)?;
+            session_object.set_owned_magic_ids(user_id, magic_ids);
+        }
+        Ok(())
     }
 
     fn new_session(&self, config: SessionConfig) -> Arc<SessionObject> {

@@ -1,9 +1,11 @@
 //! `MagicRepository` as the [`MagicCatalog`] `DatabaseMagicParser` reads.
 
+use std::collections::HashSet;
+
 use ac_data::PgPool;
 use ac_data::game::magic_repository;
 use ac_sim::game::domain::magic::element_type::ElementType;
-use ac_sim::game::domain::magic::parser::database_magic_parser::MagicCatalog;
+use ac_sim::game::domain::magic::parser::database_magic_parser::{MagicCatalog, MagicCatalogError};
 use ac_sim::game::dto::magic_info_dto::MagicInfoDto;
 use tokio::runtime::Handle;
 use tracing::error;
@@ -54,19 +56,13 @@ impl MagicCatalog for DatabaseMagicCatalog {
         }
     }
 
-    fn exist_user_magic(&self, user_id: i64, magic_id: i64) -> bool {
-        match self.handle.block_on(magic_repository::exist_user_magic(
-            &self.pool, user_id, magic_id,
-        )) {
-            Ok(exists) => exists,
-            Err(failure) => {
-                // Java lets the exception end the cast's game action; refusing the cast is the
-                // nearest equivalent that keeps the loop running.
-                error!(
-                    "[Magic] ownership check failed; userId: {user_id}, magicId: {magic_id}: {failure}"
-                );
-                false
-            }
-        }
+    fn find_user_magic_ids(&self, user_id: i64) -> Result<HashSet<i64>, MagicCatalogError> {
+        self.handle
+            .block_on(magic_repository::find_user_magic_ids(&self.pool, user_id))
+            .map_err(|failure| {
+                MagicCatalogError(format!(
+                    "failed to read user_magics; userId: {user_id}: {failure}"
+                ))
+            })
     }
 }

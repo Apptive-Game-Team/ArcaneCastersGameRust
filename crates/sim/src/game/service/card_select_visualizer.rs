@@ -191,7 +191,12 @@ mod tests {
 
     struct Parser;
     impl MagicLookup for Parser {
-        fn parse_magic(&self, _: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
+        fn parse_magic(
+            &self,
+            _: i64,
+            magic_id: i64,
+            _: &std::collections::HashSet<i64>,
+        ) -> Option<Arc<BoundMagic>> {
             self.get_magic(magic_id)
         }
         fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {

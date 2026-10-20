@@ -8,6 +8,7 @@
 //! so other threads reach the game through [`submit_action`](SessionObject::submit_action) and
 //! the loop's [`GameLoopHandle`].
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
@@ -117,6 +118,10 @@ pub struct SessionObject {
     game_loop: OnceLock<LoopLink>,
     // Wired by GameLoop::initialize_loop. A session with no registry has no spectators.
     spectator_subscription_registry: RwLock<Option<Arc<dyn SpectatorSubscriptionRegistry>>>,
+    // Magic ids each human user owns, read once on the request thread when the session is created
+    // (or when a debug user joins) so the cast on the loop thread is a set lookup, not a query.
+    // A magic bought mid-match is not seen until the next session.
+    owned_magic_ids_by_user: RwLock<HashMap<i64, Arc<HashSet<i64>>>>,
 }
 
 impl fmt::Debug for SessionObject {
@@ -201,6 +206,7 @@ impl SessionObject {
             right_emote_cooldown_until_millis: AtomicI64::new(0),
             game_loop: OnceLock::new(),
             spectator_subscription_registry: RwLock::new(None),
+            owned_magic_ids_by_user: RwLock::new(HashMap::new()),
         })
     }
 
@@ -262,6 +268,23 @@ impl SessionObject {
 
     pub fn get_created_at(&self) -> SystemTime {
         self.created_at
+    }
+
+    pub fn set_owned_magic_ids(&self, user_id: i64, magic_ids: HashSet<i64>) {
+        self.owned_magic_ids_by_user
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(user_id, Arc::new(magic_ids));
+    }
+
+    /// Empty for a user whose owned magics were never loaded, so such a user owns nothing.
+    pub fn get_owned_magic_ids(&self, user_id: i64) -> Arc<HashSet<i64>> {
+        self.owned_magic_ids_by_user
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&user_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn get_user_side(&self, user_id: i64) -> Option<Master> {

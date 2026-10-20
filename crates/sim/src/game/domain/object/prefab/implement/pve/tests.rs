@@ -587,8 +587,14 @@ mod simple_pve_boss {
                     .collect()
             }
 
-            fn exist_user_magic(&self, _: i64, _: i64) -> bool {
-                true
+            fn find_user_magic_ids(
+                &self,
+                _: i64,
+            ) -> Result<
+                std::collections::HashSet<i64>,
+                crate::game::domain::magic::parser::database_magic_parser::MagicCatalogError,
+            > {
+                Ok(std::collections::HashSet::new())
             }
         }
 
