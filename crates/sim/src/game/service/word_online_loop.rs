@@ -223,6 +223,11 @@ impl WordOnlineLoop {
         session_object: &SessionObject,
         participant_id: i64,
     ) {
+        // The session creator reads this on the request thread, all at once; read it here only
+        // for a session created without it.
+        if session_object.has_takeover_info(participant_id) {
+            return;
+        }
         let session_hooks = game_context.session_hooks();
         let persona = if participant_id < 0 {
             session_hooks.bot_persona(participant_id)

@@ -37,6 +37,15 @@ impl DatabaseSessionHooks {
     }
 }
 
+pub fn to_sim_rating_ref(resolved: StoredRatingRef) -> RatingRef {
+    RatingRef {
+        participant_id: resolved.participant_id,
+        storage_id: resolved.storage_id,
+        bot: resolved.bot,
+        rating: resolved.rating,
+    }
+}
+
 fn stored(rating_ref: RatingRef) -> StoredRatingRef {
     StoredRatingRef {
         participant_id: rating_ref.participant_id,
@@ -48,16 +57,11 @@ fn stored(rating_ref: RatingRef) -> StoredRatingRef {
 
 impl SessionHooks for DatabaseSessionHooks {
     fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef {
-        let resolved = self
-            .store
-            .resolve_rating_ref(participant_id)
-            .unwrap_or_else(|error| panic!("{error}"));
-        RatingRef {
-            participant_id: resolved.participant_id,
-            storage_id: resolved.storage_id,
-            bot: resolved.bot,
-            rating: resolved.rating,
-        }
+        to_sim_rating_ref(
+            self.store
+                .resolve_rating_ref(participant_id)
+                .unwrap_or_else(|error| panic!("{error}")),
+        )
     }
 
     fn persist_after_game_end(&self, persistence: GameEndPersistence) {

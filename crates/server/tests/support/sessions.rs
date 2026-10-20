@@ -151,6 +151,7 @@ pub fn fixture_with_executor(
         frames.clone(),
         DeckService::new(store.clone()),
         Arc::new(NoMagics),
+        store.clone(),
         GameMapProperties {
             selection: Selection::River,
         },

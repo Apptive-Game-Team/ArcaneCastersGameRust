@@ -26,6 +26,7 @@ use crate::game::service::card_deck::CardDeck;
 use crate::game::service::game_action_queue::GameActionSender;
 use crate::game::service::game_context::GameContext;
 use crate::game::service::game_loop::GameLoopHandle;
+use crate::game::service::mmr_service::RatingRef;
 use crate::game::service::word_online_loop::WordOnlineLoop;
 use crate::game::util::deck_seed_deriver;
 use crate::game::util::random::{JavaRandom, RandomGenerator};
@@ -122,6 +123,9 @@ pub struct SessionObject {
     // admin server edits bot_personas directly, so a shared cache would go stale.
     bot_personas: RwLock<HashMap<i64, BotPersona>>,
     novice_progresses: RwLock<HashMap<i64, f64>>,
+    // Each side's rating, read on the request thread together with the takeover information so
+    // the loop's init does not wait on the database. Absent when the creator did not read it.
+    ratings_at_start: RwLock<HashMap<i64, RatingRef>>,
     // Wired by GameLoop::initialize_loop. A session with no registry has no spectators.
     spectator_subscription_registry: RwLock<Option<Arc<dyn SpectatorSubscriptionRegistry>>>,
     // Magic ids each human user owns, read once on the request thread when the session is created
@@ -213,6 +217,7 @@ impl SessionObject {
             game_loop: OnceLock::new(),
             bot_personas: RwLock::new(HashMap::new()),
             novice_progresses: RwLock::new(HashMap::new()),
+            ratings_at_start: RwLock::new(HashMap::new()),
             spectator_subscription_registry: RwLock::new(None),
             owned_magic_ids_by_user: RwLock::new(HashMap::new()),
         })
@@ -361,6 +366,33 @@ impl SessionObject {
             .get(&participant_id)
             .copied()
             .unwrap_or(1.0)
+    }
+
+    /// Whether the takeover information for that participant was already loaded, so the loop's
+    /// init does not read it a second time.
+    pub fn has_takeover_info(&self, participant_id: i64) -> bool {
+        self.novice_progresses
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(&participant_id)
+    }
+
+    // ---- ratings ----
+
+    pub fn put_rating_at_start(&self, participant_id: i64, rating: RatingRef) {
+        self.ratings_at_start
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, rating);
+    }
+
+    /// The rating read for that participant at session creation, if the creator read one.
+    pub fn get_rating_at_start(&self, participant_id: i64) -> Option<RatingRef> {
+        self.ratings_at_start
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .copied()
     }
 
     // ---- the loop ----

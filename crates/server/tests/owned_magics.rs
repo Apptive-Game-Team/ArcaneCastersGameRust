@@ -49,10 +49,12 @@ fn magics() -> Arc<RecordingMagics> {
 #[test]
 fn human_users_are_loaded_once_and_bots_are_skipped() {
     let catalog = magics();
+    let store = FakeGameStore::new();
     let factory = SessionObjectFactory::new(
         Arc::new(RecordingFrames::default()),
-        DeckService::new(FakeGameStore::new()),
+        DeckService::new(store.clone()),
         catalog.clone(),
+        store,
         GameMapProperties {
             selection: Selection::Grassland,
         },
