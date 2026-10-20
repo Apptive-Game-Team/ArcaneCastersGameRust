@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use sqlx::PgPool;
 use tokio::runtime::Handle;
+use tracing::error;
 
 use crate::error::DataResult;
 
@@ -48,18 +49,67 @@ impl TagRepository {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Reads every key the bots have already asked for again, then swaps the new maps in. Clearing
+    /// instead left the next bot think to refill them one round trip at a time. The new maps are
+    /// filled before any is swapped, so a failed reload keeps all the old values. For the admin
+    /// endpoint; must not be called from inside the async runtime.
     pub fn invalidate_cache(&self) {
-        let mut caches = self.caches();
-        caches.magic_tags.clear();
-        caches.prefab_tags.clear();
-        caches.game_object_tags.clear();
-        caches.counter_weight.clear();
+        if let Err(failure) = self.handle.block_on(self.reload()) {
+            error!("[Tag] reload failed, keeping the cached values: {failure}");
+        }
     }
 
-    pub async fn get_magic_tags(&self, magic_id: i64) -> DataResult<TagSet> {
-        if let Some(cached) = self.caches().magic_tags.get(&magic_id) {
-            return Ok(cached.clone());
+    async fn reload(&self) -> DataResult<()> {
+        let (magic_ids, game_object_names, prefab_names, counter_keys) = {
+            let caches = self.caches();
+            (
+                caches.magic_tags.keys().copied().collect::<Vec<_>>(),
+                caches.game_object_tags.keys().cloned().collect::<Vec<_>>(),
+                caches.prefab_tags.keys().cloned().collect::<Vec<_>>(),
+                caches.counter_weight.keys().cloned().collect::<Vec<_>>(),
+            )
+        };
+
+        let mut magic_tags = HashMap::new();
+        for magic_id in magic_ids {
+            magic_tags.insert(magic_id, self.load_magic_tags(magic_id).await?);
         }
+
+        let mut game_object_tags = HashMap::new();
+        for name in game_object_names {
+            let tags = self.load_game_object_tags(&name).await?;
+            game_object_tags.insert(name, tags);
+        }
+        let mut prefab_tags = HashMap::new();
+        for prefab_type_name in prefab_names {
+            let name = to_game_object_name(&prefab_type_name);
+            let tags = match game_object_tags.get(&name) {
+                Some(tags) => tags.clone(),
+                None => {
+                    let tags = self.load_game_object_tags(&name).await?;
+                    game_object_tags.insert(name, tags.clone());
+                    tags
+                }
+            };
+            prefab_tags.insert(prefab_type_name, tags);
+        }
+
+        let mut counter_weight = HashMap::new();
+        for key in counter_keys {
+            let weight = self.load_counter_weight(&key).await?;
+            counter_weight.insert(key, weight);
+        }
+
+        *self.caches() = Caches {
+            magic_tags,
+            prefab_tags,
+            game_object_tags,
+            counter_weight,
+        };
+        Ok(())
+    }
+
+    async fn load_magic_tags(&self, magic_id: i64) -> DataResult<TagSet> {
         let names: Vec<String> = sqlx::query_scalar(
             "SELECT t.name FROM magic_tags mt JOIN tags t ON t.id = mt.tag_id \
              WHERE mt.magic_id = $1",
@@ -67,15 +117,10 @@ impl TagRepository {
         .bind(magic_id)
         .fetch_all(&self.pool)
         .await?;
-        let tags = Arc::new(names.into_iter().collect::<BTreeSet<_>>());
-        self.caches().magic_tags.insert(magic_id, tags.clone());
-        Ok(tags)
+        Ok(Arc::new(names.into_iter().collect::<BTreeSet<_>>()))
     }
 
-    pub async fn get_game_object_tags(&self, game_object_name: &str) -> DataResult<TagSet> {
-        if let Some(cached) = self.caches().game_object_tags.get(game_object_name) {
-            return Ok(cached.clone());
-        }
+    async fn load_game_object_tags(&self, game_object_name: &str) -> DataResult<TagSet> {
         let names: Vec<String> = sqlx::query_scalar(
             "SELECT t.name FROM game_object_tags got \
              JOIN game_objects go ON go.id = got.game_object_id \
@@ -85,7 +130,39 @@ impl TagRepository {
         .bind(game_object_name)
         .fetch_all(&self.pool)
         .await?;
-        let tags = Arc::new(names.into_iter().collect::<BTreeSet<_>>());
+        Ok(Arc::new(names.into_iter().collect::<BTreeSet<_>>()))
+    }
+
+    async fn load_counter_weight(&self, key: &CounterWeightKey) -> DataResult<f64> {
+        let weight: Option<f64> = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(tcr.weight), 0)::float8 \
+             FROM tag_counter_rules tcr \
+             JOIN tags attacker ON attacker.id = tcr.attacker_tag_id \
+             JOIN tags target ON target.id = tcr.target_tag_id \
+             WHERE attacker.name = ANY($1) AND target.name = ANY($2)",
+        )
+        .bind(key.attacker_tags.iter().cloned().collect::<Vec<_>>())
+        .bind(key.target_tags.iter().cloned().collect::<Vec<_>>())
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
+        Ok(weight.unwrap_or(0.0))
+    }
+
+    pub async fn get_magic_tags(&self, magic_id: i64) -> DataResult<TagSet> {
+        if let Some(cached) = self.caches().magic_tags.get(&magic_id) {
+            return Ok(cached.clone());
+        }
+        let tags = self.load_magic_tags(magic_id).await?;
+        self.caches().magic_tags.insert(magic_id, tags.clone());
+        Ok(tags)
+    }
+
+    pub async fn get_game_object_tags(&self, game_object_name: &str) -> DataResult<TagSet> {
+        if let Some(cached) = self.caches().game_object_tags.get(game_object_name) {
+            return Ok(cached.clone());
+        }
+        let tags = self.load_game_object_tags(game_object_name).await?;
         self.caches()
             .game_object_tags
             .insert(game_object_name.to_string(), tags.clone());
@@ -129,19 +206,7 @@ impl TagRepository {
         if let Some(cached) = self.caches().counter_weight.get(&key) {
             return Ok(*cached);
         }
-        let weight: Option<f64> = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(tcr.weight), 0)::float8 \
-             FROM tag_counter_rules tcr \
-             JOIN tags attacker ON attacker.id = tcr.attacker_tag_id \
-             JOIN tags target ON target.id = tcr.target_tag_id \
-             WHERE attacker.name = ANY($1) AND target.name = ANY($2)",
-        )
-        .bind(key.attacker_tags.iter().cloned().collect::<Vec<_>>())
-        .bind(key.target_tags.iter().cloned().collect::<Vec<_>>())
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten();
-        let weight = weight.unwrap_or(0.0);
+        let weight = self.load_counter_weight(&key).await?;
         self.caches().counter_weight.insert(key, weight);
         Ok(weight)
     }
