@@ -22,6 +22,12 @@ pub const INVALID_MAGIC_ID: i64 = 0;
 pub trait MagicCatalog: Send + Sync {
     /// `getAllMagic()`: every `magics` row.
     fn get_all_magic(&self) -> Vec<MagicInfoDto>;
+    /// `getAllMagic()` for a reload: `None` when the table could not be read, so the parser keeps
+    /// the magics it already has instead of replacing them with an empty list. A catalog that
+    /// cannot fail leaves the default.
+    fn try_get_all_magic(&self) -> Option<Vec<MagicInfoDto>> {
+        Some(self.get_all_magic())
+    }
     /// `findUserMagicIds(userId)`: every magic id the user owns. Read once when a session is
     /// created (or when a debug user joins), on the request thread, never during a cast.
     fn find_user_magic_ids(&self, user_id: i64) -> Result<HashSet<i64>, MagicCatalogError>;
@@ -70,8 +76,11 @@ impl DatabaseMagicParser {
     }
 
     fn init(&self) {
+        let Some(rows) = self.catalog.try_get_all_magic() else {
+            return;
+        };
         let mut loaded = HashMap::new();
-        for magic_info_dto in self.catalog.get_all_magic() {
+        for magic_info_dto in rows {
             let name = magic_info_dto.name.unwrap_or_default();
             let Some(implementation) = self.registry.get_bean(&name) else {
                 warn!("[Magic:Loading] magic ({}) bean is not available", name);
@@ -108,8 +117,11 @@ impl DatabaseMagicParser {
         }
     }
 
+    /// Reloads now instead of leaving the map empty: an empty map is refilled by whichever
+    /// thread asks next, which is usually a loop thread. `init` swaps the new map in whole, and
+    /// a failed reload keeps the old one.
     pub fn invalidate_cache(&self) {
-        self.write_map().clear();
+        self.init();
     }
 
     /// `parseMagicForBot(String magicName)`.
@@ -225,8 +237,16 @@ mod tests {
     struct Catalog {
         loads: AtomicUsize,
         user_magic_reads: AtomicUsize,
+        failing: std::sync::atomic::AtomicBool,
     }
     impl MagicCatalog for Catalog {
+        fn try_get_all_magic(&self) -> Option<Vec<MagicInfoDto>> {
+            if self.failing.load(Ordering::SeqCst) {
+                self.loads.fetch_add(1, Ordering::SeqCst);
+                return None;
+            }
+            Some(self.get_all_magic())
+        }
         fn get_all_magic(&self) -> Vec<MagicInfoDto> {
             self.loads.fetch_add(1, Ordering::SeqCst);
             vec![
@@ -304,8 +324,19 @@ mod tests {
     }
 
     #[test]
-    fn invalidate_cache_reloads_on_the_next_lookup() {
+    fn invalidate_cache_reloads_before_the_next_lookup() {
         let (catalog, parser) = parser();
+        parser.invalidate_cache();
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
+        assert!(parser.get_magic(34).is_some());
+        assert_eq!(parser.get_all_magics().len(), 1);
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_failed_reload_keeps_the_magics_loaded_before() {
+        let (catalog, parser) = parser();
+        catalog.failing.store(true, Ordering::SeqCst);
         parser.invalidate_cache();
         assert!(parser.get_magic(34).is_some());
         assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
