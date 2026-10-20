@@ -33,6 +33,7 @@ pub trait GameStore: Send + Sync {
         left_user_id: i64,
         right_user_id: i64,
         outcome_left: ResultType,
+        rate_humans_against_bots: bool,
     ) -> DataResult<ResultMmr>;
 
     /// `resolveRatingRef`: the stored rating (1000 when there is none) with where it is stored.

@@ -136,6 +136,7 @@ impl GameStore for FakeGameStore {
         left_user_id: i64,
         right_user_id: i64,
         _outcome_left: ResultType,
+        _rate_humans_against_bots: bool,
     ) -> DataResult<ResultMmr> {
         self.call(format!(
             "update_match_result {left_user_id} {right_user_id}"

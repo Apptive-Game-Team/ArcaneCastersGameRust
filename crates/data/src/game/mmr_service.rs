@@ -49,14 +49,15 @@ pub fn compute_new_rating(old_rating: i16, opponent_rating: i16, score: f64) -> 
     java_round(updated) as i16
 }
 
-/// The ratings after a match. Bots (negative ids) move; in a match against a bot the human keeps
-/// their rating.
+/// The ratings after a match. Bots (negative ids) move. In a match against a bot the human keeps
+/// their rating unless `rate_humans_against_bots` (a ranked match the lobby filled with a bot).
 pub fn compute_match_ratings(
     rating_a: i16,
     rating_b: i16,
     bot_a: bool,
     bot_b: bool,
     outcome_a: ResultType,
+    rate_humans_against_bots: bool,
 ) -> (i16, i16) {
     let score_a = match outcome_a {
         ResultType::Win => 1.0,
@@ -66,13 +67,13 @@ pub fn compute_match_ratings(
     let score_b = 1.0 - score_a;
     let computed_a = compute_new_rating(rating_a, rating_b, score_a);
     let computed_b = compute_new_rating(rating_b, rating_a, score_b);
-    let bot_match = bot_a || bot_b;
-    let new_a = if bot_match && !bot_a {
+    let freeze_humans = (bot_a || bot_b) && !rate_humans_against_bots;
+    let new_a = if freeze_humans && !bot_a {
         rating_a
     } else {
         computed_a
     };
-    let new_b = if bot_match && !bot_b {
+    let new_b = if freeze_humans && !bot_b {
         rating_b
     } else {
         computed_b
@@ -100,18 +101,25 @@ pub async fn resolve_rating_ref<'e>(
 }
 
 /// Reads both ratings, computes, and writes, all in one transaction like the class-level
-/// `@Transactional` of `MmrService`. In a bot match only the bot side is written.
+/// `@Transactional` of `MmrService`.
 pub async fn update_match_result(
     pool: &PgPool,
     user_id_a: i64,
     user_id_b: i64,
     outcome_a: ResultType,
+    rate_humans_against_bots: bool,
 ) -> DataResult<ResultMmr> {
     let mut tx = pool.begin().await?;
     let ref_a = resolve_rating_ref(&mut *tx, user_id_a).await?;
     let ref_b = resolve_rating_ref(&mut *tx, user_id_b).await?;
-    let (new_a, new_b) =
-        compute_match_ratings(ref_a.rating, ref_b.rating, ref_a.bot, ref_b.bot, outcome_a);
+    let (new_a, new_b) = compute_match_ratings(
+        ref_a.rating,
+        ref_b.rating,
+        ref_a.bot,
+        ref_b.bot,
+        outcome_a,
+        rate_humans_against_bots,
+    );
 
     save_in(&mut tx, &ref_a, &ref_b, new_a, new_b).await?;
     tx.commit().await?;
@@ -134,6 +142,9 @@ pub async fn update_match_result(
 /// the rating read when the session started is still the stored one. A bot can play several
 /// sessions at once, so its rating is moved by the difference instead; writing the computed value
 /// would let the last of two overlapping matches erase the first one's change.
+///
+/// A human rating the result left unchanged is not written, which is how a practice match keeps
+/// the human's rating.
 pub async fn save_match_result(
     pool: &PgPool,
     ref_a: &RatingRef,
@@ -158,21 +169,18 @@ async fn save_in(
     new_a: i16,
     new_b: i16,
 ) -> DataResult<()> {
-    if ref_a.bot || ref_b.bot {
-        for (rating_ref, new_rating) in [(ref_a, new_a), (ref_b, new_b)] {
-            if rating_ref.bot {
-                user_repository::add_mmr(
-                    &mut *tx,
-                    rating_ref.storage_id,
-                    new_rating.wrapping_sub(rating_ref.rating),
-                    DEFAULT_MMR,
-                )
-                .await?;
-            }
+    for (rating_ref, new_rating) in [(ref_a, new_a), (ref_b, new_b)] {
+        if rating_ref.bot {
+            user_repository::add_mmr(
+                &mut *tx,
+                rating_ref.storage_id,
+                new_rating.wrapping_sub(rating_ref.rating),
+                DEFAULT_MMR,
+            )
+            .await?;
+        } else if new_rating != rating_ref.rating {
+            user_repository::set_mmr(&mut *tx, rating_ref.storage_id, new_rating).await?;
         }
-    } else {
-        user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
-        user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
     }
     Ok(())
 }
@@ -205,17 +213,23 @@ mod tests {
 
     #[test]
     fn human_keeps_rating_against_bot() {
-        let (a, b) = compute_match_ratings(1000, 1200, false, true, ResultType::Win);
+        let (a, b) = compute_match_ratings(1000, 1200, false, true, ResultType::Win, false);
         assert_eq!(a, 1000);
         assert_eq!(b, compute_new_rating(1200, 1000, 0.0));
-        let (a, b) = compute_match_ratings(1200, 1000, true, false, ResultType::Lose);
+        let (a, b) = compute_match_ratings(1200, 1000, true, false, ResultType::Lose, false);
         assert_eq!(a, compute_new_rating(1200, 1000, 0.0));
         assert_eq!(b, 1000);
     }
 
     #[test]
+    fn ranked_bot_match_moves_both() {
+        let (a, b) = compute_match_ratings(1000, 1000, false, true, ResultType::Win, true);
+        assert_eq!((a, b), (1010, 990));
+    }
+
+    #[test]
     fn human_vs_human_moves_both() {
-        let (a, b) = compute_match_ratings(1000, 1000, false, false, ResultType::Win);
+        let (a, b) = compute_match_ratings(1000, 1000, false, false, ResultType::Win, true);
         assert_eq!((a, b), (1010, 990));
     }
 }

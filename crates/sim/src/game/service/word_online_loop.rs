@@ -182,7 +182,7 @@ impl WordOnlineLoop {
     }
 
     /// Java's `WordOnlineLoop.init`: set up the context, spawn the field, and give each bot side
-    /// of a Practice match its agent.
+    /// of a Practice or PVP match its agent.
     pub fn default_init(
         game_loop: &mut GameLoop,
         session_object: Arc<SessionObject>,
@@ -191,7 +191,10 @@ impl WordOnlineLoop {
         let game_context = game_loop.get_game_context().clone();
         game_context.init(session_object.clone());
         game_loop.init(session_object.clone(), on_terminated);
-        if session_object.get_session_type() == SessionType::Practice {
+        if matches!(
+            session_object.get_session_type(),
+            SessionType::Practice | SessionType::PVP
+        ) {
             Self::initialize_bot_agents(&game_context, &session_object);
         }
     }
@@ -644,8 +647,16 @@ mod tests {
     }
 
     fn practice(left: i64, right: i64) -> (Rc<GameContext>, Rc<Agents>) {
+        session_of_type(SessionType::Practice, left, right)
+    }
+
+    fn session_of_type(
+        session_type: SessionType,
+        left: i64,
+        right: i64,
+    ) -> (Rc<GameContext>, Rc<Agents>) {
         let mut config = SessionConfig::new("s", left, right);
-        config.session_type = SessionType::Practice;
+        config.session_type = session_type;
         let session = SessionObject::new(config, Arc::new(RecordingSink::default()));
         let context = GameContext::for_test();
         let agents = Rc::new(Agents::default());
@@ -666,6 +677,12 @@ mod tests {
     #[test]
     fn a_practice_match_gives_the_bot_side_its_agent_with_the_opponents_progress() {
         let (_, agents) = practice(5, -9);
+        assert_eq!(*agents.sides.borrow(), [(Master::RightPlayer, -9, 0.5)]);
+    }
+
+    #[test]
+    fn a_pvp_match_filled_with_a_bot_gives_the_bot_side_its_agent() {
+        let (_, agents) = session_of_type(SessionType::PVP, 5, -9);
         assert_eq!(*agents.sides.borrow(), [(Master::RightPlayer, -9, 0.5)]);
     }
 

@@ -514,7 +514,12 @@ impl GameLoop {
             SessionType::PVP | SessionType::Practice
         );
         let mmr_dto = if rated {
-            compute_match_result(&left, &right, outcome_left)
+            compute_match_result(
+                &left,
+                &right,
+                outcome_left,
+                session_object.get_session_type() == SessionType::PVP,
+            )
         } else {
             ResultMmrDto {
                 last_left_mmr: left.rating,
@@ -892,9 +897,18 @@ mod tests {
         sink: Arc<RecordingSink>,
         session_type: SessionType,
     ) -> GameLoop {
+        initialized_loop_against(hooks, sink, session_type, 22)
+    }
+
+    fn initialized_loop_against(
+        hooks: Rc<RecordingHooks>,
+        sink: Arc<RecordingSink>,
+        session_type: SessionType,
+        right_id: i64,
+    ) -> GameLoop {
         let context = GameContext::for_test();
         let mut game_loop = GameLoop::new(GameLoopHandle::new(), context.clone(), hooks);
-        let mut config = SessionConfig::new("session-1", 11, 22);
+        let mut config = SessionConfig::new("session-1", 11, right_id);
         config.session_type = session_type;
         let session = SessionObject::new(config, sink);
         context.init(session.clone());
@@ -940,6 +954,47 @@ mod tests {
         let results = sink.sent_to("/game/session-1/frameInfos/11");
         assert_eq!(results[0]["newLeftPlayerMmr"], 1010);
         assert_eq!(hooks.marked_online(), [11, 22]);
+    }
+
+    // A ranked match the lobby filled with a bot rates the human as well; practice does not.
+    #[test]
+    fn a_pvp_match_against_a_bot_moves_the_human_rating() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let mut game_loop = initialized_loop_against(
+            hooks.clone(),
+            Arc::new(RecordingSink::default()),
+            SessionType::PVP,
+            -7,
+        );
+
+        game_loop.game_context.set_loser(Master::RightPlayer);
+        game_loop.handle_game_end();
+
+        let rated = hooks.rated_matches();
+        assert_eq!(
+            (rated[0].result.new_left_mmr, rated[0].result.new_right_mmr),
+            (1010, 990)
+        );
+    }
+
+    #[test]
+    fn a_practice_match_against_a_bot_keeps_the_human_rating() {
+        let hooks = Rc::new(RecordingHooks::default());
+        let mut game_loop = initialized_loop_against(
+            hooks.clone(),
+            Arc::new(RecordingSink::default()),
+            SessionType::Practice,
+            -7,
+        );
+
+        game_loop.game_context.set_loser(Master::RightPlayer);
+        game_loop.handle_game_end();
+
+        let rated = hooks.rated_matches();
+        assert_eq!(
+            (rated[0].result.new_left_mmr, rated[0].result.new_right_mmr),
+            (1000, 990)
+        );
     }
 
     #[test]
