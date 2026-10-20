@@ -10,7 +10,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use ac_data::auth::user_repository::NOVICE_PROGRESS_PER_WIN;
-use ac_data::bot::bot_persona::{BotBrainType, BotPersona, BotTemperament, BotTier, is_bot};
+use ac_data::bot::bot_persona::{
+    BotBrainType, BotPersona, BotTemperament, BotTier, is_bot, normalize_llm_model,
+};
 use ac_data::deck::deck_repository::CardsDto;
 use ac_data::game::mmr_service::{DEFAULT_MMR, ResultMmr, ResultType, compute_match_ratings};
 use ac_data::game::parameter_service::ParameterCache;
@@ -621,8 +623,7 @@ impl LocalDatabase {
 
     // ---- BotPersonaRepository ----
 
-    /// `findAll`, ordered by user id. The local schema has no `brain_type` column, so every
-    /// persona plays with the rule brain, as on the Java local server.
+    /// `findAll`, ordered by user id.
     pub fn find_all_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
         let tables = self.read();
         let mut personas = rows(&tables, "bot_personas")
@@ -630,6 +631,15 @@ impl LocalDatabase {
             .collect::<DataResult<Vec<_>>>()?;
         personas.sort_by_key(|persona| persona.user_id);
         Ok(personas)
+    }
+
+    /// Whether `provider` has an `llm_api_keys` row that is not marked unavailable. The table is
+    /// empty unless the static data carries it; a row with any `unavailable_until` counts as
+    /// unavailable, since the stored timestamp text is not compared with the clock.
+    pub fn has_available_llm_key(&self, provider: &str) -> bool {
+        rows(&self.read(), "llm_api_keys").any(|row| {
+            row.str("provider") == Some(provider) && row.cell("unavailable_until") == &Cell::Null
+        })
     }
 
     pub fn find_mmr_by_user_ids(&self, user_ids: &[i64]) -> HashMap<i64, i32> {
@@ -790,8 +800,8 @@ fn to_persona(row: &RowRef<'_>) -> DataResult<BotPersona> {
         enabled: row.bool("enabled").unwrap_or(true),
         hospitality: row.bool("hospitality").unwrap_or(false),
         temperament: BotTemperament::parse(row.str("temperament").unwrap_or_default())?,
-        brain_type: BotBrainType::Rule,
-        llm_model: None,
+        brain_type: BotBrainType::from_database(row.str("brain_type")),
+        llm_model: normalize_llm_model(row.str("llm_model")),
     })
 }
 

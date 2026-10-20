@@ -111,7 +111,7 @@ use ColumnDefault as D;
 use ColumnType::{BigInt, Boolean, Double, Integer, Real, SmallInt, Text, Timestamp};
 
 /// The tables and columns the game server reads during Practice and PVE matches, as of database
-/// V035, exactly as Java's `local/schema-local.sql` declares them. When a migration adds a
+/// V035 plus the LLM bot columns, exactly as Java's `local/schema-local.sql` declares them. When a migration adds a
 /// column the game reads, add it here too: the importer drops columns this list does not
 /// declare, with a warning.
 ///
@@ -265,6 +265,22 @@ pub const SCHEMA: &[TableSpec] = &[
             nullable("updated_at", Timestamp),
             defaulted("hospitality", Boolean, D::Bool(false)),
             defaulted("temperament", Text, D::Text("WARM")),
+            defaulted("brain_type", Text, D::Text("RULE")),
+            nullable("llm_model", Text),
+        ],
+    },
+    // Stays empty: provider keys are secrets and never leave the shared database. With no key
+    // and no LLM_KEY_SECRET every LLM persona plays with the rule brain. The table exists because
+    // the matchable persona rule checks it.
+    TableSpec {
+        name: "llm_api_keys",
+        columns: &[
+            required("provider", Text),
+            required("encrypted_key", Text),
+            required("key_hint", Text),
+            nullable("updated_at", Timestamp),
+            nullable("unavailable_until", Timestamp),
+            nullable("unavailable_reason", Text),
         ],
     },
     TableSpec {

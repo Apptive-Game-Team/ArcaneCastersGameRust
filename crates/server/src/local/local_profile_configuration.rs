@@ -22,6 +22,9 @@ pub const LOCAL_PROPERTIES: &[(&str, &str)] = &[
     ("BOT_AUTO_MATCH_ENABLED", "false"),
     ("ALERT_ENABLED", "false"),
     ("PLAYGROUND_ENABLED", "false"),
+    // Never read a provider key on the player's machine: every LLM persona plays with the rule
+    // brain locally.
+    ("LLM_KEY_SECRET", ""),
 ];
 
 pub fn local_configuration() -> Result<AppConfig, ConfigError> {
@@ -43,5 +46,6 @@ mod tests {
         assert!(config.datasource.url.is_none());
         assert!(config.account.url.is_none());
         assert!(config.discord_webhook_url.is_none());
+        assert!(!config.bot_llm.has_key_secret());
     }
 }

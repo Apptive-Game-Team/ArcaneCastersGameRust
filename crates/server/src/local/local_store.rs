@@ -123,11 +123,17 @@ impl GameStore for LocalDatabase {
         LocalDatabase::find_all_bot_personas(self)
     }
 
-    /// Enabled and not hospitality; every local persona has the rule brain.
+    /// Enabled, not hospitality, and either the rule brain or an LLM brain whose provider has an
+    /// available key row (`findMatchable`). The key table is empty locally, so only rule
+    /// personas are matchable.
     fn find_matchable_bot_personas(&self) -> DataResult<Vec<BotPersona>> {
         Ok(LocalDatabase::find_all_bot_personas(self)?
             .into_iter()
             .filter(|persona| persona.enabled && !persona.hospitality)
+            .filter(|persona| {
+                !persona.brain_type.uses_llm()
+                    || self.has_available_llm_key(persona.brain_type.as_str())
+            })
             .collect())
     }
 
@@ -167,7 +173,8 @@ impl GameStore for LocalDatabase {
         Err(unsupported("bot persona editing"))
     }
 
-    // The static data carries no LLM keys, so every persona plays with the rule brain.
+    // The local LLM_KEY_SECRET is empty, so no stored key could be decrypted: every LLM
+    // persona plays with the rule brain.
     fn find_llm_stored_key(&self, _provider: &str) -> DataResult<Option<StoredLlmKey>> {
         Ok(None)
     }
@@ -290,5 +297,45 @@ impl ScenarioMapTypes for LocalDatabase {
 impl PreviewInputSource for LocalDatabase {
     fn snapshot(&self) -> anyhow::Result<BTreeMap<String, f64>> {
         Ok(self.parameter_snapshot())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ac_data::bot::bot_persona::BotBrainType;
+    use serde_json::json;
+
+    use super::*;
+    use crate::local::local_static_data_importer::LocalStaticDataImporter;
+
+    // A static.json that carries the LLM bot columns imports, and an LLM persona without a key
+    // row is not matchable, as on the Java local server.
+    #[test]
+    fn llm_personas_import_and_only_rule_personas_are_matchable() {
+        let database = LocalDatabase::new(
+            LocalStaticDataImporter::import(&json!({
+                "schemaVersion": 1, "staticVersion": "v",
+                "tables": {
+                    "bot_personas": {
+                        "columns": ["user_id", "name", "brain_type", "llm_model"],
+                        "rows": [[-17, "rule", "RULE", null], [-18, "llm", "JEV", " jev-pro "]]
+                    },
+                    "llm_api_keys": {"columns": ["provider", "encrypted_key", "key_hint"], "rows": []}
+                }
+            }))
+            .unwrap(),
+        );
+
+        let personas = database.find_all_bot_personas().unwrap();
+        assert_eq!(personas[0].brain_type, BotBrainType::Jev);
+        assert_eq!(personas[0].llm_model.as_deref(), Some("jev-pro"));
+        assert_eq!(personas[1].brain_type, BotBrainType::Rule);
+        let matchable: Vec<i64> = database
+            .find_matchable_bot_personas()
+            .unwrap()
+            .iter()
+            .map(|persona| persona.user_id)
+            .collect();
+        assert_eq!(matchable, vec![-17]);
     }
 }
