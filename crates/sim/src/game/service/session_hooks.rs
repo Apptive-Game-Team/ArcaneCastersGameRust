@@ -5,6 +5,7 @@
 //! Every method is called on the session's loop thread, synchronously, as Java calls the
 //! services. A panic raised here is caught like any other frame failure.
 
+use crate::game::domain::bot::bot_persona::BotPersona;
 use crate::game::dto::Master;
 use crate::game::dto::result::result_mmr_dto::ResultMmrDto;
 use crate::game::dto::result::result_type::ResultType;
@@ -30,6 +31,10 @@ pub trait SessionHooks {
 
     /// `UserService.noviceProgress(userId)`: 0.5 to 1.0; bots and unknown users answer 1.0.
     fn novice_progress(&self, user_id: i64) -> f64;
+
+    /// `BotPersonaService.findByParticipantIdOrDefault(participantId)`: the persona of a bot
+    /// (negative id), or `BotPersona.DEFAULT` when there is none.
+    fn bot_persona(&self, participant_id: i64) -> BotPersona;
 
     /// `StatisticAspect` after a successful cast: `StatisticService.saveMagic(context, userId,
     /// magicId)`. `master` is the casting side, for implementations that key the statistics by
@@ -69,6 +74,10 @@ impl SessionHooks for NoSessionHooks {
         1.0
     }
 
+    fn bot_persona(&self, _participant_id: i64) -> BotPersona {
+        BotPersona::default_persona()
+    }
+
     fn save_magic(&self, _master: Master, _user_id: i64, _magic_id: i64) {}
 }
 
@@ -85,6 +94,8 @@ pub(crate) mod test_support {
         pub match_results: Cell<usize>,
         pub last_outcome: Cell<Option<ResultType>>,
         pub saved_magics: RefCell<Vec<(i64, i64)>>,
+        pub persona_lookups: RefCell<Vec<i64>>,
+        pub progress_lookups: RefCell<Vec<i64>>,
     }
 
     impl SessionHooks for RecordingHooks {
@@ -112,8 +123,17 @@ pub(crate) mod test_support {
             self.marked_online.borrow_mut().push(user_id);
         }
 
-        fn novice_progress(&self, _user_id: i64) -> f64 {
+        fn novice_progress(&self, user_id: i64) -> f64 {
+            self.progress_lookups.borrow_mut().push(user_id);
             0.5
+        }
+
+        fn bot_persona(&self, participant_id: i64) -> BotPersona {
+            self.persona_lookups.borrow_mut().push(participant_id);
+            BotPersona {
+                hospitality: true,
+                ..BotPersona::default_persona()
+            }
         }
 
         fn save_magic(&self, _master: Master, user_id: i64, magic_id: i64) {
