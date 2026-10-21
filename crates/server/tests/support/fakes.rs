@@ -11,7 +11,7 @@ use ac_data::bot::bot_persona::{
 };
 use ac_data::bot::llm_api_key_repository::StoredLlmKey;
 use ac_data::deck::deck_repository::CardsDto;
-use ac_data::game::mmr_service::{ResultMmr, ResultType};
+use ac_data::game::mmr_service::{RatingRef, ResultMmr, ResultType};
 use ac_data::server::server_repository::ServerState;
 use ac_data::statistic::game_result::{GameResult, GameSessionStatus, SessionType};
 use ac_data::{DataError, DataResult};
@@ -54,7 +54,10 @@ pub struct FakeGameStore {
     pub total_wins: Mutex<Vec<i64>>,
     pub novice_advanced: Mutex<Vec<i64>>,
     pub scenarios_finished: Mutex<Vec<(i64, Option<i64>)>>,
-    pub match_results: Mutex<Vec<(i64, i64, ResultType)>>,
+    /// `(left id, right id, new left rating, new right rating)` of every `save_match_result`.
+    pub match_results: Mutex<Vec<(i64, i64, i16, i16)>>,
+    pub rating_reads: Mutex<Vec<i64>>,
+    pub fail_rating_save: AtomicBool,
     pub personas: Mutex<Vec<BotPersona>>,
     /// `users.mmr` rows; a user id missing here has no row.
     pub mmr: Mutex<HashMap<i64, i32>>,
@@ -132,19 +135,50 @@ impl GameStore for FakeGameStore {
         &self,
         left_user_id: i64,
         right_user_id: i64,
-        outcome_left: ResultType,
+        _outcome_left: ResultType,
     ) -> DataResult<ResultMmr> {
-        self.call("update_match_result");
-        self.match_results
-            .lock()
-            .unwrap()
-            .push((left_user_id, right_user_id, outcome_left));
+        self.call(format!(
+            "update_match_result {left_user_id} {right_user_id}"
+        ));
         Ok(ResultMmr {
             rating_a: 1000,
             rating_b: 1000,
             new_a: 1010,
             new_b: 990,
         })
+    }
+
+    fn resolve_rating_ref(&self, participant_id: i64) -> DataResult<RatingRef> {
+        self.call(format!("resolve_rating_ref {participant_id}"));
+        self.rating_reads.lock().unwrap().push(participant_id);
+        Ok(RatingRef {
+            participant_id,
+            storage_id: participant_id,
+            bot: participant_id < 0,
+            rating: 1000,
+        })
+    }
+
+    fn save_match_result(
+        &self,
+        left: RatingRef,
+        right: RatingRef,
+        new_left: i16,
+        new_right: i16,
+    ) -> DataResult<()> {
+        self.call("save_match_result");
+        if self.fail_rating_save.load(Ordering::SeqCst) {
+            return Err(ac_data::DataError::InvalidArgument(
+                "the rating save failed".to_string(),
+            ));
+        }
+        self.match_results.lock().unwrap().push((
+            left.participant_id,
+            right.participant_id,
+            new_left,
+            new_right,
+        ));
+        Ok(())
     }
 
     fn mark_online(&self, user_id: i64) -> DataResult<()> {
@@ -449,8 +483,14 @@ impl MagicCatalog for NoMagics {
         Vec::new()
     }
 
-    fn exist_user_magic(&self, _user_id: i64, _magic_id: i64) -> bool {
-        true
+    fn find_user_magic_ids(
+        &self,
+        _user_id: i64,
+    ) -> Result<
+        std::collections::HashSet<i64>,
+        ac_sim::game::domain::magic::parser::database_magic_parser::MagicCatalogError,
+    > {
+        Ok(std::collections::HashSet::new())
     }
 }
 

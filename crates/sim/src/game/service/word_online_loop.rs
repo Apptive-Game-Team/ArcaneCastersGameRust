@@ -26,6 +26,7 @@ use super::system::game_system::GameSystem;
 use super::system::late_update_system::LateUpdateSystem;
 use super::system::physic_system::PhysicSystem;
 use super::system::sync_frame_data_system::SyncFrameDataSystem;
+use crate::game::domain::bot::bot_persona::BotPersona;
 use crate::game::domain::session_object::SessionObject;
 use crate::game::domain::session_type::SessionType;
 use crate::game::dto::Master;
@@ -191,9 +192,53 @@ impl WordOnlineLoop {
         let game_context = game_loop.get_game_context().clone();
         game_context.init(session_object.clone());
         game_loop.init(session_object.clone(), on_terminated);
+        // A human can be swapped for a bot on the loop thread at any time (ping timeout), and the
+        // match end reads the bot persona there too. Both lookups hit the database, so they are
+        // done here, before the first frame, and kept on the session.
+        // Playground sessions never touch user data and close their ping checker, so nothing
+        // takes over.
+        if session_object.get_session_type() != SessionType::Playground {
+            Self::load_bot_takeover_info(&game_context, &session_object);
+        }
         if session_object.get_session_type() == SessionType::Practice {
             Self::initialize_bot_agents(&game_context, &session_object);
         }
+    }
+
+    pub fn load_bot_takeover_info(game_context: &GameContext, session_object: &SessionObject) {
+        Self::load_participant_takeover_info(
+            game_context,
+            session_object,
+            session_object.get_left_user_id(),
+        );
+        Self::load_participant_takeover_info(
+            game_context,
+            session_object,
+            session_object.get_right_user_id(),
+        );
+    }
+
+    fn load_participant_takeover_info(
+        game_context: &GameContext,
+        session_object: &SessionObject,
+        participant_id: i64,
+    ) {
+        // The session creator reads this on the request thread, all at once; read it here only
+        // for a session created without it.
+        if session_object.has_takeover_info(participant_id) {
+            return;
+        }
+        let session_hooks = game_context.session_hooks();
+        let persona = if participant_id < 0 {
+            session_hooks.bot_persona(participant_id)
+        } else {
+            BotPersona::default_persona()
+        };
+        session_object.put_bot_persona(participant_id, persona);
+        session_object.put_novice_progress(
+            participant_id,
+            session_hooks.novice_progress(participant_id),
+        );
     }
 
     fn initialize_bot_agents(game_context: &GameContext, session_object: &SessionObject) {
@@ -224,25 +269,21 @@ impl WordOnlineLoop {
         let Some(bot_control) = game_context.get_bot_control() else {
             return;
         };
-        let opponent_novice_progress =
-            Self::opponent_novice_progress(game_context, session_object, side);
+        let opponent_novice_progress = Self::opponent_novice_progress(session_object, side);
         bot_control.new_bot_agent(game_context, side, participant_id, opponent_novice_progress);
     }
 
-    /// How far the human on the other side is through the tutorial. The hospitality bot holds
+    /// How far the human on the other side is through the tutorial, as loaded at session
+    /// creation. The hospitality bot holds
     /// back by exactly this much, so it is read per session rather than stored on the persona -
     /// the same bot faces players at different points and must not treat them alike.
-    fn opponent_novice_progress(
-        game_context: &GameContext,
-        session_object: &SessionObject,
-        bot_side: Master,
-    ) -> f64 {
+    fn opponent_novice_progress(session_object: &SessionObject, bot_side: Master) -> f64 {
         let opponent_id = if bot_side == Master::LeftPlayer {
             session_object.get_right_user_id()
         } else {
             session_object.get_left_user_id()
         };
-        game_context.session_hooks().novice_progress(opponent_id)
+        session_object.get_novice_progress(opponent_id)
     }
 
     /// Whether a bot plays that side (`getBotAgent(side) != null`).
@@ -415,7 +456,6 @@ mod tests {
     use super::*;
     use crate::game::domain::session_object::SessionConfig;
     use crate::game::domain::session_object::test_support::RecordingSink;
-    use crate::game::dto::result::result_type::ResultType;
     use crate::game::service::game_loop::GameLoopHandle;
     use crate::game::service::game_timer::{Clock, GameTimer};
     use crate::game::service::session_hooks::test_support::RecordingHooks;
@@ -525,8 +565,13 @@ mod tests {
         f.update(TICK_RATE + 2);
         assert_eq!(result_checker.get_loser(), Some(Master::LeftPlayer));
         assert_eq!(f.sink.count_of_type("result"), 2);
-        assert_eq!(f.hooks.match_results.get(), 1);
-        assert_eq!(f.hooks.last_outcome.get(), Some(ResultType::Lose));
+        let rated = f.hooks.rated_matches();
+        assert_eq!(rated.len(), 1);
+        // the left player lost at equal ratings
+        assert_eq!(
+            (rated[0].result.new_left_mmr, rated[0].result.new_right_mmr),
+            (990, 1010)
+        );
         assert_eq!(f.late_updates.get(), (TICK_RATE + 2) as usize);
         assert!(f.word_online_loop.base().handle().is_stop_requested());
     }
@@ -640,23 +685,63 @@ mod tests {
     }
 
     fn practice(left: i64, right: i64) -> (Rc<GameContext>, Rc<Agents>) {
+        let (context, agents, _, _) = practice_with_hooks(left, right);
+        (context, agents)
+    }
+
+    fn practice_with_hooks(
+        left: i64,
+        right: i64,
+    ) -> (
+        Rc<GameContext>,
+        Rc<Agents>,
+        Rc<RecordingHooks>,
+        Arc<SessionObject>,
+    ) {
         let mut config = SessionConfig::new("s", left, right);
         config.session_type = SessionType::Practice;
         let session = SessionObject::new(config, Arc::new(RecordingSink::default()));
         let context = GameContext::for_test();
         let agents = Rc::new(Agents::default());
         context.set_bot_control(Some(agents.clone()));
+        let hooks = Rc::new(RecordingHooks::default());
         let mut word_online_loop = WordOnlineLoop::standard(
-            GameLoop::new(
-                GameLoopHandle::new(),
-                context.clone(),
-                Rc::new(RecordingHooks::default()),
-            ),
+            GameLoop::new(GameLoopHandle::new(), context.clone(), hooks.clone()),
             Box::new(NoBotSystem),
             Box::new(PvpLoopHooks),
         );
-        word_online_loop.init(session, None);
-        (context, agents)
+        word_online_loop.init(session.clone(), None);
+        (context, agents, hooks, session)
+    }
+
+    #[test]
+    fn init_loads_both_participants_and_takeover_makes_no_database_call() {
+        let (context, agents, hooks, session) = practice_with_hooks(5, -9);
+
+        assert!(session.get_bot_persona(-9).hospitality);
+        assert!(!session.get_bot_persona(5).hospitality);
+        assert_eq!(session.get_novice_progress(5), 0.5);
+        // only the bot is looked up as a persona; both sides are read for tutorial progress
+        assert_eq!(*hooks.persona_lookups.borrow(), [-9]);
+        assert_eq!(*hooks.progress_lookups.borrow(), [5, -9]);
+
+        hooks.persona_lookups.borrow_mut().clear();
+        hooks.progress_lookups.borrow_mut().clear();
+        WordOnlineLoop::activate_bot_for_user(&context, 5);
+
+        assert_eq!(agents.sides.borrow().len(), 2);
+        assert!(hooks.persona_lookups.borrow().is_empty());
+        assert!(hooks.progress_lookups.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_unloaded_session_answers_the_defaults() {
+        let session = SessionObject::new(
+            SessionConfig::new("s", 5, -9),
+            Arc::new(RecordingSink::default()),
+        );
+        assert_eq!(session.get_bot_persona(-9), BotPersona::default_persona());
+        assert_eq!(session.get_novice_progress(5), 1.0);
     }
 
     #[test]

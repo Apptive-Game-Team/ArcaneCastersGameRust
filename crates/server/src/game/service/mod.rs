@@ -2,5 +2,6 @@
 
 pub mod bot;
 pub mod cache_invalidation;
+pub mod end_persistence;
 pub mod parameter_service;
 pub mod session_hooks;

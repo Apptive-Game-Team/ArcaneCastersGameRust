@@ -156,6 +156,13 @@ impl DebugService {
             request.user_id, request.side
         );
         let user_id = request.user_id;
+        if user_id > 0 {
+            let magic_ids = self
+                .magic_repository
+                .find_user_magic_ids(user_id)
+                .map_err(AppError::internal)?;
+            session.set_owned_magic_ids(user_id, magic_ids);
+        }
         match request.side {
             Some(WireMaster::LeftPlayer) => {
                 info!("left");

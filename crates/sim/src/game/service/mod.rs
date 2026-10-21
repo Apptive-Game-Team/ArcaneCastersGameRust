@@ -9,6 +9,7 @@ pub mod game_loop;
 pub mod game_timer;
 pub mod magic_input_handler;
 pub mod mana_charger;
+pub mod mmr_service;
 pub mod objects_info_dto_builder;
 pub mod pve;
 pub mod pve_loop;

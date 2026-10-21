@@ -6,6 +6,7 @@
 //! never interleave with a frame.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use tracing::{trace, warn};
@@ -36,14 +37,24 @@ pub const MAP_MAX_Z: f32 = 10.0;
 /// database-backed parser.
 pub trait MagicLookup {
     /// `parseMagic(userId, magicId)`: the magic, refused when the user does not own it.
-    fn parse_magic(&self, user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>>;
+    fn parse_magic(
+        &self,
+        user_id: i64,
+        magic_id: i64,
+        owned_magic_ids: &HashSet<i64>,
+    ) -> Option<Arc<BoundMagic>>;
     /// `getMagic(magicId)`.
     fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>>;
 }
 
 impl MagicLookup for DatabaseMagicParser {
-    fn parse_magic(&self, user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
-        MagicParser::parse_magic(self, user_id, magic_id)
+    fn parse_magic(
+        &self,
+        user_id: i64,
+        magic_id: i64,
+        owned_magic_ids: &HashSet<i64>,
+    ) -> Option<Arc<BoundMagic>> {
+        MagicParser::parse_magic(self, user_id, magic_id, owned_magic_ids)
     }
 
     fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {
@@ -156,7 +167,14 @@ impl MagicInputHandler {
             );
         }
 
-        let Some(magic) = self.magic_parser.parse_magic(user_id, magic_id) else {
+        let owned_magic_ids = game_context
+            .get_session_object()
+            .map(|session_object| session_object.get_owned_magic_ids(user_id))
+            .unwrap_or_default();
+        let Some(magic) = self
+            .magic_parser
+            .parse_magic(user_id, magic_id, &owned_magic_ids)
+        else {
             // The card names a magic the server does not know or the player does not own.
             // Nothing can be priced, so the card is discarded to the bottom of the deck free of
             // charge.
@@ -550,6 +568,8 @@ mod tests {
     struct Parser {
         magic: Arc<RecordingMagic>,
         lookups: AtomicUsize,
+        // The owned set each parse_magic call received.
+        owned_seen: std::sync::Mutex<Vec<HashSet<i64>>>,
     }
 
     impl Parser {
@@ -564,7 +584,16 @@ mod tests {
     }
 
     impl MagicLookup for Parser {
-        fn parse_magic(&self, _user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
+        fn parse_magic(
+            &self,
+            _user_id: i64,
+            magic_id: i64,
+            owned_magic_ids: &HashSet<i64>,
+        ) -> Option<Arc<BoundMagic>> {
+            self.owned_seen
+                .lock()
+                .unwrap()
+                .push(owned_magic_ids.clone());
             self.get_magic(magic_id)
         }
         fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {
@@ -709,6 +738,33 @@ mod tests {
         assert_rejected(&response, -1);
         assert_eq!(f.mana(), 50);
         assert!(f.parser.magic.runs.lock().unwrap().is_empty());
+    }
+
+    // ---- owned magics are read from the session object, not the database ----
+
+    #[test]
+    fn hands_the_parser_the_owned_magic_ids_stored_on_the_session_object() {
+        let f = fixture();
+        f.context
+            .get_session_object()
+            .unwrap()
+            .set_owned_magic_ids(1, HashSet::from([LEAFAIR_ID]));
+
+        f.use_magic(LEAFAIR_ID, Some(Vector3::new(9.0, 0.0, 5.0)));
+
+        assert_eq!(
+            *f.parser.owned_seen.lock().unwrap(),
+            [HashSet::from([LEAFAIR_ID])]
+        );
+    }
+
+    #[test]
+    fn a_user_whose_owned_magics_were_never_loaded_owns_nothing() {
+        let f = fixture();
+
+        f.use_magic(LEAFAIR_ID, Some(Vector3::new(9.0, 0.0, 5.0)));
+
+        assert_eq!(*f.parser.owned_seen.lock().unwrap(), [HashSet::new()]);
     }
 
     // ---- MagicInputHandlerParameterKeyTest ----

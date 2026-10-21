@@ -153,6 +153,8 @@ impl GameServer {
         let session_object_factory = SessionObjectFactory::new(
             frame_sink,
             DeckService::new(store.clone()),
+            magic_catalog.clone(),
+            store.clone(),
             to_sim_map_properties(&config.game_map),
             scenario_maps,
         );
@@ -302,6 +304,10 @@ impl GameServer {
     pub async fn stop(&self) {
         let tracker = self.tracker.clone();
         let _ = tokio::task::spawn_blocking(move || tracker.on_destroy()).await;
+        // Lifecycle beans stop before the data source goes: the match end writes still pending
+        // drain while the database and the lobby client are alive.
+        let teardown = self.session_service.teardown_executor().clone();
+        let _ = tokio::task::spawn_blocking(move || teardown.stop()).await;
         self.preview_service.close();
         self.bot_thread_pool.shutdown();
         self.bot_decision_source_factory.shutdown();

@@ -5,8 +5,10 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 
 use crate::error::{DataError, DataResult};
 
-/// The server runs on 1 GB hosts, so the pool stays small.
-const MAX_CONNECTIONS: u32 = 5;
+/// Java's Hikari default. Session creation sends about ten reads at once, and from the US host
+/// each one waits a 190 ms round trip, so a smaller pool turns them back into a queue. An idle
+/// connection costs the game host tens of kilobytes.
+const MAX_CONNECTIONS: u32 = 10;
 
 /// A parsed `jdbc:postgresql://host:port/database?key=value` URL.
 #[derive(Debug, Clone, PartialEq, Eq)]

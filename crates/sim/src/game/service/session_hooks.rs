@@ -5,31 +5,45 @@
 //! Every method is called on the session's loop thread, synchronously, as Java calls the
 //! services. A panic raised here is caught like any other frame failure.
 
+use crate::game::domain::bot::bot_persona::BotPersona;
 use crate::game::dto::Master;
 use crate::game::dto::result::result_mmr_dto::ResultMmrDto;
-use crate::game::dto::result::result_type::ResultType;
 
-pub const DEFAULT_MMR: i16 = 1000;
+pub use super::mmr_service::{DEFAULT_MMR, RatingRef};
+
+/// A rated match whose result has been decided and broadcast but not stored yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RatedMatch {
+    pub left: RatingRef,
+    pub right: RatingRef,
+    pub result: ResultMmrDto,
+}
+
+/// The database writes that follow the result broadcast (Java's `persistAfterGameEnd` steps), in
+/// the order they must run: the rating save, then `markOnline` for each id.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameEndPersistence {
+    pub rated_match: Option<RatedMatch>,
+    pub mark_online: Vec<i64>,
+}
 
 pub trait SessionHooks {
-    /// `MmrService.fetchRating(participantId)`: the stored rating, or 1000 when there is none.
-    fn fetch_rating(&self, participant_id: i64) -> i16;
+    /// `MmrService.resolveRatingRef(participantId)`: the stored rating, or 1000 when there is
+    /// none. `GameLoop.init` calls it once per side; the loop thread never calls it at match end.
+    fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef;
 
-    /// `MmrService.updateMatchResult(leftId, rightId, outcomeLeft)`: computes and stores both
-    /// new ratings and returns the old and new values.
-    fn update_match_result(
-        &self,
-        left_user_id: i64,
-        right_user_id: i64,
-        outcome_left: ResultType,
-    ) -> ResultMmrDto;
-
-    /// `UserService.markOnline(userId)`. Bots (negative ids) are skipped by the implementation,
-    /// as Java's service skips them.
-    fn mark_online(&self, user_id: i64);
+    /// `GameLoop.persistAfterGameEnd`: hands the writes that follow the result broadcast to the
+    /// teardown executor, so the loop thread does not wait on them. Each write catches its own
+    /// failure so the ones after it still run. `UserService.markOnline` skips bots (negative
+    /// ids), as Java's service does.
+    fn persist_after_game_end(&self, persistence: GameEndPersistence);
 
     /// `UserService.noviceProgress(userId)`: 0.5 to 1.0; bots and unknown users answer 1.0.
     fn novice_progress(&self, user_id: i64) -> f64;
+
+    /// `BotPersonaService.findByParticipantIdOrDefault(participantId)`: the persona of a bot
+    /// (negative id), or `BotPersona.DEFAULT` when there is none.
+    fn bot_persona(&self, participant_id: i64) -> BotPersona;
 
     /// `StatisticAspect` after a successful cast: `StatisticService.saveMagic(context, userId,
     /// magicId)`. `master` is the casting side, for implementations that key the statistics by
@@ -43,30 +57,23 @@ pub trait SessionHooks {
 pub struct NoSessionHooks;
 
 impl SessionHooks for NoSessionHooks {
-    fn fetch_rating(&self, _participant_id: i64) -> i16 {
-        DEFAULT_MMR
-    }
-
-    fn update_match_result(
-        &self,
-        left_user_id: i64,
-        right_user_id: i64,
-        _outcome_left: ResultType,
-    ) -> ResultMmrDto {
-        let left = self.fetch_rating(left_user_id);
-        let right = self.fetch_rating(right_user_id);
-        ResultMmrDto {
-            last_left_mmr: left,
-            last_right_mmr: right,
-            new_left_mmr: left,
-            new_right_mmr: right,
+    fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef {
+        RatingRef {
+            participant_id,
+            storage_id: participant_id,
+            bot: participant_id < 0,
+            rating: DEFAULT_MMR,
         }
     }
 
-    fn mark_online(&self, _user_id: i64) {}
+    fn persist_after_game_end(&self, _persistence: GameEndPersistence) {}
 
     fn novice_progress(&self, _user_id: i64) -> f64 {
         1.0
+    }
+
+    fn bot_persona(&self, _participant_id: i64) -> BotPersona {
+        BotPersona::default_persona()
     }
 
     fn save_magic(&self, _master: Master, _user_id: i64, _magic_id: i64) {}
@@ -74,46 +81,70 @@ impl SessionHooks for NoSessionHooks {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
+    use std::sync::Arc;
 
     use super::*;
+    use crate::game::domain::session_object::test_support::RecordingSink;
 
     /// Records what the loop asked of the database (the Java tests verify the mocked services).
-    #[derive(Debug, Default)]
+    #[derive(Default)]
     pub struct RecordingHooks {
-        pub marked_online: RefCell<Vec<i64>>,
-        pub match_results: Cell<usize>,
-        pub last_outcome: Cell<Option<ResultType>>,
+        pub resolved: RefCell<Vec<i64>>,
+        pub persisted: RefCell<Vec<GameEndPersistence>>,
+        /// The number of `result` messages already sent each time `persist_after_game_end` ran,
+        /// so a test can tell that the broadcast came first.
+        pub results_sent_before_persist: RefCell<Vec<usize>>,
+        pub sink: RefCell<Option<Arc<RecordingSink>>>,
         pub saved_magics: RefCell<Vec<(i64, i64)>>,
+        pub persona_lookups: RefCell<Vec<i64>>,
+        pub progress_lookups: RefCell<Vec<i64>>,
+    }
+
+    impl RecordingHooks {
+        pub fn marked_online(&self) -> Vec<i64> {
+            self.persisted
+                .borrow()
+                .iter()
+                .flat_map(|persistence| persistence.mark_online.clone())
+                .collect()
+        }
+
+        pub fn rated_matches(&self) -> Vec<RatedMatch> {
+            self.persisted
+                .borrow()
+                .iter()
+                .filter_map(|persistence| persistence.rated_match)
+                .collect()
+        }
     }
 
     impl SessionHooks for RecordingHooks {
-        fn fetch_rating(&self, _participant_id: i64) -> i16 {
-            DEFAULT_MMR
+        fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef {
+            self.resolved.borrow_mut().push(participant_id);
+            NoSessionHooks.resolve_rating_ref(participant_id)
         }
 
-        fn update_match_result(
-            &self,
-            _left_user_id: i64,
-            _right_user_id: i64,
-            outcome_left: ResultType,
-        ) -> ResultMmrDto {
-            self.match_results.set(self.match_results.get() + 1);
-            self.last_outcome.set(Some(outcome_left));
-            ResultMmrDto {
-                last_left_mmr: 0,
-                last_right_mmr: 0,
-                new_left_mmr: 0,
-                new_right_mmr: 0,
+        fn persist_after_game_end(&self, persistence: GameEndPersistence) {
+            if let Some(sink) = self.sink.borrow().as_ref() {
+                self.results_sent_before_persist
+                    .borrow_mut()
+                    .push(sink.count_of_type("result"));
             }
+            self.persisted.borrow_mut().push(persistence);
         }
 
-        fn mark_online(&self, user_id: i64) {
-            self.marked_online.borrow_mut().push(user_id);
-        }
-
-        fn novice_progress(&self, _user_id: i64) -> f64 {
+        fn novice_progress(&self, user_id: i64) -> f64 {
+            self.progress_lookups.borrow_mut().push(user_id);
             0.5
+        }
+
+        fn bot_persona(&self, participant_id: i64) -> BotPersona {
+            self.persona_lookups.borrow_mut().push(participant_id);
+            BotPersona {
+                hospitality: true,
+                ..BotPersona::default_persona()
+            }
         }
 
         fn save_magic(&self, _master: Master, user_id: i64, magic_id: i64) {
