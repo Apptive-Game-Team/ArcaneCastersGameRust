@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Packs the server bundle the desktop client downloads and runs as its child process.
+
+Root plan, local hosting contracts, section 4. One zip per platform, the same file names the Java
+server's localServerDist task produces:
+
+  local-server-{platform}.zip
+    local-server/
+      VERSION       the game server version, one line
+      ac-game       the native server (ac-game.exe on Windows); no JRE is needed
+  local-server-{platform}.zip.sha256   the zip's sha256 as one line of hex
+
+The client starts local-server/ac-game --spring.profiles.active=local with local-server/ as its
+working directory, where the Java bundle ran jre/bin/java -jar local-server.jar.
+
+  tools/local-server-dist/package.py --platform linux-x64 \
+      --binary target/release/ac-game --out target/local-server
+"""
+
+import argparse
+import hashlib
+import pathlib
+import sys
+import tomllib
+import zipfile
+
+PLATFORMS = ("windows-x64", "macos-x64", "macos-arm64", "linux-x64")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+# Fixed entry times, so the same binary always gives the same zip.
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+def workspace_version() -> str:
+    with open(ROOT / "Cargo.toml", "rb") as manifest:
+        return tomllib.load(manifest)["workspace"]["package"]["version"]
+
+
+def entry(name: str, mode: int) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(name, ZIP_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    # Unix permissions in the high bits, so an unzip that honours them keeps ac-game executable.
+    info.external_attr = (0o100000 | mode) << 16
+    info.create_system = 3
+    return info
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--platform", choices=PLATFORMS, required=True)
+    parser.add_argument("--binary", type=pathlib.Path, required=True)
+    parser.add_argument("--out", type=pathlib.Path, required=True)
+    parser.add_argument("--print-version", action="store_true",
+                        help="print the workspace version and exit")
+    if "--print-version" in sys.argv:
+        print(workspace_version())
+        return 0
+    arguments = parser.parse_args()
+
+    if not arguments.binary.is_file():
+        print(f"{arguments.binary} is not a file", file=sys.stderr)
+        return 1
+    version = workspace_version()
+    arguments.out.mkdir(parents=True, exist_ok=True)
+    (arguments.out / "VERSION").write_text(version + "\n", encoding="utf-8")
+
+    executable = "ac-game.exe" if arguments.platform.startswith("windows") else "ac-game"
+    archive = arguments.out / f"local-server-{arguments.platform}.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(entry("local-server/VERSION", 0o644), version + "\n")
+        bundle.writestr(entry(f"local-server/{executable}", 0o755), arguments.binary.read_bytes())
+
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    pathlib.Path(f"{archive}.sha256").write_text(digest + "\n", encoding="utf-8")
+    print(f"{archive} {digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

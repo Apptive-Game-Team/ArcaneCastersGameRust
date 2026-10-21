@@ -5,6 +5,7 @@
 //! names a key id the cache does not hold (at most once per 30 seconds), and a 60 second clock
 //! skew on `exp` and `nbf`. Issuer and audience are not checked, as in Java.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
@@ -15,6 +16,7 @@ use tokio::sync::{Mutex, RwLock};
 
 use crate::auth::config::account_properties::AccountProperties;
 use crate::auth::domain::principal_details::PrincipalDetails;
+use crate::local::local_token_jwt_decoder::LocalTokenJwtDecoder;
 
 pub const JWT_PREFIX: &str = "Bearer ";
 
@@ -37,6 +39,8 @@ pub enum JwtError {
     Invalid(#[from] jsonwebtoken::errors::Error),
     #[error("JWT claim '{0}' is missing or has the wrong type")]
     Claim(&'static str),
+    #[error("not the local server token")]
+    NotLocalToken,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +103,8 @@ pub struct JwtProvider {
     client: reqwest::Client,
     cache: RwLock<KeyCache>,
     refresh: Mutex<()>,
+    // A locally hosted server accepts only its client's init token: see LocalTokenJwtDecoder.
+    local_token: Option<Arc<LocalTokenJwtDecoder>>,
 }
 
 impl JwtProvider {
@@ -116,6 +122,16 @@ impl JwtProvider {
             client,
             cache: RwLock::new(KeyCache::default()),
             refresh: Mutex::new(()),
+            local_token: None,
+        }
+    }
+
+    /// The provider of a locally hosted server: `decoder` is the only check, and no JSON Web Key
+    /// Set is ever fetched.
+    pub fn local(decoder: Arc<LocalTokenJwtDecoder>) -> JwtProvider {
+        JwtProvider {
+            local_token: Some(decoder),
+            ..JwtProvider::with_jwks_uri(None)
         }
     }
 
@@ -125,6 +141,9 @@ impl JwtProvider {
 
     /// Verifies `token` and reads `scope` (space separated authorities) and `memberId`.
     pub async fn get_authentication(&self, token: &str) -> Result<PrincipalDetails, JwtError> {
+        if let Some(local_token) = &self.local_token {
+            return local_token.decode(token);
+        }
         let header =
             jsonwebtoken::decode_header(token).map_err(|e| JwtError::Malformed(e.to_string()))?;
         if header.alg != Algorithm::RS256 {

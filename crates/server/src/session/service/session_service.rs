@@ -33,7 +33,7 @@ use crate::session::util::game_loop_factory::{GameLoopFactory, LoopSpec};
 use crate::session::util::instant_format::format_instant;
 use crate::session::util::session_object_factory::SessionObjectFactory;
 use crate::statistic::service::statistic_service::{
-    StatisticRecorder, StatisticService, recorded_session_type,
+    GameResultSink, StatisticRecorder, StatisticService, recorded_session_type,
 };
 use crate::store::{GameStore, LobbyNotifier};
 
@@ -128,6 +128,14 @@ impl SessionService {
     pub fn with_start_timeout(mut self: Arc<Self>, start_timeout: Duration) -> Arc<Self> {
         if let Some(service) = Arc::get_mut(&mut self) {
             service.start_timeout = start_timeout;
+        }
+        self
+    }
+
+    /// Results go to `sink` instead of `statistic_games` (a locally hosted server).
+    pub fn with_game_result_sink(mut self: Arc<Self>, sink: Arc<dyn GameResultSink>) -> Arc<Self> {
+        if let Some(service) = Arc::get_mut(&mut self) {
+            service.statistic_service = StatisticService::with_sink(service.store.clone(), sink);
         }
         self
     }
@@ -277,7 +285,7 @@ impl SessionService {
         let entry = SessionEntry {
             session_object: session_object.clone(),
             handle: GameLoopHandle::new(),
-            statistics: StatisticRecorder::new(),
+            statistics: self.statistic_service.new_recorder(),
             bot_presence: BotPresence::new(),
             end_persistence: EndPersistence::new(self.teardown_executor.clone(), &session_id),
             tick_rate,
@@ -440,7 +448,7 @@ impl SessionService {
         let statistic_game_id =
             match self
                 .statistic_service
-                .save_game_result(&entry.statistics, loser, session_type)
+                .save_game_result(entry, loser, session_type)
             {
                 Ok(statistic_game_id) => statistic_game_id,
                 Err(failure) => {
@@ -536,7 +544,7 @@ impl SessionService {
 
         let statistic_game_id = match self
             .statistic_service
-            .save_abandoned_game_result(&entry.statistics, session_object.get_session_type())
+            .save_abandoned_game_result(&entry, session_object.get_session_type())
         {
             Ok(statistic_game_id) => statistic_game_id,
             Err(failure) => {

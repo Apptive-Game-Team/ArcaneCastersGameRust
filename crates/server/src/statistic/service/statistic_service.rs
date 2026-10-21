@@ -10,12 +10,14 @@ use std::thread;
 use std::time::Instant;
 
 use ac_data::DataResult;
-use ac_data::statistic::game_result::SessionType as RecordedSessionType;
+use ac_data::statistic::game_result::{GameResult, SessionType as RecordedSessionType};
 use ac_sim::game::domain::session_object::SessionObject;
 use ac_sim::game::domain::session_type::SessionType;
 use ac_sim::game::dto::Master;
 
 use crate::deck::service::deck_service::DeckService;
+use crate::local::frame_rate_recorder::FrameRateRecorder;
+use crate::session::service::session_service::SessionEntry;
 use crate::statistic::domain::game_result_builder::GameResultBuilder;
 use crate::store::GameStore;
 
@@ -24,11 +26,22 @@ use crate::store::GameStore;
 #[derive(Debug, Default)]
 pub struct StatisticRecorder {
     builder: Mutex<Option<GameResultBuilder>>,
+    // Every frame interval, kept only where the result reports a percentile frame rate (a
+    // locally hosted server, Java's `LocalStatisticService.frameRecorders`).
+    frame_rates: Option<Mutex<FrameRateRecorder>>,
 }
 
 impl StatisticRecorder {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// A recorder that also keeps every frame interval for [`frame_rates`](Self::frame_rates).
+    pub fn recording_frame_rates() -> Arc<Self> {
+        Arc::new(Self {
+            frame_rates: Some(Mutex::new(FrameRateRecorder::new())),
+            ..Self::default()
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<GameResultBuilder>> {
@@ -65,6 +78,23 @@ impl StatisticRecorder {
         if let Some(builder) = self.lock().as_mut() {
             builder.record_frame_start(now);
         }
+        if let Some(frame_rates) = &self.frame_rates {
+            frame_rates
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .record_frame_start(now);
+        }
+    }
+
+    /// The mean and the 10th percentile frame rate so far; `None` when this recorder does not
+    /// keep frame intervals.
+    pub fn frame_rates(&self) -> Option<(f64, f64)> {
+        self.frame_rates.as_ref().map(|frame_rates| {
+            let frame_rates = frame_rates
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (frame_rates.mean_fps(), frame_rates.p10_fps())
+        })
     }
 
     fn take(&self) -> Option<GameResultBuilder> {
@@ -87,17 +117,56 @@ pub fn recorded_session_type(session_type: SessionType) -> RecordedSessionType {
     }
 }
 
+/// Where a finished match's result goes. A shared server writes it to `statistic_games`
+/// through the store; a locally hosted server prints it for its client instead (Java's
+/// `LocalStatisticService` overrides `saveGameResult`).
+pub trait GameResultSink: Send + Sync {
+    /// Whether each session keeps every frame interval ([`StatisticRecorder::frame_rates`]).
+    fn records_frame_rates(&self) -> bool {
+        false
+    }
+
+    /// The `statistic_games` id, when the result was written there.
+    fn save(&self, entry: &SessionEntry, result: &GameResult) -> DataResult<Option<i64>>;
+}
+
+/// `StatisticRepository.saveGameResult`.
+struct StoreGameResultSink(Arc<dyn GameStore>);
+
+impl GameResultSink for StoreGameResultSink {
+    fn save(&self, _entry: &SessionEntry, result: &GameResult) -> DataResult<Option<i64>> {
+        self.0.save_game_result(result).map(Some)
+    }
+}
+
 #[derive(Clone)]
 pub struct StatisticService {
-    store: Arc<dyn GameStore>,
     deck_service: DeckService,
+    sink: Arc<dyn GameResultSink>,
 }
 
 impl StatisticService {
     pub fn new(store: Arc<dyn GameStore>) -> Self {
         Self {
             deck_service: DeckService::new(store.clone()),
-            store,
+            sink: Arc::new(StoreGameResultSink(store)),
+        }
+    }
+
+    /// Results go to `sink` instead of the store.
+    pub fn with_sink(store: Arc<dyn GameStore>, sink: Arc<dyn GameResultSink>) -> Self {
+        Self {
+            deck_service: DeckService::new(store),
+            sink,
+        }
+    }
+
+    /// The recorder of a new session.
+    pub fn new_recorder(&self) -> Arc<StatisticRecorder> {
+        if self.sink.records_frame_rates() {
+            StatisticRecorder::recording_frame_rates()
+        } else {
+            StatisticRecorder::new()
         }
     }
 
@@ -131,28 +200,28 @@ impl StatisticService {
     /// builder (debug sessions).
     pub fn save_game_result(
         &self,
-        recorder: &StatisticRecorder,
+        entry: &SessionEntry,
         loser: Option<Master>,
         session_type: SessionType,
     ) -> DataResult<Option<i64>> {
-        let Some(builder) = recorder.take() else {
+        let Some(builder) = entry.statistics.take() else {
             return Ok(None);
         };
         let result = builder.build(loser, recorded_session_type(session_type));
-        self.store.save_game_result(&result).map(Some)
+        self.sink.save(entry, &result)
     }
 
     /// `saveAbandonedGameResult`: flushes whatever the builder accumulated up to the stall,
     /// including the age of the frame that never finished.
     pub fn save_abandoned_game_result(
         &self,
-        recorder: &StatisticRecorder,
+        entry: &SessionEntry,
         session_type: SessionType,
     ) -> DataResult<Option<i64>> {
-        let Some(mut builder) = recorder.take() else {
+        let Some(mut builder) = entry.statistics.take() else {
             return Ok(None);
         };
         let result = builder.build_abandoned(recorded_session_type(session_type), Instant::now());
-        self.store.save_game_result(&result).map(Some)
+        self.sink.save(entry, &result)
     }
 }
