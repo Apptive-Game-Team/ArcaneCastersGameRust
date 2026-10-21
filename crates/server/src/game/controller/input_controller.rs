@@ -115,6 +115,14 @@ impl InputHooks for InputController {
         tracing::trace!("input arrived {:?}", input_request.r#type);
 
         match input_request.r#type.as_deref() {
+            Some("surrender") => {
+                session_object.submit_action("surrender", move |game_context: &GameContext| {
+                    let result_checker = game_context.get_result_checker();
+                    if !result_checker.check_result() {
+                        result_checker.set_loser(side);
+                    }
+                });
+            }
             Some("useMagic") => {
                 tracing::trace!("useMagic arrived {user_id}");
                 let magic_use = input_request.to_magic_use()?;
