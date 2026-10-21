@@ -58,9 +58,16 @@ impl ParameterHooks for ParameterController {
     async fn invalidate_parameter_cache(&self, _context: &RequestContext) -> HttpResult {
         use axum::response::IntoResponse;
 
-        for cache in &self.caches {
-            cache.invalidate_cache();
-        }
+        // Each cache reads the database again, which blocks on the runtime, so the work runs on
+        // the blocking pool rather than on a runtime worker.
+        let caches = self.caches.clone();
+        tokio::task::spawn_blocking(move || {
+            for cache in &caches {
+                cache.invalidate_cache();
+            }
+        })
+        .await
+        .map_err(AppError::internal)?;
         Ok(axum::http::StatusCode::OK.into_response())
     }
 }

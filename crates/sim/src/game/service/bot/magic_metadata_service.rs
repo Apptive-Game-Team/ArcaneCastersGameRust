@@ -36,11 +36,25 @@ impl MagicMetadataService {
         Ok(tags)
     }
 
-    /// Clears the memoised tag data, including the repository's, so an admin edit to the tag
-    /// tables takes effect without a restart.
+    /// Reloads the memoised tag data, the catalog's first, so an admin edit to the tag tables
+    /// takes effect without a restart and the next bot think still answers from memory. Every
+    /// magic is read before the cache is swapped, so a failed reload keeps the old values.
     pub fn invalidate_cache(&self) {
-        self.cache().clear();
         self.tag_catalog.invalidate_cache();
+        let magic_ids: Vec<i64> = self.cache().keys().copied().collect();
+        let mut reloaded = HashMap::new();
+        for magic_id in magic_ids {
+            match self.tag_catalog.get_magic_tags(magic_id) {
+                Ok(tags) => {
+                    reloaded.insert(magic_id, tags);
+                }
+                Err(failure) => {
+                    tracing::error!("[Tag] reload of magic {magic_id} failed: {failure}");
+                    return;
+                }
+            }
+        }
+        *self.cache() = reloaded;
     }
 }
 
@@ -55,11 +69,15 @@ mod tests {
     struct CountingCatalog {
         lookups: AtomicUsize,
         invalidations: AtomicUsize,
+        failing: std::sync::atomic::AtomicBool,
     }
 
     impl TagCatalog for CountingCatalog {
         fn get_magic_tags(&self, magic_id: i64) -> Result<TagSet, TagLookupError> {
             self.lookups.fetch_add(1, Ordering::SeqCst);
+            if self.failing.load(Ordering::SeqCst) {
+                return Err(TagLookupError("database down".into()));
+            }
             Ok(Arc::new(BTreeSet::from([format!("tag_{magic_id}")])))
         }
         fn get_game_object_tags(&self, _: PrefabType) -> Result<TagSet, TagLookupError> {
@@ -89,15 +107,30 @@ mod tests {
     }
 
     #[test]
-    fn invalidating_clears_its_own_cache_and_the_catalogs() {
+    fn invalidating_reloads_the_cached_magics_and_invalidates_the_catalog() {
         let catalog = Arc::new(CountingCatalog::default());
         let service = MagicMetadataService::new(catalog.clone());
         service.get_magic_tags(7).unwrap();
 
         service.invalidate_cache();
+        // The reload itself read magic 7 again; the next bot think does not.
+        assert_eq!(catalog.lookups.load(Ordering::SeqCst), 2);
         service.get_magic_tags(7).unwrap();
 
         assert_eq!(catalog.lookups.load(Ordering::SeqCst), 2);
         assert_eq!(catalog.invalidations.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_failed_reload_keeps_the_tags_loaded_before() {
+        let catalog = Arc::new(CountingCatalog::default());
+        let service = MagicMetadataService::new(catalog.clone());
+        service.get_magic_tags(7).unwrap();
+
+        catalog.failing.store(true, Ordering::SeqCst);
+        service.invalidate_cache();
+
+        assert!(service.get_magic_tags(7).unwrap().contains("tag_7"));
+        assert_eq!(catalog.lookups.load(Ordering::SeqCst), 2);
     }
 }

@@ -131,9 +131,11 @@ async fn run() -> anyhow::Result<()> {
             SERVER_VERSION.to_string(),
         ),
     ));
-    let parameters = Arc::new(DatabaseParameterSource::new(Arc::new(
-        ParameterService::new(pool.clone(), handle.clone()),
-    )));
+    let parameter_service = Arc::new(ParameterService::new(pool.clone(), handle.clone()));
+    // Java's `@PostConstruct`: one query for every parameter row, so no loop thread waits on a
+    // per-row round trip. A failure is logged and leaves per-row lookups.
+    parameter_service.load_all().await;
+    let parameters = Arc::new(DatabaseParameterSource::new(parameter_service));
     let pve_scenarios = Arc::new(DatabasePveScenarioSource::new(pool.clone(), handle.clone()));
     let sources = DataSources {
         store,

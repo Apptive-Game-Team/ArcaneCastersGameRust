@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use sqlx::{PgExecutor, Row};
 use tracing::warn;
 
@@ -22,19 +24,17 @@ const KNOWN_ELEMENTS: [&str; 7] = [
     "WIND",
 ];
 
-pub async fn exist_user_magic<'e>(
+/// Every magic id the user owns. Read once when a session is created, never during a cast.
+pub async fn find_user_magic_ids<'e>(
     db: impl PgExecutor<'e>,
     user_id: i64,
-    magic_id: i64,
-) -> DataResult<bool> {
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM user_magics WHERE user_id = $1 AND magic_id = $2)",
-    )
-    .bind(user_id)
-    .bind(magic_id)
-    .fetch_one(db)
-    .await?;
-    Ok(exists)
+) -> DataResult<HashSet<i64>> {
+    let magic_ids: Vec<i64> =
+        sqlx::query_scalar("SELECT magic_id FROM user_magics WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(db)
+            .await?;
+    Ok(magic_ids.into_iter().collect())
 }
 
 pub async fn get_all_magic<'e>(db: impl PgExecutor<'e>) -> DataResult<Vec<MagicInfo>> {

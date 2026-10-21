@@ -113,17 +113,7 @@ pub async fn update_match_result(
     let (new_a, new_b) =
         compute_match_ratings(ref_a.rating, ref_b.rating, ref_a.bot, ref_b.bot, outcome_a);
 
-    if ref_a.bot || ref_b.bot {
-        if ref_a.bot {
-            user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
-        }
-        if ref_b.bot {
-            user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
-        }
-    } else {
-        user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
-        user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
-    }
+    save_in(&mut tx, &ref_a, &ref_b, new_a, new_b).await?;
     tx.commit().await?;
     trace!(
         "Updated match result for {}: {}, {}: {}",
@@ -135,6 +125,56 @@ pub async fn update_match_result(
         new_a,
         new_b,
     })
+}
+
+/// Stores a result computed from these same two references (`MmrService.saveMatchResult`), in
+/// one transaction.
+///
+/// A human's rating is written as the computed value: a player is in one session at a time, so
+/// the rating read when the session started is still the stored one. A bot can play several
+/// sessions at once, so its rating is moved by the difference instead; writing the computed value
+/// would let the last of two overlapping matches erase the first one's change.
+pub async fn save_match_result(
+    pool: &PgPool,
+    ref_a: &RatingRef,
+    ref_b: &RatingRef,
+    new_a: i16,
+    new_b: i16,
+) -> DataResult<()> {
+    let mut tx = pool.begin().await?;
+    save_in(&mut tx, ref_a, ref_b, new_a, new_b).await?;
+    tx.commit().await?;
+    trace!(
+        "Updated match result for {}: {}, {}: {}",
+        ref_a.participant_id, new_a, ref_b.participant_id, new_b
+    );
+    Ok(())
+}
+
+async fn save_in(
+    tx: &mut sqlx::PgConnection,
+    ref_a: &RatingRef,
+    ref_b: &RatingRef,
+    new_a: i16,
+    new_b: i16,
+) -> DataResult<()> {
+    if ref_a.bot || ref_b.bot {
+        for (rating_ref, new_rating) in [(ref_a, new_a), (ref_b, new_b)] {
+            if rating_ref.bot {
+                user_repository::add_mmr(
+                    &mut *tx,
+                    rating_ref.storage_id,
+                    new_rating.wrapping_sub(rating_ref.rating),
+                    DEFAULT_MMR,
+                )
+                .await?;
+            }
+        }
+    } else {
+        user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
+        user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 //! the builder out exactly once, as Java's `gameResultBuilderMap.remove` does.
 
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
 use std::time::Instant;
 
 use ac_data::DataResult;
@@ -176,14 +177,22 @@ impl StatisticService {
         let left_user_id = session_object.get_left_user_id();
         let right_user_id = session_object.get_right_user_id();
         let mut builder = GameResultBuilder::new(left_user_id, right_user_id);
-        let left_cards = self
-            .deck_service
-            .get_cards_by_magic_ids(&session_object.get_left_deck_card_ids())?;
-        builder.record_deck(left_user_id, &left_cards);
-        let right_cards = self
-            .deck_service
-            .get_cards_by_magic_ids(&session_object.get_right_deck_card_ids())?;
-        builder.record_deck(right_user_id, &right_cards);
+        // Session creation waits for this; the two reads are independent, so they share one
+        // database round trip instead of taking two.
+        let left_deck_card_ids = session_object.get_left_deck_card_ids();
+        let right_deck_card_ids = session_object.get_right_deck_card_ids();
+        let deck_service = &self.deck_service;
+        let (left_cards, right_cards) = thread::scope(|scope| {
+            let right =
+                scope.spawn(move || deck_service.get_cards_by_magic_ids(&right_deck_card_ids));
+            let left = deck_service.get_cards_by_magic_ids(&left_deck_card_ids);
+            let right = right
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (left, right)
+        });
+        builder.record_deck(left_user_id, &left_cards?);
+        builder.record_deck(right_user_id, &right_cards?);
         Ok(builder)
     }
 

@@ -26,7 +26,9 @@ use tracing::{error, info, warn};
 
 use super::session_creation_result::SessionCreationResult;
 use super::session_error::SessionError;
+use crate::game::config::session_teardown_executor::SessionTeardownExecutor;
 use crate::game::service::bot::bot_control::BotPresence;
+use crate::game::service::end_persistence::EndPersistence;
 use crate::session::util::game_loop_factory::{GameLoopFactory, LoopSpec};
 use crate::session::util::instant_format::format_instant;
 use crate::session::util::session_object_factory::SessionObjectFactory;
@@ -49,6 +51,8 @@ pub struct SessionEntry {
     pub handle: Arc<GameLoopHandle>,
     pub statistics: Arc<StatisticRecorder>,
     pub bot_presence: Arc<BotPresence>,
+    /// The writes `handle_game_end` started; the session end waits for them.
+    pub end_persistence: Arc<EndPersistence>,
     pub tick_rate: i32,
 }
 
@@ -73,6 +77,7 @@ pub struct SessionService {
     store: Arc<dyn GameStore>,
     lobby: Arc<dyn LobbyNotifier>,
     start_timeout: Duration,
+    teardown_executor: Arc<SessionTeardownExecutor>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -99,7 +104,24 @@ impl SessionService {
             store,
             lobby,
             start_timeout: SESSION_START_TIMEOUT,
+            teardown_executor: SessionTeardownExecutor::new(),
         })
+    }
+
+    /// Tests that look at the work still waiting after a session ends hand in a queued executor.
+    pub fn with_teardown_executor(
+        mut self: Arc<Self>,
+        teardown_executor: Arc<SessionTeardownExecutor>,
+    ) -> Arc<Self> {
+        if let Some(service) = Arc::get_mut(&mut self) {
+            service.teardown_executor = teardown_executor;
+        }
+        self
+    }
+
+    /// The executor the database and lobby work of a match end runs on; stopped at shutdown.
+    pub fn teardown_executor(&self) -> &Arc<SessionTeardownExecutor> {
+        &self.teardown_executor
     }
 
     /// Tests shorten the first-tick wait.
@@ -265,6 +287,7 @@ impl SessionService {
             handle: GameLoopHandle::new(),
             statistics: self.statistic_service.new_recorder(),
             bot_presence: BotPresence::new(),
+            end_persistence: EndPersistence::new(self.teardown_executor.clone(), &session_id),
             tick_rate,
         };
 
@@ -371,8 +394,16 @@ impl SessionService {
     }
 
     /// `onLoopTerminated`, run on the loop thread when the loop ends however it ends.
+    ///
+    /// Taking the session out of the registry decides who owns the teardown against the watchdog,
+    /// and closing the ping checker and publishing the session count release what this server
+    /// holds in memory, so they stay on the loop thread and ahead of the watchdog. What follows
+    /// only writes to the database and the lobby; it runs on the teardown executor so that a
+    /// session's end does not hold its loop thread for a dozen round trips. It waits for the
+    /// rating and user status writes `handle_game_end` started, which ran first when all of this
+    /// was inline.
     pub fn on_loop_terminated(
-        &self,
+        self: &Arc<Self>,
         session_object: &Arc<SessionObject>,
         loser: Option<Master>,
         winner_id: i64,
@@ -396,6 +427,23 @@ impl SessionService {
             lock(&self.session_ids_by_attempt_id).retain(|_, id| id != session_id);
             return;
         }
+
+        let service = self.clone();
+        let session_object = session_object.clone();
+        entry.end_persistence.clone().then_run(Box::new(move || {
+            service.persist_session_end(&session_object, &entry, loser, winner_id);
+        }));
+    }
+
+    fn persist_session_end(
+        &self,
+        session_object: &Arc<SessionObject>,
+        entry: &SessionEntry,
+        loser: Option<Master>,
+        winner_id: i64,
+    ) {
+        let session_id = session_object.get_session_id();
+        let session_type = session_object.get_session_type();
 
         let statistic_game_id =
             match self
@@ -555,17 +603,13 @@ impl SessionService {
         } else {
             session_object.get_left_user_id()
         };
-        let advanced = self.is_hospitality_bot(loser_id).and_then(|hospitality| {
-            if hospitality {
-                self.store.advance_novice_progress(winner_id)
-            } else {
-                Ok(())
-            }
-        });
+        if !Self::is_hospitality_bot(session_object, loser_id) {
+            return;
+        }
         // The player stays where they were and meets the tutorial opponent again on the same
         // terms. That is a repeated match, not a broken account, and it must not take the
         // teardown with it.
-        if let Err(failure) = advanced {
+        if let Err(failure) = self.store.advance_novice_progress(winner_id) {
             warn!(
                 "[Session] Failed to advance novice progress; sessionId: {}: {}",
                 session_object.get_session_id(),
@@ -574,14 +618,10 @@ impl SessionService {
         }
     }
 
-    fn is_hospitality_bot(&self, participant_id: i64) -> ac_data::DataResult<bool> {
-        if participant_id >= 0 {
-            return Ok(false);
-        }
-        Ok(self
-            .store
-            .find_bot_persona_or_default(participant_id)?
-            .hospitality)
+    // The persona was loaded when the session was created; this runs on the loop thread, which
+    // must not wait on the database.
+    fn is_hospitality_bot(session_object: &SessionObject, participant_id: i64) -> bool {
+        participant_id < 0 && session_object.get_bot_persona(participant_id).hospitality
     }
 
     // The lobby's match ticket lives in Redis and stays MATCHED until it hears the session ended,
@@ -725,6 +765,7 @@ impl LoopBuilder {
             tick_rate,
             statistics: entry.statistics.clone(),
             bot_presence: entry.bot_presence.clone(),
+            end_persistence: entry.end_persistence.clone(),
             on_result_decided: Box::new(move |loser| {
                 decided_service.on_result_decided(&decided_session, loser)
             }),

@@ -88,7 +88,12 @@ mod tests {
     struct NoMagic;
 
     impl MagicLookup for NoMagic {
-        fn parse_magic(&self, _: i64, _: i64) -> Option<Arc<BoundMagic>> {
+        fn parse_magic(
+            &self,
+            _: i64,
+            _: i64,
+            _: &std::collections::HashSet<i64>,
+        ) -> Option<Arc<BoundMagic>> {
             None
         }
         fn get_magic(&self, _: i64) -> Option<Arc<BoundMagic>> {

@@ -6,7 +6,7 @@
 //! `ac-data` query of the same name answers on Postgres. [`local_store`](super::local_store)
 //! puts them behind the store and catalog traits.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use ac_data::auth::user_repository::NOVICE_PROGRESS_PER_WIN;
@@ -14,7 +14,9 @@ use ac_data::bot::bot_persona::{
     BotBrainType, BotPersona, BotTemperament, BotTier, is_bot, normalize_llm_model,
 };
 use ac_data::deck::deck_repository::CardsDto;
-use ac_data::game::mmr_service::{DEFAULT_MMR, ResultMmr, ResultType, compute_match_ratings};
+use ac_data::game::mmr_service::{
+    DEFAULT_MMR, RatingRef, ResultMmr, ResultType, compute_match_ratings,
+};
 use ac_data::game::parameter_service::ParameterCache;
 use ac_data::game::pve_scenario_repository::{
     PveInstallObject, PveScenario, PveScenarioAction, PveScenarioEvent, PveScenarioRules, PveShield,
@@ -229,9 +231,11 @@ impl LocalDatabase {
             .collect()
     }
 
-    pub fn exist_user_magic(&self, user_id: i64, magic_id: i64) -> bool {
+    pub fn find_user_magic_ids(&self, user_id: i64) -> HashSet<i64> {
         rows(&self.read(), "user_magics")
-            .any(|row| row.i64("user_id") == Some(user_id) && row.i64("magic_id") == Some(magic_id))
+            .filter(|row| row.i64("user_id") == Some(user_id))
+            .filter_map(|row| row.i64("magic_id"))
+            .collect()
     }
 
     /// How many of `magic_ids` (distinct) are magics.
@@ -442,6 +446,37 @@ impl LocalDatabase {
             .and_then(|row| row.i64("mmr"))
             .and_then(|mmr| i16::try_from(mmr).ok())
             .unwrap_or(DEFAULT_MMR)
+    }
+
+    pub fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef {
+        RatingRef {
+            participant_id,
+            storage_id: participant_id,
+            bot: is_bot(participant_id),
+            rating: self.fetch_rating(participant_id),
+        }
+    }
+
+    pub fn save_match_result(
+        &self,
+        left: RatingRef,
+        right: RatingRef,
+        new_left: i16,
+        new_right: i16,
+    ) {
+        let mut tables = self.write();
+        update_user(
+            &mut tables,
+            left.storage_id,
+            "mmr",
+            Cell::Int(i64::from(new_left)),
+        );
+        update_user(
+            &mut tables,
+            right.storage_id,
+            "mmr",
+            Cell::Int(i64::from(new_right)),
+        );
     }
 
     /// `updateMatchResult`: in a bot match only the bot side is written.

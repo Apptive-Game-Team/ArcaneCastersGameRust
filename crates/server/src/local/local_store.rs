@@ -5,18 +5,18 @@
 //! (`ServerStatusTracker`), no session lifecycle rows (`LocalGameSessionRecordService`), no
 //! `statistic_games` (`LocalStatisticService` prints the result instead) and no lobby call.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ac_data::bot::bot_persona::{BotPersona, BotPersonaRequest, is_bot};
 use ac_data::bot::llm_api_key_repository::StoredLlmKey;
 use ac_data::deck::deck_repository::CardsDto;
 use ac_data::game::magic_repository::to_element;
-use ac_data::game::mmr_service::{ResultMmr, ResultType};
+use ac_data::game::mmr_service::{RatingRef, ResultMmr, ResultType};
 use ac_data::game::tag_repository::to_game_object_name;
 use ac_data::server::server_repository::ServerState;
 use ac_data::statistic::game_result::{GameResult, GameSessionStatus, SessionType};
 use ac_data::{DataError, DataResult};
-use ac_sim::game::domain::magic::parser::database_magic_parser::MagicCatalog;
+use ac_sim::game::domain::magic::parser::database_magic_parser::{MagicCatalog, MagicCatalogError};
 use ac_sim::game::domain::map::game_map::GameMap;
 use ac_sim::game::domain::map::game_map_selector::ScenarioMapTypes;
 use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
@@ -59,6 +59,21 @@ impl GameStore for LocalDatabase {
             right_user_id,
             outcome_left,
         ))
+    }
+
+    fn resolve_rating_ref(&self, participant_id: i64) -> DataResult<RatingRef> {
+        Ok(LocalDatabase::resolve_rating_ref(self, participant_id))
+    }
+
+    fn save_match_result(
+        &self,
+        left: RatingRef,
+        right: RatingRef,
+        new_left: i16,
+        new_right: i16,
+    ) -> DataResult<()> {
+        LocalDatabase::save_match_result(self, left, right, new_left, new_right);
+        Ok(())
     }
 
     fn mark_online(&self, user_id: i64) -> DataResult<()> {
@@ -240,8 +255,8 @@ impl MagicCatalog for LocalDatabase {
             .collect()
     }
 
-    fn exist_user_magic(&self, user_id: i64, magic_id: i64) -> bool {
-        LocalDatabase::exist_user_magic(self, user_id, magic_id)
+    fn find_user_magic_ids(&self, user_id: i64) -> Result<HashSet<i64>, MagicCatalogError> {
+        Ok(LocalDatabase::find_user_magic_ids(self, user_id))
     }
 }
 
