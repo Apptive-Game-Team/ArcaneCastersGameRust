@@ -5,7 +5,7 @@
 //! [`MagicRegistry`]. One parser serves every session (`Arc<DatabaseMagicParser>`), as the Java
 //! singleton does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use tracing::{info, warn};
@@ -22,10 +22,22 @@ pub const INVALID_MAGIC_ID: i64 = 0;
 pub trait MagicCatalog: Send + Sync {
     /// `getAllMagic()`: every `magics` row.
     fn get_all_magic(&self) -> Vec<MagicInfoDto>;
-    /// `existUserMagic(userId, magicId)`: whether the user owns that magic. Java runs this query
-    /// on the loop thread for every human cast; so does the port.
-    fn exist_user_magic(&self, user_id: i64, magic_id: i64) -> bool;
+    /// `getAllMagic()` for a reload: `None` when the table could not be read, so the parser keeps
+    /// the magics it already has instead of replacing them with an empty list. A catalog that
+    /// cannot fail leaves the default.
+    fn try_get_all_magic(&self) -> Option<Vec<MagicInfoDto>> {
+        Some(self.get_all_magic())
+    }
+    /// `findUserMagicIds(userId)`: every magic id the user owns. Read once when a session is
+    /// created (or when a debug user joins), on the request thread, never during a cast.
+    fn find_user_magic_ids(&self, user_id: i64) -> Result<HashSet<i64>, MagicCatalogError>;
 }
+
+/// The `user_magics` read failed. Java lets the exception out of the session creation, which is
+/// a 500.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct MagicCatalogError(pub String);
 
 pub struct DatabaseMagicParser {
     // A card is a magic, so there is no combination to key on: the id on the card is the lookup.
@@ -64,8 +76,11 @@ impl DatabaseMagicParser {
     }
 
     fn init(&self) {
+        let Some(rows) = self.catalog.try_get_all_magic() else {
+            return;
+        };
         let mut loaded = HashMap::new();
-        for magic_info_dto in self.catalog.get_all_magic() {
+        for magic_info_dto in rows {
             let name = magic_info_dto.name.unwrap_or_default();
             let Some(implementation) = self.registry.get_bean(&name) else {
                 warn!("[Magic:Loading] magic ({}) bean is not available", name);
@@ -102,8 +117,11 @@ impl DatabaseMagicParser {
         }
     }
 
+    /// Reloads now instead of leaving the map empty: an empty map is refilled by whichever
+    /// thread asks next, which is usually a loop thread. `init` swaps the new map in whole, and
+    /// a failed reload keeps the old one.
     pub fn invalidate_cache(&self) {
-        self.write_map().clear();
+        self.init();
     }
 
     /// `parseMagicForBot(String magicName)`.
@@ -180,10 +198,15 @@ impl DatabaseMagicParser {
 }
 
 impl MagicParser for DatabaseMagicParser {
-    fn parse_magic(&self, user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
+    fn parse_magic(
+        &self,
+        user_id: i64,
+        magic_id: i64,
+        owned_magic_ids: &HashSet<i64>,
+    ) -> Option<Arc<BoundMagic>> {
         let magic = self.get_magic(magic_id)?;
 
-        if !self.catalog.exist_user_magic(user_id, magic.id) {
+        if !owned_magic_ids.contains(&magic.id) {
             info!(
                 "[Magic:NotOwned] User {} does not have Magic(id:{}) yet. Rejecting magic cast.",
                 user_id, magic.id
@@ -213,8 +236,17 @@ mod tests {
     #[derive(Default)]
     struct Catalog {
         loads: AtomicUsize,
+        user_magic_reads: AtomicUsize,
+        failing: std::sync::atomic::AtomicBool,
     }
     impl MagicCatalog for Catalog {
+        fn try_get_all_magic(&self) -> Option<Vec<MagicInfoDto>> {
+            if self.failing.load(Ordering::SeqCst) {
+                self.loads.fetch_add(1, Ordering::SeqCst);
+                return None;
+            }
+            Some(self.get_all_magic())
+        }
         fn get_all_magic(&self) -> Vec<MagicInfoDto> {
             self.loads.fetch_add(1, Ordering::SeqCst);
             vec![
@@ -230,8 +262,9 @@ mod tests {
                 },
             ]
         }
-        fn exist_user_magic(&self, user_id: i64, _magic_id: i64) -> bool {
-            user_id == 1
+        fn find_user_magic_ids(&self, _user_id: i64) -> Result<HashSet<i64>, MagicCatalogError> {
+            self.user_magic_reads.fetch_add(1, Ordering::SeqCst);
+            Ok(HashSet::from([34]))
         }
     }
 
@@ -258,10 +291,23 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_magic_the_user_does_not_own() {
-        let (_, parser) = parser();
-        assert!(parser.parse_magic(1, 34).is_some());
-        assert!(parser.parse_magic(2, 34).is_none());
+    fn an_owned_magic_resolves_without_any_catalog_call() {
+        let (catalog, parser) = parser();
+        let magic = parser.parse_magic(1, 34, &HashSet::from([34]));
+
+        assert_eq!(magic.unwrap().id, 34);
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 1);
+        assert_eq!(catalog.user_magic_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_unowned_magic_is_refused_without_any_catalog_call() {
+        let (catalog, parser) = parser();
+
+        assert!(parser.parse_magic(1, 34, &HashSet::from([35])).is_none());
+        assert!(parser.parse_magic(1, 34, &HashSet::new()).is_none());
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 1);
+        assert_eq!(catalog.user_magic_reads.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -278,8 +324,19 @@ mod tests {
     }
 
     #[test]
-    fn invalidate_cache_reloads_on_the_next_lookup() {
+    fn invalidate_cache_reloads_before_the_next_lookup() {
         let (catalog, parser) = parser();
+        parser.invalidate_cache();
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
+        assert!(parser.get_magic(34).is_some());
+        assert_eq!(parser.get_all_magics().len(), 1);
+        assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_failed_reload_keeps_the_magics_loaded_before() {
+        let (catalog, parser) = parser();
+        catalog.failing.store(true, Ordering::SeqCst);
         parser.invalidate_cache();
         assert!(parser.get_magic(34).is_some());
         assert_eq!(catalog.loads.load(Ordering::SeqCst), 2);

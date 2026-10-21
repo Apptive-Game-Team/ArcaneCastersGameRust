@@ -82,8 +82,14 @@ impl MagicCatalog for FireShotCatalog {
         }]
     }
 
-    fn exist_user_magic(&self, _user_id: i64, _magic_id: i64) -> bool {
-        false
+    fn find_user_magic_ids(
+        &self,
+        _user_id: i64,
+    ) -> Result<
+        std::collections::HashSet<i64>,
+        ac_sim::game::domain::magic::parser::database_magic_parser::MagicCatalogError,
+    > {
+        Ok(std::collections::HashSet::new())
     }
 }
 

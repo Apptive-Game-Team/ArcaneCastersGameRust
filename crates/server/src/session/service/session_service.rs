@@ -595,17 +595,13 @@ impl SessionService {
         } else {
             session_object.get_left_user_id()
         };
-        let advanced = self.is_hospitality_bot(loser_id).and_then(|hospitality| {
-            if hospitality {
-                self.store.advance_novice_progress(winner_id)
-            } else {
-                Ok(())
-            }
-        });
+        if !Self::is_hospitality_bot(session_object, loser_id) {
+            return;
+        }
         // The player stays where they were and meets the tutorial opponent again on the same
         // terms. That is a repeated match, not a broken account, and it must not take the
         // teardown with it.
-        if let Err(failure) = advanced {
+        if let Err(failure) = self.store.advance_novice_progress(winner_id) {
             warn!(
                 "[Session] Failed to advance novice progress; sessionId: {}: {}",
                 session_object.get_session_id(),
@@ -614,14 +610,10 @@ impl SessionService {
         }
     }
 
-    fn is_hospitality_bot(&self, participant_id: i64) -> ac_data::DataResult<bool> {
-        if participant_id >= 0 {
-            return Ok(false);
-        }
-        Ok(self
-            .store
-            .find_bot_persona_or_default(participant_id)?
-            .hospitality)
+    // The persona was loaded when the session was created; this runs on the loop thread, which
+    // must not wait on the database.
+    fn is_hospitality_bot(session_object: &SessionObject, participant_id: i64) -> bool {
+        participant_id < 0 && session_object.get_bot_persona(participant_id).hospitality
     }
 
     // The lobby's match ticket lives in Redis and stays MATCHED until it hears the session ended,

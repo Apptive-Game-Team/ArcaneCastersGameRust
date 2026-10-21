@@ -150,6 +150,8 @@ pub fn fixture_with_executor(
     let session_object_factory = SessionObjectFactory::new(
         frames.clone(),
         DeckService::new(store.clone()),
+        Arc::new(NoMagics),
+        store.clone(),
         GameMapProperties {
             selection: Selection::River,
         },

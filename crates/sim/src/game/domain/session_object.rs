@@ -8,6 +8,7 @@
 //! so other threads reach the game through [`submit_action`](SessionObject::submit_action) and
 //! the loop's [`GameLoopHandle`].
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
@@ -15,6 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tracing::{trace, warn};
 
+use super::bot::bot_persona::BotPersona;
 use super::map::game_map::GameMap;
 use super::session_type::SessionType;
 use crate::game::dto::Master;
@@ -24,6 +26,7 @@ use crate::game::service::card_deck::CardDeck;
 use crate::game::service::game_action_queue::GameActionSender;
 use crate::game::service::game_context::GameContext;
 use crate::game::service::game_loop::GameLoopHandle;
+use crate::game::service::mmr_service::RatingRef;
 use crate::game::service::word_online_loop::WordOnlineLoop;
 use crate::game::util::deck_seed_deriver;
 use crate::game::util::random::{JavaRandom, RandomGenerator};
@@ -115,8 +118,20 @@ pub struct SessionObject {
     left_emote_cooldown_until_millis: AtomicI64,
     right_emote_cooldown_until_millis: AtomicI64,
     game_loop: OnceLock<LoopLink>,
+    // Resolved by the loop's init before the first frame and read on the loop thread afterwards,
+    // so a bot takeover or the match end never queries the database. Per session on purpose: the
+    // admin server edits bot_personas directly, so a shared cache would go stale.
+    bot_personas: RwLock<HashMap<i64, BotPersona>>,
+    novice_progresses: RwLock<HashMap<i64, f64>>,
+    // Each side's rating, read on the request thread together with the takeover information so
+    // the loop's init does not wait on the database. Absent when the creator did not read it.
+    ratings_at_start: RwLock<HashMap<i64, RatingRef>>,
     // Wired by GameLoop::initialize_loop. A session with no registry has no spectators.
     spectator_subscription_registry: RwLock<Option<Arc<dyn SpectatorSubscriptionRegistry>>>,
+    // Magic ids each human user owns, read once on the request thread when the session is created
+    // (or when a debug user joins) so the cast on the loop thread is a set lookup, not a query.
+    // A magic bought mid-match is not seen until the next session.
+    owned_magic_ids_by_user: RwLock<HashMap<i64, Arc<HashSet<i64>>>>,
 }
 
 impl fmt::Debug for SessionObject {
@@ -200,7 +215,11 @@ impl SessionObject {
             left_emote_cooldown_until_millis: AtomicI64::new(0),
             right_emote_cooldown_until_millis: AtomicI64::new(0),
             game_loop: OnceLock::new(),
+            bot_personas: RwLock::new(HashMap::new()),
+            novice_progresses: RwLock::new(HashMap::new()),
+            ratings_at_start: RwLock::new(HashMap::new()),
             spectator_subscription_registry: RwLock::new(None),
+            owned_magic_ids_by_user: RwLock::new(HashMap::new()),
         })
     }
 
@@ -264,6 +283,23 @@ impl SessionObject {
         self.created_at
     }
 
+    pub fn set_owned_magic_ids(&self, user_id: i64, magic_ids: HashSet<i64>) {
+        self.owned_magic_ids_by_user
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(user_id, Arc::new(magic_ids));
+    }
+
+    /// Empty for a user whose owned magics were never loaded, so such a user owns nothing.
+    pub fn get_owned_magic_ids(&self, user_id: i64) -> Arc<HashSet<i64>> {
+        self.owned_magic_ids_by_user
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&user_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     pub fn get_user_side(&self, user_id: i64) -> Option<Master> {
         if user_id == self.get_left_user_id() {
             Some(Master::LeftPlayer)
@@ -292,6 +328,71 @@ impl SessionObject {
 
     pub fn is_right_bot(&self) -> bool {
         self.get_right_user_id() < 0
+    }
+
+    // ---- bot takeover information ----
+
+    pub fn put_bot_persona(&self, participant_id: i64, persona: BotPersona) {
+        self.bot_personas
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, persona);
+    }
+
+    /// The persona loaded for that participant at session creation; humans and unknown ids get
+    /// `BotPersona.DEFAULT`.
+    pub fn get_bot_persona(&self, participant_id: i64) -> BotPersona {
+        self.bot_personas
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .cloned()
+            .unwrap_or_else(BotPersona::default_persona)
+    }
+
+    pub fn put_novice_progress(&self, participant_id: i64, progress: f64) {
+        self.novice_progresses
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, progress);
+    }
+
+    /// The tutorial progress loaded for that participant at session creation; 1.0 when none was
+    /// loaded.
+    pub fn get_novice_progress(&self, participant_id: i64) -> f64 {
+        self.novice_progresses
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .copied()
+            .unwrap_or(1.0)
+    }
+
+    /// Whether the takeover information for that participant was already loaded, so the loop's
+    /// init does not read it a second time.
+    pub fn has_takeover_info(&self, participant_id: i64) -> bool {
+        self.novice_progresses
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(&participant_id)
+    }
+
+    // ---- ratings ----
+
+    pub fn put_rating_at_start(&self, participant_id: i64, rating: RatingRef) {
+        self.ratings_at_start
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(participant_id, rating);
+    }
+
+    /// The rating read for that participant at session creation, if the creator read one.
+    pub fn get_rating_at_start(&self, participant_id: i64) -> Option<RatingRef> {
+        self.ratings_at_start
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&participant_id)
+            .copied()
     }
 
     // ---- the loop ----

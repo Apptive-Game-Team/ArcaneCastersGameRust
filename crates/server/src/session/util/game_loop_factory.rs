@@ -178,7 +178,6 @@ impl GameLoopFactory for WordOnlineLoopFactory {
             spec.session_object.clone(),
             slots.clone(),
             spec.bot_presence.clone(),
-            self.store.clone(),
             self.bot_magic_catalog.clone(),
             self.counter_evaluator.clone(),
             match spec.session_object.get_session_type() {

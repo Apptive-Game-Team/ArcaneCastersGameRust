@@ -1,13 +1,23 @@
-use std::collections::HashMap;
-use std::sync::RwLock;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, RwLock};
 
 use sqlx::PgPool;
 use tokio::runtime::Handle;
+use tracing::{info, warn};
 
 use crate::error::{DataError, DataResult};
 use crate::game::parameter_repository;
 
-/// Hits and misses are both cached, the miss as `None`. A parameter the database has no row for
+/// Every parameter row, read in one query when the server starts and keyed
+/// `"<lower-cased object>.<parameter>"` as [`parameter_repository::snapshot`] returns it. While it
+/// is loaded a lookup never touches the database: a key that is absent has no row. A reload swaps
+/// in a freshly read map rather than clearing this one, so a loop thread reading mid-reload sees
+/// the old values or the new ones, never an empty map. It is `None` only when the startup load
+/// failed; lookups then fall back to the per-row cache below.
+type LoadedParameters = Option<Arc<BTreeMap<String, f64>>>;
+
+/// Fallback for when the parameters could not be loaded in one query. Hits and misses are both
+/// cached, the miss as `None`. A parameter the database has no row for
 /// is a normal outcome for callers such as the bot spell stats and the prefab initializers, and
 /// caching only hits left every one of those lookups doing a blocking round trip on the game loop
 /// thread inside a 50 ms frame budget.
@@ -17,16 +27,54 @@ use crate::game::parameter_repository;
 #[derive(Debug, Default)]
 pub struct ParameterCache {
     entries: RwLock<HashMap<String, HashMap<String, Option<f64>>>>,
+    loaded: RwLock<LoadedParameters>,
 }
 
 impl ParameterCache {
+    /// Drops the per-row entries. The loaded map stays until [`Self::apply_snapshot`] replaces it.
     pub fn invalidate(&self) {
         self.write().clear();
+    }
+
+    /// Installs a freshly read snapshot. At startup a failure leaves per-row lookups, which are
+    /// slower but still play; refusing to start is not. On a reload a failure keeps the values
+    /// already loaded.
+    pub fn apply_snapshot(&self, snapshot: DataResult<BTreeMap<String, f64>>) {
+        match snapshot {
+            Ok(values) => {
+                info!("[Parameter:Loaded] {} values", values.len());
+                *self
+                    .loaded
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(values));
+            }
+            Err(failure) => {
+                let kept = self.loaded_map().is_some();
+                warn!(
+                    "[Parameter:Loading] could not read all parameters; {}: {failure}",
+                    if kept {
+                        "keeping the values loaded before"
+                    } else {
+                        "falling back to per-row lookups"
+                    }
+                );
+            }
+        }
+    }
+
+    fn loaded_map(&self) -> LoadedParameters {
+        self.loaded
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// `Some(None)` is a cached miss; `None` is not cached yet.
     pub fn get(&self, game_object: &str, parameter: &str) -> Option<Option<f64>> {
         let key = game_object.to_lowercase();
+        if let Some(loaded) = self.loaded_map() {
+            return Some(loaded.get(&format!("{key}.{parameter}")).copied());
+        }
         self.read()
             .get(&key)
             .and_then(|parameters| parameters.get(parameter))
@@ -73,8 +121,19 @@ impl ParameterService {
         }
     }
 
+    /// Reads every parameter row in one query. Called when the server starts and again by
+    /// [`Self::invalidate_cache`].
+    pub async fn load_all(&self) {
+        let snapshot = parameter_repository::snapshot(&self.pool).await;
+        self.cache.apply_snapshot(snapshot);
+    }
+
+    /// Reloads now instead of leaving the cache empty: an empty cache is refilled by whichever
+    /// thread asks next, which is usually a loop thread. For the admin endpoint; must not be
+    /// called from inside the async runtime.
     pub fn invalidate_cache(&self) {
         self.cache.invalidate();
+        self.handle.block_on(self.load_all());
     }
 
     pub async fn find_value(
@@ -154,6 +213,39 @@ mod tests {
         assert_eq!(cache.get("FireBall", "mana"), Some(None));
         // Parameter names are case sensitive, as in Java.
         assert_eq!(cache.get("fireball", "HP"), None);
+    }
+
+    fn failure() -> DataResult<BTreeMap<String, f64>> {
+        Err(DataError::InvalidArgument("database down".into()))
+    }
+
+    #[test]
+    fn loaded_parameters_answer_without_per_row_entries() {
+        let cache = ParameterCache::default();
+        cache.apply_snapshot(Ok(BTreeMap::from([("zap_mouse.mass".to_string(), 3.0)])));
+        assert_eq!(cache.get("ZAP_MOUSE", "mass"), Some(Some(3.0)));
+        // A key the snapshot lacks is a miss that never reaches the database.
+        assert_eq!(cache.get("zap_mouse", "radius"), Some(None));
+    }
+
+    #[test]
+    fn a_failed_load_falls_back_to_per_row_lookups() {
+        let cache = ParameterCache::default();
+        cache.apply_snapshot(failure());
+        assert_eq!(cache.get("zap_mouse", "mass"), None);
+    }
+
+    #[test]
+    fn a_reload_replaces_the_values_and_a_failed_reload_keeps_them() {
+        let cache = ParameterCache::default();
+        cache.apply_snapshot(Ok(BTreeMap::from([("zap_mouse.mass".to_string(), 3.0)])));
+        cache.invalidate();
+        cache.apply_snapshot(Ok(BTreeMap::from([("zap_mouse.mass".to_string(), 5.0)])));
+        assert_eq!(cache.get("zap_mouse", "mass"), Some(Some(5.0)));
+
+        cache.invalidate();
+        cache.apply_snapshot(failure());
+        assert_eq!(cache.get("zap_mouse", "mass"), Some(Some(5.0)));
     }
 
     #[test]

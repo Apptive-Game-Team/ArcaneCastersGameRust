@@ -153,6 +153,8 @@ impl GameServer {
         let session_object_factory = SessionObjectFactory::new(
             frame_sink,
             DeckService::new(store.clone()),
+            magic_catalog.clone(),
+            store.clone(),
             to_sim_map_properties(&config.game_map),
             scenario_maps,
         );

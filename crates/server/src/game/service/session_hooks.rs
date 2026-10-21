@@ -7,11 +7,13 @@
 use std::sync::Arc;
 
 use ac_data::game::mmr_service::RatingRef as StoredRatingRef;
+use ac_sim::game::domain::bot::bot_persona::BotPersona;
 use ac_sim::game::dto::Master;
 use ac_sim::game::service::session_hooks::{GameEndPersistence, RatingRef, SessionHooks};
 use tracing::warn;
 
 use super::end_persistence::{EndPersistence, EndStep};
+use crate::game::service::bot::bot_control::to_sim_persona;
 use crate::statistic::service::statistic_service::StatisticRecorder;
 use crate::store::GameStore;
 
@@ -35,6 +37,15 @@ impl DatabaseSessionHooks {
     }
 }
 
+pub fn to_sim_rating_ref(resolved: StoredRatingRef) -> RatingRef {
+    RatingRef {
+        participant_id: resolved.participant_id,
+        storage_id: resolved.storage_id,
+        bot: resolved.bot,
+        rating: resolved.rating,
+    }
+}
+
 fn stored(rating_ref: RatingRef) -> StoredRatingRef {
     StoredRatingRef {
         participant_id: rating_ref.participant_id,
@@ -46,16 +57,11 @@ fn stored(rating_ref: RatingRef) -> StoredRatingRef {
 
 impl SessionHooks for DatabaseSessionHooks {
     fn resolve_rating_ref(&self, participant_id: i64) -> RatingRef {
-        let resolved = self
-            .store
-            .resolve_rating_ref(participant_id)
-            .unwrap_or_else(|error| panic!("{error}"));
-        RatingRef {
-            participant_id: resolved.participant_id,
-            storage_id: resolved.storage_id,
-            bot: resolved.bot,
-            rating: resolved.rating,
-        }
+        to_sim_rating_ref(
+            self.store
+                .resolve_rating_ref(participant_id)
+                .unwrap_or_else(|error| panic!("{error}")),
+        )
     }
 
     fn persist_after_game_end(&self, persistence: GameEndPersistence) {
@@ -88,6 +94,14 @@ impl SessionHooks for DatabaseSessionHooks {
         self.store
             .novice_progress(user_id)
             .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    fn bot_persona(&self, participant_id: i64) -> BotPersona {
+        let persona = self
+            .store
+            .find_bot_persona_or_default(participant_id)
+            .unwrap_or_else(|error| panic!("{error}"));
+        to_sim_persona(persona)
     }
 
     fn save_magic(&self, _master: Master, user_id: i64, magic_id: i64) {

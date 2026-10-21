@@ -54,7 +54,12 @@ impl FrameSink for Sink {
 struct Magics;
 
 impl MagicLookup for Magics {
-    fn parse_magic(&self, _user_id: i64, magic_id: i64) -> Option<Arc<BoundMagic>> {
+    fn parse_magic(
+        &self,
+        _user_id: i64,
+        magic_id: i64,
+        _owned_magic_ids: &std::collections::HashSet<i64>,
+    ) -> Option<Arc<BoundMagic>> {
         self.get_magic(magic_id)
     }
 

@@ -504,13 +504,19 @@ fn the_ratings_are_read_when_the_session_is_created_and_never_at_match_end() {
         .service
         .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
         .unwrap();
-    assert_eq!(*fixture.store.rating_reads.lock().unwrap(), [1, 2]);
+    // The two sides are read at the same time, so either may come first.
+    let sorted_reads = || {
+        let mut reads = fixture.store.rating_reads.lock().unwrap().clone();
+        reads.sort();
+        reads
+    };
+    assert_eq!(sorted_reads(), [1, 2]);
 
     end_with_loser(&fixture, "session-1", Master::RightPlayer);
     assert!(ended(&fixture, "session-1"));
     fixture.executor.run_queued();
 
-    assert_eq!(*fixture.store.rating_reads.lock().unwrap(), [1, 2]);
+    assert_eq!(sorted_reads(), [1, 2]);
 }
 
 #[test]

@@ -30,7 +30,6 @@ use ac_sim::game::util::random::JavaRandom;
 use tracing::warn;
 
 use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
-use crate::store::GameStore;
 
 /// Whether a bot plays each side, readable from any thread. Java's input controller asks
 /// `gameLoop.getBotAgent(side) != null` on the inbound thread before it queues an emote reply;
@@ -100,7 +99,6 @@ pub struct SessionBotControl {
     session_object: Arc<SessionObject>,
     slots: Rc<BotAgentSlots>,
     presence: Arc<BotPresence>,
-    store: Arc<dyn GameStore>,
     magic_catalog: Arc<dyn BotMagicCatalog>,
     counter_evaluator: Arc<dyn BotCounterScorer>,
     decision_source_factory: Arc<BotDecisionSourceFactory>,
@@ -111,7 +109,6 @@ impl SessionBotControl {
         session_object: Arc<SessionObject>,
         slots: Rc<BotAgentSlots>,
         presence: Arc<BotPresence>,
-        store: Arc<dyn GameStore>,
         magic_catalog: Arc<dyn BotMagicCatalog>,
         counter_evaluator: Arc<dyn BotCounterScorer>,
         decision_source_factory: Arc<BotDecisionSourceFactory>,
@@ -120,7 +117,6 @@ impl SessionBotControl {
             session_object,
             slots,
             presence,
-            store,
             magic_catalog,
             counter_evaluator,
             decision_source_factory,
@@ -163,11 +159,9 @@ impl BotControl for SessionBotControl {
         participant_id: i64,
         opponent_novice_progress: f64,
     ) {
-        let persona = self
-            .store
-            .find_bot_persona_or_default(participant_id)
-            .unwrap_or_else(|error| panic!("{error}"));
-        let persona = to_sim_persona(persona);
+        // Loaded when the session was created; this can run on the loop thread, which must not
+        // wait on the database.
+        let persona = self.session_object.get_bot_persona(participant_id);
         // Java's WordOnlineLoop.newBotAgent: the rule brain, which the factory returns as is or
         // puts behind the LLM provider the persona's brain type asks for.
         let rule = RuleDecisionSource::new(BotBrain::with_skill(

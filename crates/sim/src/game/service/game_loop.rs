@@ -402,16 +402,18 @@ impl GameLoop {
         on_terminated: Option<OnTerminated>,
     ) {
         self.initialize_loop(session_object.clone(), on_terminated, true);
-        // A playground session never reaches a rating and must not read one.
+        // A playground session never reaches a rating and must not read one. The session creator
+        // usually read both ratings already; the hook is the fallback for one that did not.
         if session_object.get_session_type() != SessionType::Playground {
-            self.left_rating_at_start = Some(
-                self.session_hooks
-                    .resolve_rating_ref(session_object.get_left_user_id()),
-            );
-            self.right_rating_at_start = Some(
-                self.session_hooks
-                    .resolve_rating_ref(session_object.get_right_user_id()),
-            );
+            let rating_at_start = |participant_id: i64| {
+                session_object
+                    .get_rating_at_start(participant_id)
+                    .unwrap_or_else(|| self.session_hooks.resolve_rating_ref(participant_id))
+            };
+            let left = rating_at_start(session_object.get_left_user_id());
+            let right = rating_at_start(session_object.get_right_user_id());
+            self.left_rating_at_start = Some(left);
+            self.right_rating_at_start = Some(right);
         }
     }
 
