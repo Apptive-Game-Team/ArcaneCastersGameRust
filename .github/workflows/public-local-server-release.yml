@@ -1,0 +1,83 @@
+name: Publish public local-server bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Rust release tag to publish
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      PUBLIC_BUNDLES_DEPLOY_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-local-server-bundles
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify release bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir bundles
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'local-server-*.zip*' --dir bundles
+          for platform in linux-x64 macos-x64 macos-arm64 windows-x64; do
+            file="local-server-$platform.zip"
+            checksum="$(tr -d '\r\n' < "bundles/$file.sha256")"
+            [[ "$checksum" =~ ^[a-fA-F0-9]{64}$ ]]
+            printf '%s  %s\n' "$checksum" "bundles/$file" | sha256sum --check
+          done
+      - uses: actions/checkout@v4
+        with:
+          repository: Apptive-Game-Team/ArcaneCastersPlay
+          ref: local-server-bundles
+          path: public-bundles
+          ssh-key: ${{ secrets.PUBLIC_BUNDLES_DEPLOY_KEY }}
+      - name: Publish only native binaries and checksums
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "public-bundles/$TAG"
+          for platform in linux-x64 macos-x64 macos-arm64 windows-x64; do
+            cp "bundles/local-server-$platform.zip" "bundles/local-server-$platform.zip.sha256" "public-bundles/$TAG/"
+          done
+          cd public-bundles
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$TAG"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: local-server $TAG"
+            git push origin HEAD:local-server-bundles
+          fi
+      - name: Verify anonymous download
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/Apptive-Game-Team/ArcaneCastersPlay/local-server-bundles/$TAG"
+          for platform in linux-x64 macos-x64 macos-arm64 windows-x64; do
+            file="local-server-$platform.zip"
+            curl --fail --location --retry 5 --retry-all-errors --retry-delay 10 "$base/$file" --output "download-$file"
+            checksum="$(tr -d '\r\n' < "bundles/$file.sha256")"
+            printf '%s  %s\n' "$checksum" "download-$file" | sha256sum --check
+          done

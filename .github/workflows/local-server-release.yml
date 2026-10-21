@@ -123,3 +123,10 @@ jobs:
             bundles/local-server-linux-x64.zip \
             bundles/local-server-linux-x64.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-public:
+    needs: upload
+    uses: ./.github/workflows/public-local-server-release.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
+    secrets: inherit
