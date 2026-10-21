@@ -51,7 +51,7 @@ async fn users_mmr_and_novice_progress() {
 
     assert_eq!(users::get_mmr(&pool, a).await.unwrap(), Some(1000));
     assert_eq!(users::get_mmr(&pool, -424242).await.unwrap(), None);
-    let result = mmr_service::update_match_result(&pool, a, b, ResultType::Win)
+    let result = mmr_service::update_match_result(&pool, a, b, ResultType::Win, true)
         .await
         .unwrap();
     assert_eq!((result.new_a, result.new_b), (1010, 990));

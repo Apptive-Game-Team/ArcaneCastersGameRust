@@ -52,12 +52,14 @@ impl GameStore for LocalDatabase {
         left_user_id: i64,
         right_user_id: i64,
         outcome_left: ResultType,
+        rate_humans_against_bots: bool,
     ) -> DataResult<ResultMmr> {
         Ok(LocalDatabase::update_match_result(
             self,
             left_user_id,
             right_user_id,
             outcome_left,
+            rate_humans_against_bots,
         ))
     }
 

@@ -29,12 +29,15 @@ fn compute_new_rating(old_rating: i16, opponent_rating: i16, score: f64) -> i16 
 }
 
 /// `MmrService.computeMatchResult`: the new ratings for a finished match, computed in memory from
-/// the ratings both sides had. In a match against a bot only the bot's rating moves; the human
-/// keeps theirs.
+/// the ratings both sides had.
+///
+/// `rate_humans_against_bots`: when one side is a bot, `true` moves both ratings (a ranked match
+/// the lobby filled with a bot); `false` moves only the bot's and keeps the human's (practice).
 pub fn compute_match_result(
     rating_ref_a: &RatingRef,
     rating_ref_b: &RatingRef,
     outcome_a: ResultType,
+    rate_humans_against_bots: bool,
 ) -> ResultMmrDto {
     let rating_a = rating_ref_a.rating;
     let rating_b = rating_ref_b.rating;
@@ -47,16 +50,16 @@ pub fn compute_match_result(
     let computed_a = compute_new_rating(rating_a, rating_b, score_a);
     let computed_b = compute_new_rating(rating_b, rating_a, score_b);
 
-    let bot_match = rating_ref_a.bot || rating_ref_b.bot;
+    let freeze_humans = (rating_ref_a.bot || rating_ref_b.bot) && !rate_humans_against_bots;
     ResultMmrDto {
         last_left_mmr: rating_a,
         last_right_mmr: rating_b,
-        new_left_mmr: if bot_match && !rating_ref_a.bot {
+        new_left_mmr: if freeze_humans && !rating_ref_a.bot {
             rating_a
         } else {
             computed_a
         },
-        new_right_mmr: if bot_match && !rating_ref_b.bot {
+        new_right_mmr: if freeze_humans && !rating_ref_b.bot {
             rating_b
         } else {
             computed_b
@@ -88,7 +91,7 @@ mod tests {
 
     #[test]
     fn a_win_of_1200_over_1000_moves_to_1205_and_995() {
-        let result = compute_match_result(&human(1, 1200), &human(2, 1000), ResultType::Win);
+        let result = compute_match_result(&human(1, 1200), &human(2, 1000), ResultType::Win, true);
         assert_eq!(
             result,
             ResultMmrDto {
@@ -102,15 +105,21 @@ mod tests {
 
     #[test]
     fn a_draw_between_equal_ratings_changes_nothing() {
-        let result = compute_match_result(&human(1, 1000), &human(2, 1000), ResultType::Draw);
+        let result = compute_match_result(&human(1, 1000), &human(2, 1000), ResultType::Draw, true);
         assert_eq!((result.new_left_mmr, result.new_right_mmr), (1000, 1000));
     }
 
     #[test]
     fn only_the_bot_moves_in_a_bot_match() {
-        let result = compute_match_result(&human(1, 1000), &bot(-1, 1000), ResultType::Win);
+        let result = compute_match_result(&human(1, 1000), &bot(-1, 1000), ResultType::Win, false);
         assert_eq!((result.new_left_mmr, result.new_right_mmr), (1000, 990));
-        let result = compute_match_result(&bot(-1, 1000), &human(1, 1000), ResultType::Lose);
+        let result = compute_match_result(&bot(-1, 1000), &human(1, 1000), ResultType::Lose, false);
         assert_eq!((result.new_left_mmr, result.new_right_mmr), (990, 1000));
+    }
+
+    #[test]
+    fn both_move_in_a_ranked_bot_match() {
+        let result = compute_match_result(&human(1, 1000), &bot(-1, 1000), ResultType::Lose, true);
+        assert_eq!((result.new_left_mmr, result.new_right_mmr), (990, 1010));
     }
 }

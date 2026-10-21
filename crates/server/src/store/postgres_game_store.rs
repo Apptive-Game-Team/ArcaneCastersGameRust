@@ -64,12 +64,14 @@ impl GameStore for PostgresGameStore {
         left_user_id: i64,
         right_user_id: i64,
         outcome_left: ResultType,
+        rate_humans_against_bots: bool,
     ) -> DataResult<ResultMmr> {
         self.block_on(mmr_service::update_match_result(
             &self.pool,
             left_user_id,
             right_user_id,
             outcome_left,
+            rate_humans_against_bots,
         ))
     }
 

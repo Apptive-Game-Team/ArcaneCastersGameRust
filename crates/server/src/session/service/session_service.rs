@@ -448,7 +448,7 @@ impl SessionService {
         let statistic_game_id =
             match self
                 .statistic_service
-                .save_game_result(&entry, loser, session_type)
+                .save_game_result(entry, loser, session_type)
             {
                 Ok(statistic_game_id) => statistic_game_id,
                 Err(failure) => {

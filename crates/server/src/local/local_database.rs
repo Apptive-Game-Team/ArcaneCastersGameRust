@@ -479,12 +479,13 @@ impl LocalDatabase {
         );
     }
 
-    /// `updateMatchResult`: in a bot match only the bot side is written.
+    /// `updateMatchResult`: practice preserves human ratings; rated PVP updates both sides.
     pub fn update_match_result(
         &self,
         left_user_id: i64,
         right_user_id: i64,
         outcome_left: ResultType,
+        rate_humans_against_bots: bool,
     ) -> ResultMmr {
         let mut tables = self.write();
         let rating = |tables: &Tables, user_id: i64| {
@@ -497,9 +498,16 @@ impl LocalDatabase {
         let rating_a = rating(&tables, left_user_id);
         let rating_b = rating(&tables, right_user_id);
         let (bot_a, bot_b) = (is_bot(left_user_id), is_bot(right_user_id));
-        let (new_a, new_b) = compute_match_ratings(rating_a, rating_b, bot_a, bot_b, outcome_left);
+        let (new_a, new_b) = compute_match_ratings(
+            rating_a,
+            rating_b,
+            bot_a,
+            bot_b,
+            outcome_left,
+            rate_humans_against_bots,
+        );
         let bot_match = bot_a || bot_b;
-        if !bot_match || bot_a {
+        if rate_humans_against_bots || !bot_match || bot_a {
             update_user(
                 &mut tables,
                 left_user_id,
@@ -507,7 +515,7 @@ impl LocalDatabase {
                 Cell::Int(i64::from(new_a)),
             );
         }
-        if !bot_match || bot_b {
+        if rate_humans_against_bots || !bot_match || bot_b {
             update_user(
                 &mut tables,
                 right_user_id,
