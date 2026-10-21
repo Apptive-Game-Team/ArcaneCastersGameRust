@@ -183,7 +183,7 @@ impl WordOnlineLoop {
     }
 
     /// Java's `WordOnlineLoop.init`: set up the context, spawn the field, and give each bot side
-    /// of a Practice match its agent.
+    /// of a Practice or PVP match its agent.
     pub fn default_init(
         game_loop: &mut GameLoop,
         session_object: Arc<SessionObject>,
@@ -200,7 +200,10 @@ impl WordOnlineLoop {
         if session_object.get_session_type() != SessionType::Playground {
             Self::load_bot_takeover_info(&game_context, &session_object);
         }
-        if session_object.get_session_type() == SessionType::Practice {
+        if matches!(
+            session_object.get_session_type(),
+            SessionType::Practice | SessionType::PVP
+        ) {
             Self::initialize_bot_agents(&game_context, &session_object);
         }
     }
@@ -685,7 +688,15 @@ mod tests {
     }
 
     fn practice(left: i64, right: i64) -> (Rc<GameContext>, Rc<Agents>) {
-        let (context, agents, _, _) = practice_with_hooks(left, right);
+        session_of_type(SessionType::Practice, left, right)
+    }
+
+    fn session_of_type(
+        session_type: SessionType,
+        left: i64,
+        right: i64,
+    ) -> (Rc<GameContext>, Rc<Agents>) {
+        let (context, agents, _, _) = session_with_hooks(session_type, left, right);
         (context, agents)
     }
 
@@ -698,8 +709,21 @@ mod tests {
         Rc<RecordingHooks>,
         Arc<SessionObject>,
     ) {
+        session_with_hooks(SessionType::Practice, left, right)
+    }
+
+    fn session_with_hooks(
+        session_type: SessionType,
+        left: i64,
+        right: i64,
+    ) -> (
+        Rc<GameContext>,
+        Rc<Agents>,
+        Rc<RecordingHooks>,
+        Arc<SessionObject>,
+    ) {
         let mut config = SessionConfig::new("s", left, right);
-        config.session_type = SessionType::Practice;
+        config.session_type = session_type;
         let session = SessionObject::new(config, Arc::new(RecordingSink::default()));
         let context = GameContext::for_test();
         let agents = Rc::new(Agents::default());
@@ -747,6 +771,12 @@ mod tests {
     #[test]
     fn a_practice_match_gives_the_bot_side_its_agent_with_the_opponents_progress() {
         let (_, agents) = practice(5, -9);
+        assert_eq!(*agents.sides.borrow(), [(Master::RightPlayer, -9, 0.5)]);
+    }
+
+    #[test]
+    fn a_pvp_match_filled_with_a_bot_gives_the_bot_side_its_agent() {
+        let (_, agents) = session_of_type(SessionType::PVP, 5, -9);
         assert_eq!(*agents.sides.borrow(), [(Master::RightPlayer, -9, 0.5)]);
     }
 
