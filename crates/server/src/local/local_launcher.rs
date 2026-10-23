@@ -272,7 +272,7 @@ impl LocalServer {
         let local_session_service = Arc::new(LocalSessionService::new(
             game_server.session_service.clone(),
             statistics,
-            decoder,
+            decoder.clone(),
             database.clone(),
         ));
 
@@ -285,12 +285,34 @@ impl LocalServer {
             .port();
         local_session_service.set_port(port);
 
+        use sha2::Digest;
+        let static_bytes = std::fs::read(&init.static_data_path)
+            .map_err(|error| reason("cannot hash static data", error))?;
+        let hash = format!("{:x}", sha2::Sha256::digest(&static_bytes));
+        let custom = Arc::new(super::custom_battle_service::CustomBattleService::new(
+            hash,
+            game_server.session_service.clone(),
+            database.clone(),
+            decoder,
+        ));
+        let expiry = custom.clone();
+        let mut expiry_stop = shutdown_receiver.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => expiry.expire(),
+                    _ = expiry_stop.changed() => break,
+                }
+            }
+        });
+
         // The startup sequence loads the magics; Java's context refresh does it before ready.
         let _scheduled = game_server.start(shutdown_receiver.clone()).await;
 
         let app = app_router_with(
             state,
-            local_session_controller::routes(local_session_service.clone()),
+            local_session_controller::routes(local_session_service.clone())
+                .merge(super::custom_battle_controller::routes(custom, port)),
         )
         .into_make_service_with_connect_info::<SocketAddr>();
         let mut stopped = shutdown_receiver;
