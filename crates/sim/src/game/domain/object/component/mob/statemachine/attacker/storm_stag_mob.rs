@@ -22,6 +22,8 @@ use crate::game::domain::object::component::mob::detector::target_category::Targ
 use crate::game::domain::object::component::mob::detector::target_relation;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob::movement_speed_tracker::MovementSpeedTracker;
+use crate::game::domain::object::component::mob::pathfinder::flow_field_navigation::FlowFieldNavigation;
+use crate::game::domain::object::component::mob::pathfinder::path_finder::PathFinder;
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob::statemachine::state_machine_mob::{
     State, StateMachineMob,
@@ -37,6 +39,7 @@ use crate::game::util::combat_range;
 const PANIC_COOLDOWN: f32 = 10.0;
 const PANIC_SPEED_MULTIPLIER: f32 = 1.25;
 const IMPACT_RANGE: f32 = 0.05;
+const WAYPOINT_REACH_EPSILON: f64 = 1e-4_f32 as f64;
 const ELECTRIC_HIT_DURATION: f32 = 0.2;
 const ELECTRIC_HIT_PROJECTILE: &str = "ElectricShot";
 const OBJECTIVE_PRIORITY: [TargetCategory; 3] = [
@@ -384,6 +387,8 @@ pub struct ChargeState {
     owner: Weak<StormStagMob>,
     current_speed: Cell<f32>,
     threat_timer: Cell<f32>,
+    path_timer: Cell<f32>,
+    path: RefCell<Vec<Vector3>>,
 }
 
 impl ChargeState {
@@ -392,6 +397,8 @@ impl ChargeState {
             owner,
             current_speed: Cell::new(0.0),
             threat_timer: Cell::new(0.0),
+            path_timer: Cell::new(0.0),
+            path: RefCell::new(Vec::new()),
         }
     }
 }
@@ -403,6 +410,8 @@ impl State for ChargeState {
         };
         self.current_speed.set(0.0);
         self.threat_timer.set(DETECTING_INTERVAL as f32);
+        self.path_timer.set(0.0);
+        self.path.borrow_mut().clear();
         mob.speed_tracker().begin();
         mob.game_object().set_status(Status::Move);
     }
@@ -448,16 +457,41 @@ impl State for ChargeState {
             return;
         };
 
+        let delta_time = mob.delta_time();
+        let current_position = game_object.get_position().grounded();
+        self.path_timer.set(self.path_timer.get() + delta_time);
+        if self.path.borrow().is_empty() || self.path_timer.get() >= DETECTING_INTERVAL as f32 {
+            let path = FlowFieldNavigation::of(&game_object.get_game_context())
+                .find_path(current_position, target.get_position().grounded());
+            *self.path.borrow_mut() = path;
+            self.path_timer.set(0.0);
+        }
+        if self.path.borrow().is_empty() {
+            mob.set_state(mob.target_search_state());
+            return;
+        }
+        let waypoint = {
+            let mut path = self.path.borrow_mut();
+            // 경유점을 일찍 넘기면 장애물 모서리를 가로지른다. 마지막 지점은 충돌할 때까지 남긴다.
+            while path.len() > 1 && current_position.distance(path[0]) <= WAYPOINT_REACH_EPSILON {
+                path.remove(0);
+            }
+            path[0]
+        };
         self.current_speed.set(
             mob.speed_total()
-                .min(self.current_speed.get() + mob.acceleration * mob.delta_time()),
+                .min(self.current_speed.get() + mob.acceleration * delta_time),
         );
-        let direction = target
-            .get_position()
-            .subtract(game_object.get_position())
-            .grounded()
-            .normalize();
-        rigid_body.add_velocity(direction.multiply(self.current_speed.get()));
+        let offset = waypoint.subtract(current_position);
+        // 한 프레임에 경유점을 지나쳐 앞뒤로 왕복하지 않도록 제한한다.
+        let step_speed = if delta_time > 0.0 {
+            self.current_speed
+                .get()
+                .min(current_position.distance(waypoint) as f32 / delta_time)
+        } else {
+            0.0
+        };
+        rigid_body.add_velocity(offset.normalize().multiply(step_speed));
     }
 }
 
@@ -542,6 +576,7 @@ impl Collidable for StormStagMob {
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
         if !self.state_machine.is_in_state::<ChargeState>()
             || !self.is_valid_target(Some(other_object))
+            || other_object.get_component::<dyn Damageable>().is_none()
         {
             return;
         }
@@ -775,6 +810,159 @@ mod tests {
         assert_eq!(java_round(12.5), 13);
         assert_eq!(java_round(-12.5), -12);
         assert_eq!(java_round(12.4), 12);
+    }
+
+    fn begin_charge(fixture: &Fixture, position: Vector3) -> GameObjectRef {
+        let target = target(fixture, TargetCategory::Unit, position);
+        fixture.mob.set_target(Some(target.clone()));
+        fixture.mob.set_panic_cooldown_remaining(100.0);
+        fixture.mob.set_state(fixture.mob.charge_state());
+        target
+    }
+
+    fn advance_charge(fixture: &Fixture) {
+        fixture.context.increment_frame_num();
+        fixture.mob.update();
+        fixture
+            .stag
+            .get_component::<RigidBody>()
+            .unwrap()
+            .apply_velocity();
+    }
+
+    fn obstacle(fixture: &Fixture) -> GameObjectRef {
+        use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+        use crate::game::domain::object::component::physic::static_obstacle::StaticObstacle;
+        let rock = detached(
+            &fixture.context,
+            Master::None,
+            PrefabType::RockRemnant,
+            Vector3::new(9.0, 0.0, 5.0),
+        );
+        rock.add_component_immediately(StaticObstacle::new(&rock));
+        rock.add_collider(CircleCollider::new(&rock, 1.0, false));
+        rock.set_status(Status::Idle);
+        fixture
+            .context
+            .get_game_session_data()
+            .push_game_object(rock.clone());
+        rock
+    }
+
+    #[test]
+    fn charges_around_obstacle_with_physical_collision_resolution() {
+        use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+        use crate::game::service::system::game_system::GameSystem;
+        use crate::game::service::system::physic_system::PhysicSystem;
+        let fixture = set_up();
+        fixture.stag.set_position(Vector3::new(3.0, 0.0, 5.0));
+        fixture
+            .stag
+            .add_collider(CircleCollider::new(&fixture.stag, 0.8, false));
+        fixture
+            .context
+            .get_game_session_data()
+            .push_game_object(fixture.stag.clone());
+        obstacle(&fixture);
+        let target = begin_charge(&fixture, Vector3::new(15.0, 0.0, 5.0));
+        let mut physics = PhysicSystem::new();
+        for _ in 0..300 {
+            fixture.context.increment_frame_num();
+            fixture.mob.update();
+            physics.update(&fixture.context);
+            if fixture.mob.state_machine().is_in_state::<PanicState>() {
+                break;
+            }
+        }
+        assert!(damage_taken(&target) > 0);
+        assert!(fixture.stag.get_position().x > 14.0);
+    }
+
+    #[test]
+    fn ignores_non_damageable_obstacles_during_charge() {
+        let fixture = set_up();
+        begin_charge(&fixture, Vector3::new(15.0, 0.0, 5.0));
+        fixture.mob.on_collision_with_enemy(&obstacle(&fixture));
+        assert!(fixture.mob.state_machine().is_in_state::<ChargeState>());
+    }
+
+    #[test]
+    fn charges_around_obstacle_without_crossing_it() {
+        let fixture = set_up();
+        fixture.stag.set_position(Vector3::new(3.0, 0.0, 5.5));
+        let rock = obstacle(&fixture);
+        rock.set_position(Vector3::new(9.5, 0.0, 5.5));
+        let target = begin_charge(&fixture, Vector3::new(15.0, 0.0, 5.5));
+        let mut detoured = false;
+        for _ in 0..200 {
+            advance_charge(&fixture);
+            let position = fixture.stag.get_position();
+            assert!(position.distance(rock.get_position()) > 1.5);
+            detoured |= (position.z - 5.5).abs() > 1.5;
+            if fixture.mob.state_machine().is_in_state::<PanicState>() {
+                break;
+            }
+        }
+        assert!(detoured);
+        assert!(damage_taken(&target) > 0);
+    }
+
+    #[test]
+    fn refreshes_path_when_obstacle_appears_and_disappears() {
+        let fixture = set_up();
+        fixture.stag.set_position(Vector3::new(3.0, 0.0, 5.0));
+        begin_charge(&fixture, Vector3::new(15.0, 0.0, 5.0));
+        advance_charge(&fixture);
+        let rock = obstacle(&fixture);
+        for _ in 0..21 {
+            fixture.stag.set_position(Vector3::new(3.0, 0.0, 5.0));
+            advance_charge(&fixture);
+        }
+        assert_ne!(fixture.stag.get_position().z, 5.0);
+        rock.set_status(Status::Destroyed);
+        for _ in 0..21 {
+            fixture.stag.set_position(Vector3::new(3.0, 0.0, 5.0));
+            advance_charge(&fixture);
+        }
+        assert_eq!(fixture.stag.get_position().z, 5.0);
+    }
+
+    #[test]
+    fn closes_final_waypoint_without_overshooting() {
+        let fixture = set_up();
+        begin_charge(&fixture, Vector3::new(0.1, 0.0, 0.0));
+        let state = Rc::new(ChargeState::new(Rc::downgrade(&fixture.mob)));
+        fixture.mob.set_state(state.clone());
+        state.current_speed.set(4.0);
+        advance_charge(&fixture);
+        assert_eq!(fixture.stag.get_position().x, 0.1);
+    }
+
+    #[test]
+    fn refreshes_path_to_moving_target() {
+        let fixture = set_up();
+        let target = begin_charge(&fixture, Vector3::new(10.0, 0.0, 0.0));
+        advance_charge(&fixture);
+        target.set_position(Vector3::new(10.0, 0.0, 5.0));
+        for _ in 0..21 {
+            advance_charge(&fixture);
+        }
+        assert!(fixture.stag.get_position().z > 0.0);
+    }
+
+    #[test]
+    fn stops_charging_when_target_destroyed() {
+        let fixture = set_up();
+        let target = begin_charge(&fixture, Vector3::new(10.0, 0.0, 0.0));
+        target.set_status(Status::Destroyed);
+        advance_charge(&fixture);
+        assert_eq!(fixture.stag.get_position(), Vector3::ZERO);
+        assert!(
+            fixture
+                .mob
+                .state_machine()
+                .is_in_state::<TargetSearchState>()
+        );
     }
 
     // Java mocks a Damageable on the collided enemy; a recording one stands in.
