@@ -60,6 +60,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # 빌드가 통과해도 distroless에서 기동하지 못하는 이미지는 push하지 않는다.
+      - name: Build amd64 image for the boot check
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ac-game:boot-check
+          cache-from: type=gha
+
+      - name: Checkout database migrations
+        uses: actions/checkout@v4
+        with:
+          repository: Apptive-Game-Team/ArcaneCastersDatabase
+          ref: dev
+          path: .boot-check/database
+          sparse-checkout: migration
+
+      - name: Boot the image against a migrated database
+        run: bash scripts/ci/boot-check.sh ac-game:boot-check .boot-check/database/migration
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
