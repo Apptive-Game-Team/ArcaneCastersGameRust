@@ -134,6 +134,7 @@ impl BotAgentSystem {
             // state. The executor gets an immutable copy and never reaches back into the live
             // objects.
             let mob_hp: MobHpReader<'_> = &*self.mob_hp;
+            bot_agent.decision_source().observe(game_context, bot_side);
             // Game time rather than wall time, so motion reads the same at any tick rate or
             // speed.
             let game_time_seconds =

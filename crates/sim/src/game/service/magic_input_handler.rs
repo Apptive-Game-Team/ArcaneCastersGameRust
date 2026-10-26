@@ -45,6 +45,10 @@ pub trait MagicLookup {
     ) -> Option<Arc<BoundMagic>>;
     /// `getMagic(magicId)`.
     fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>>;
+    /// 모델의 내부 이름을 현재 카탈로그의 ID로 매핑합니다.
+    fn get_all_magics(&self) -> Vec<Arc<BoundMagic>> {
+        Vec::new()
+    }
 }
 
 impl MagicLookup for DatabaseMagicParser {
@@ -59,6 +63,10 @@ impl MagicLookup for DatabaseMagicParser {
 
     fn get_magic(&self, magic_id: i64) -> Option<Arc<BoundMagic>> {
         DatabaseMagicParser::get_magic(self, magic_id)
+    }
+
+    fn get_all_magics(&self) -> Vec<Arc<BoundMagic>> {
+        DatabaseMagicParser::get_all_magics(self)
     }
 }
 

@@ -349,12 +349,14 @@ fn build_bot_decision_source_factory(
     let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
         anyhow::anyhow!("the LLM bot brain needs the server's tokio runtime: {error}")
     })?;
+    let learned = crate::bot::learned::runtime::Runtime::from_env(runtime.clone())?;
     BotDecisionSourceFactory::new(
         properties.clone(),
         Some(key_provider),
         Some(recorder),
         runtime,
     )
+    .map(|factory| factory.with_learned(learned))
     .map_err(|error| anyhow::anyhow!("building the LLM HTTP client: {error}"))
 }
 
