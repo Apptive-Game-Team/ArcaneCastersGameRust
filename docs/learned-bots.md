@@ -45,3 +45,9 @@ Bot 저장소의 `inference_bundle`이 만든 `game-config.json`을 사용합니
 `bot_learned_requests_total{result="ok|failed"}`와 `bot_learned_fallback_total{reason="observation|queue|response"}`를 확인하세요. 정상 응답에는 대기 행동도 포함됩니다. 성공률·지연·CPU/RSS와 실제 시전 빈도를 dev의 제한된 봇으로 확인한 뒤 확대하세요. 가중치 파일과 검증된 강도의 모델은 이 서버 PR에 포함하지 않습니다.
 
 롤백은 새 서버에서 `LEARNED_BOT_CONFIG`를 제거하거나 assignments를 비우고 기존 서버를 drain하는 방식입니다. 즉시 추론 서비스를 내려도 진행 중인 봇은 RULE로 이어갑니다.
+
+## 동시 경기 측정
+
+`wordonline_loop_fps_mean`, `wordonline_loop_fps_p10`, `wordonline_loop_fps_min`은 watchdog sweep에서 마지막 완료 프레임과 진행 중인 프레임 중 느린 쪽으로 계산합니다. `wordonline_loop_sessions`, `wordonline_loop_stalled`(10초 이상), `wordonline_loop_reaped_total`을 함께 확인해야 세션이 사라진 뒤 FPS만 회복되는 상황을 구분할 수 있습니다.
+
+`bot_learned_queue_seconds`와 `bot_learned_request_seconds`는 대기 시간과 worker 처리 시간의 분포입니다. `bot_learned_choices_total{action="cast|wait"}`는 검증된 모델 선택 수이며 실제 시전 성공 수는 아닙니다. 관측 계약 거부 원인은 `bot_learned_observation_rejected_total`에 고정된 reason으로 기록합니다. 대기만 고르는 checkpoint도 추론 부하는 만들지만 전투 강도와 시전 성공 검증을 대신하지 않습니다.

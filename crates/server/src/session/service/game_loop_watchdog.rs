@@ -64,6 +64,8 @@ impl GameLoopWatchdog {
     pub fn reap_stuck_sessions(&self) {
         let threshold_millis = self.stuck_threshold.as_millis() as i64;
         let mut frame_rates = Vec::new();
+        let mut rates = Vec::new();
+        let mut stalled = 0;
 
         for entry in self.session_service.get_session_entries() {
             let handle = &entry.handle;
@@ -71,6 +73,12 @@ impl GameLoopWatchdog {
                 continue;
             }
             let stall_millis = current_time_millis() - handle.get_last_frame_end_millis();
+            if let Some(fps) = frame_rate(handle, stall_millis) {
+                rates.push(fps);
+            }
+            if stall_millis >= 10_000 {
+                stalled += 1;
+            }
             if stall_millis < threshold_millis {
                 if let Some(fps) = frame_rate(handle, stall_millis) {
                     frame_rates.push(SessionFrameRate::new(
@@ -99,8 +107,24 @@ impl GameLoopWatchdog {
             }
             self.session_service
                 .reap_stuck_session(&entry.session_object, &end_detail);
+            metrics::counter!("wordonline_loop_reaped_total").increment(1);
         }
 
+        rates.sort_by(f64::total_cmp);
+        metrics::gauge!("wordonline_loop_sessions").set(rates.len() as f64);
+        metrics::gauge!("wordonline_loop_stalled").set(stalled as f64);
+        let (mean, p10, min) = if rates.is_empty() {
+            (0., 0., 0.)
+        } else {
+            (
+                rates.iter().sum::<f64>() / rates.len() as f64,
+                rates[(rates.len() - 1) / 10],
+                rates[0],
+            )
+        };
+        metrics::gauge!("wordonline_loop_fps_mean").set(mean);
+        metrics::gauge!("wordonline_loop_fps_p10").set(p10);
+        metrics::gauge!("wordonline_loop_fps_min").set(min);
         self.frame_rate_reporter.report(&frame_rates);
     }
 }

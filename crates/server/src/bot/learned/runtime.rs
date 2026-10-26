@@ -261,12 +261,14 @@ impl BotDecisionSource for Source {
         let (observation, catalog) =
             match super::observation::observe(context, side, &self.model.magic_names) {
                 Ok(value) => value,
-                Err(_) => {
+                Err(reason) => {
                     self.state
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .fallback = true;
                     metrics::counter!("bot_learned_fallback_total", "reason" => "observation")
+                        .increment(1);
+                    metrics::counter!("bot_learned_observation_rejected_total", "reason" => reason)
                         .increment(1);
                     return;
                 }
@@ -284,6 +286,8 @@ impl BotDecisionSource for Source {
         let runtime = self.runtime.clone();
         let model = self.model.clone();
         let submitted = self.runtime.pool.execute(Box::new(move || {
+            metrics::histogram!("bot_learned_queue_seconds").record(now.elapsed().as_secs_f64());
+            let request_started = Instant::now();
             let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if now.elapsed() > runtime.max_age { return Err(()); }
                 let response = runtime.post(&payload)?;
@@ -291,6 +295,10 @@ impl BotDecisionSource for Source {
                 decode(&response, &request_id, &model, &observation)
             })).unwrap_or(Err(()));
             metrics::counter!("bot_learned_requests_total", "result" => if answer.is_ok() {"ok"} else {"failed"}).increment(1);
+            metrics::histogram!("bot_learned_request_seconds").record(request_started.elapsed().as_secs_f64());
+            if let Ok(ref decision) = answer {
+                metrics::counter!("bot_learned_choices_total", "action" => if decision.is_some() {"cast"} else {"wait"}).increment(1);
+            }
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             state.in_flight = false;
             state.outcome = Some((now, answer));
