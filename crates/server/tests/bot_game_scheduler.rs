@@ -24,9 +24,13 @@ struct Sessions {
     active: AtomicUsize,
     created: Mutex<Vec<SessionDto>>,
     participants: Mutex<HashSet<i64>>,
+    unavailable: Mutex<HashSet<i64>>,
 }
 
 impl BotSessionCreator for Sessions {
+    fn unavailable_bot_ids(&self) -> HashSet<i64> {
+        self.unavailable.lock().unwrap().clone()
+    }
     fn active_sessions(&self) -> usize {
         self.active.load(Ordering::SeqCst)
     }
@@ -112,6 +116,30 @@ fn creates_practice_session_with_enabled_bots_when_idle() {
     let mut users = [session.uid1.unwrap(), session.uid2.unwrap()];
     users.sort_unstable();
     assert_eq!(users, [-2, -1]);
+}
+
+#[test]
+fn unavailable_model_is_excluded_before_pairing_and_returns_after_recovery() {
+    let (scheduler, sessions, store) = scheduler(1, Some(100));
+    sessions.unavailable.lock().unwrap().insert(-1);
+    scheduler.ensure_bot_game_when_idle();
+    assert!(created(&sessions).is_empty());
+    store.add_persona(-3, "Rule", false);
+    scheduler.ensure_bot_game_when_idle();
+    let games = created(&sessions);
+    assert_eq!(games.len(), 1);
+    assert_ne!(games[0].uid1, Some(-1));
+    assert_ne!(games[0].uid2, Some(-1));
+    sessions.unavailable.lock().unwrap().clear();
+    store
+        .personas
+        .lock()
+        .unwrap()
+        .retain(|bot| bot.user_id != -3);
+    scheduler.ensure_bot_game_when_idle();
+    let games = created(&sessions);
+    assert_eq!(games.len(), 2);
+    assert!([games[1].uid1, games[1].uid2].contains(&Some(-1)));
 }
 
 #[test]

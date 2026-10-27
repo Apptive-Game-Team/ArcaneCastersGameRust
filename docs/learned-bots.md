@@ -44,7 +44,15 @@ Bot 저장소의 `inference_bundle`이 만든 `game-config.json`을 사용합니
 
 `bot_learned_requests_total{result="ok|failed"}`와 `bot_learned_fallback_total{reason="observation|queue|response"}`를 확인하세요. 정상 응답에는 대기 행동도 포함됩니다. 성공률·지연·CPU/RSS와 실제 시전 빈도를 dev의 제한된 봇으로 확인한 뒤 확대하세요. 가중치 파일과 검증된 강도의 모델은 이 서버 PR에 포함하지 않습니다.
 
-롤백은 새 서버에서 `LEARNED_BOT_CONFIG`를 제거하거나 assignments를 비우고 기존 서버를 drain하는 방식입니다. 즉시 추론 서비스를 내려도 진행 중인 봇은 RULE로 이어갑니다.
+## 모델이 없는 경우의 매칭
+
+추론 서비스의 인증된 `GET /models`는 strict 로딩을 마친 모델 descriptor만 반환합니다. 게임 서버는 버전, checkpoint SHA-256, magic names, grid shape, protocol이 모두 설정과 일치하는 봇만 `GET /api/server/learned-bots`에 `{봇ID: 버전}`으로 반환합니다. 이 API는 `WORDONLINE_SERVER` 권한이 필요합니다. 연결 실패, timeout, 누락 모델, 계약 불일치는 빈 가용 목록으로 처리하며 성공 결과를 캐시하지 않습니다.
+
+로비에도 동일한 `game-config.json`을 읽기 전용으로 연결하고 `LEARNED_BOT_CONFIG`를 지정해야 합니다. 로비는 준비되지 않은 모델 봇을 MMR 후보 수 제한 전에 제외하고, 지정 봇 매칭과 각 서버 배치 시에도 확인합니다. 구버전 게임 서버나 모델 설정이 없는 서버에는 해당 모델 봇을 배치하지 않습니다. 모델이 없는 동안에도 assignments를 지우지 마세요. 로비의 이 목록이 모델 봇과 일반 봇을 구분합니다.
+
+게임 서버는 자동 봇 경기 후보에서도 준비되지 않은 모델 봇을 제외하며, 실제 세션 생성 직전에 다시 확인합니다. 기존 attempt ID의 재조회는 재검사로 진행 중 경기를 거부하지 않습니다. 마지막 검사 직후 장애가 나거나 경기 도중 서비스가 중단되면 기존 RULE fallback으로 이어갑니다. 서비스를 복구하면 다음 가용성 조회부터 신규 매칭이 다시 허용됩니다.
+
+모델 서비스만 내리면 신규 모델 봇 매칭은 차단되고 진행 중인 봇은 RULE로 이어갑니다. 모델 봇을 일반 봇으로 되돌리는 롤백은 로비와 게임 서버 양쪽의 assignments를 함께 제거하고 게임 서버를 drain하는 방식입니다.
 
 ## 동시 경기 측정
 

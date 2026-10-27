@@ -171,7 +171,8 @@ impl GameServer {
             scenario_maps,
         );
         let mut session_service =
-            SessionService::new(session_object_factory, loop_factory, store.clone(), lobby);
+            SessionService::new(session_object_factory, loop_factory, store.clone(), lobby)
+                .with_learned(bot_decision_source_factory.learned_runtime());
         if let Some(result_sink) = result_sink {
             session_service = session_service.with_game_result_sink(result_sink);
         }

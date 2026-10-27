@@ -78,6 +78,7 @@ pub struct SessionService {
     lobby: Arc<dyn LobbyNotifier>,
     start_timeout: Duration,
     teardown_executor: Arc<SessionTeardownExecutor>,
+    learned: Option<Arc<crate::bot::learned::runtime::Runtime>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -105,7 +106,32 @@ impl SessionService {
             lobby,
             start_timeout: SESSION_START_TIMEOUT,
             teardown_executor: SessionTeardownExecutor::new(),
+            learned: None,
         })
+    }
+
+    pub fn with_learned(
+        mut self: Arc<Self>,
+        learned: Option<Arc<crate::bot::learned::runtime::Runtime>>,
+    ) -> Arc<Self> {
+        if let Some(service) = Arc::get_mut(&mut self) {
+            service.learned = learned;
+        }
+        self
+    }
+
+    pub fn available_learned_bots(&self) -> HashMap<i64, String> {
+        self.learned
+            .as_ref()
+            .map(|runtime| runtime.available_assignments())
+            .unwrap_or_default()
+    }
+
+    pub fn unavailable_learned_bot_ids(&self) -> HashSet<i64> {
+        self.learned
+            .as_ref()
+            .map(|runtime| runtime.unavailable_bot_ids())
+            .unwrap_or_default()
     }
 
     /// Tests that look at the work still waiting after a session ends hand in a queued executor.
@@ -272,6 +298,18 @@ impl SessionService {
         self: &Arc<Self>,
         session_dto: &SessionDto,
     ) -> Result<Arc<SessionObject>, SessionError> {
+        if self.learned.as_ref().is_some_and(|runtime| {
+            !runtime.permits_match(
+                &[session_dto.uid1, session_dto.uid2]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
+        }) {
+            return Err(SessionError::IllegalArgument(
+                "learned bot model unavailable".to_string(),
+            ));
+        }
         let session_object = self
             .session_object_factory
             .create_session_object(session_dto)?;

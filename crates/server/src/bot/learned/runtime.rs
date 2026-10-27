@@ -21,7 +21,7 @@ use std::{
 
 pub const PROTOCOL: &str = "learned-bot-v1";
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Model {
     pub version: String,
     pub checkpoint_sha256: String,
@@ -187,6 +187,76 @@ impl Runtime {
 
     pub fn shutdown(&self) {
         self.pool.shutdown();
+    }
+
+    /// 로드된 모델의 전체 계약을 대조하며 조회 실패 시 신규 매칭에서 제외합니다.
+    pub fn available_assignments(&self) -> HashMap<i64, String> {
+        let result: Result<Value, ()> = self.handle.block_on(async {
+            let url = reqwest::Url::parse(&self.endpoint)
+                .map_err(|_| ())?
+                .join("/models")
+                .map_err(|_| ())?;
+            let mut response = self
+                .client
+                .get(url)
+                .bearer_auth(&self.token)
+                .send()
+                .await
+                .map_err(|_| ())?;
+            if !response.status().is_success() {
+                return Err(());
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+                if bytes.len() + chunk.len() > 128 * 1024 {
+                    return Err(());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice(&bytes).map_err(|_| ())
+        });
+        let Ok(response) = result else {
+            return HashMap::new();
+        };
+        if response["protocol"] != PROTOCOL {
+            return HashMap::new();
+        }
+        let Ok(models) = serde_json::from_value::<Vec<Model>>(response["models"].clone()) else {
+            return HashMap::new();
+        };
+        self.config
+            .assignments
+            .iter()
+            .filter(|(_, version)| {
+                self.config
+                    .models
+                    .iter()
+                    .any(|model| &model.version == *version && models.contains(model))
+            })
+            .map(|(id, version)| (*id, version.clone()))
+            .collect()
+    }
+
+    pub fn permits_match(&self, ids: &[i64]) -> bool {
+        let required: Vec<_> = ids
+            .iter()
+            .filter(|id| self.config.assignments.contains_key(id))
+            .collect();
+        if required.is_empty() {
+            return true;
+        }
+        let available = self.available_assignments();
+        required.iter().all(|id| available.contains_key(id))
+    }
+
+    pub fn unavailable_bot_ids(&self) -> HashSet<i64> {
+        let available = self.available_assignments();
+        self.config
+            .assignments
+            .keys()
+            .filter(|id| !available.contains_key(id))
+            .copied()
+            .collect()
     }
 
     fn post(&self, payload: &Value) -> Result<Value, ()> {
@@ -459,6 +529,75 @@ mod tests {
             Master::LeftPlayer,
             false,
         )
+    }
+
+    #[test]
+    fn admission_requires_live_exact_model_and_recovers_without_restart() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (mut source, _) = source(Arc::new(ManualExecutor::default()), rt.handle().clone());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        Arc::get_mut(&mut source.runtime).unwrap().endpoint = format!("http://{address}/infer");
+        let expected = model();
+        let good = json!({"protocol":PROTOCOL,"models":[expected]});
+        let mut wrong_hash = good.clone();
+        wrong_hash["models"][0]["checkpoint_sha256"] = json!("b".repeat(64));
+        let mut wrong_names = good.clone();
+        wrong_names["models"][0]["magic_names"] = json!(["other"]);
+        let replies = vec![
+            json!({"protocol":PROTOCOL,"models":[]}),
+            wrong_hash,
+            wrong_names,
+            good.clone(),
+            good,
+        ];
+        let server = std::thread::spawn(move || {
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                assert!(first.starts_with("GET /models "));
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    assert!(!line.is_empty());
+                }
+                let body = reply.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+                .unwrap();
+            }
+        });
+        assert!(source.runtime.permits_match(&[1, -2]));
+        for _ in 0..3 {
+            assert!(!source.runtime.permits_match(&[-1]));
+        }
+        assert!(source.runtime.permits_match(&[-1]));
+        assert_eq!(
+            source
+                .runtime
+                .available_assignments()
+                .get(&-1)
+                .map(String::as_str),
+            Some("test-v9")
+        );
+        server.join().unwrap();
+        // 모델 프로세스가 사라지면 다음 매칭부터 제외하고 기존 RULE 경로는 유지합니다.
+        assert!(!source.runtime.permits_match(&[-1]));
+        assert!(source.runtime.unavailable_bot_ids().contains(&-1));
     }
     #[test]
     fn reply_must_match_request_frame_model_and_legal_candidate() {

@@ -21,6 +21,9 @@ const DEFAULT_MMR: i32 = 1000;
 
 /// What the scheduler creates sessions through; the session service in production.
 pub trait BotSessionCreator: Send + Sync {
+    fn unavailable_bot_ids(&self) -> HashSet<i64> {
+        HashSet::new()
+    }
     fn active_sessions(&self) -> usize;
     /// `SessionService.getParticipantUserIds`.
     fn participant_user_ids(&self) -> HashSet<i64>;
@@ -28,6 +31,9 @@ pub trait BotSessionCreator: Send + Sync {
 }
 
 impl BotSessionCreator for Arc<SessionService> {
+    fn unavailable_bot_ids(&self) -> HashSet<i64> {
+        self.unavailable_learned_bot_ids()
+    }
     fn active_sessions(&self) -> usize {
         self.get_active_sessions()
     }
@@ -87,13 +93,15 @@ impl BotGameScheduler {
             return;
         }
 
-        let matchable = match self.store.find_matchable_bot_personas() {
+        let mut matchable = match self.store.find_matchable_bot_personas() {
             Ok(bots) => bots,
             Err(failure) => {
                 warn!("[BotGameScheduler] Can't read the bot personas: {failure}");
                 return;
             }
         };
+        let unavailable = self.sessions.unavailable_bot_ids();
+        matchable.retain(|bot| !unavailable.contains(&bot.user_id));
         if matchable.len() < 2 {
             warn!(
                 "[BotGameScheduler] Need at least two matchable bot personas. matchableCount={}",

@@ -165,6 +165,10 @@ impl BotDecisionSourceFactory {
         self
     }
 
+    pub fn learned_runtime(&self) -> Option<Arc<crate::bot::learned::runtime::Runtime>> {
+        self.learned.clone()
+    }
+
     /// `rule` is the rule brain built for this persona; it is returned as is for a `RULE`
     /// persona and whenever no provider can be called, and is the fallback of an LLM source.
     pub fn create(
