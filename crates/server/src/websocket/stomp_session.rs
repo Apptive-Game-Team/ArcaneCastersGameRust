@@ -200,10 +200,28 @@ impl StompSession {
     /// The `clientInboundChannel` interceptors, in Java's registration order.
     async fn intercept(&mut self, frame: &Frame) -> Result<(), String> {
         if frame.command.is_connect() {
+            if self.user.is_some() {
+                return Err("Already connected".into());
+            }
             let principal = pre_send_connect(frame, &self.state.jwt_provider)
                 .await
                 .map_err(|error| error.to_string())?;
             self.user = Some(principal);
+        }
+        if frame.command == Command::Subscribe {
+            if let Some(destination) = frame.destination() {
+                // 포괄 구독으로 멤버 전용 lockstep topic을 우회할 수 없게 한다.
+                if destination.contains('*') || destination.contains('?') {
+                    return Err("Wildcard subscriptions are not allowed".into());
+                }
+                if let Some(id) = destination.strip_prefix(crate::lockstep::TOPIC_PREFIX) {
+                    let principal = self.user.as_ref().ok_or("Authentication required")?;
+                    self.state
+                        .lockstep
+                        .authorize_view(id, principal)
+                        .map_err(str::to_string)?;
+                }
+            }
         }
         playground_subscription_guard::pre_send(
             frame,
@@ -274,6 +292,23 @@ impl StompSession {
         let Some(destination) = frame.destination() else {
             return;
         };
+        if let Some(path) = destination.strip_prefix(crate::lockstep::INPUT_PREFIX) {
+            let result = (|| {
+                let id = path
+                    .strip_suffix("/input")
+                    .ok_or("Invalid lockstep destination")?;
+                let uid = self
+                    .user
+                    .as_ref()
+                    .and_then(|p| p.member_id)
+                    .ok_or("Authentication required")?;
+                self.state.lockstep.submit(id, uid, &frame.body)
+            })();
+            if let Err(error) = result {
+                self.send_error(error);
+            }
+            return;
+        }
         if let Some(application_destination) = destination
             .strip_prefix(APPLICATION_DESTINATION_PREFIX)
             .filter(|rest| rest.starts_with('/'))

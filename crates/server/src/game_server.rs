@@ -128,6 +128,10 @@ impl GameServer {
             &config.bot_llm,
             store.clone(),
         )?);
+        state
+            .lockstep
+            .set_model_factory(bot_decision_source_factory.clone())
+            .map_err(std::io::Error::other)?;
 
         let frame_sink: Arc<dyn FrameSink> =
             Arc::new(MessagingFrameSink::new(state.messaging_template.clone()));
@@ -184,12 +188,15 @@ impl GameServer {
         ];
         let defaults = AppHooks::default();
         let mut hooks = AppHooks {
-            session_server: Arc::new(SessionServerController::new(
-                session_service.clone(),
-                store.clone(),
-                config.server.server_url(),
-                state.instance_id_provider.get_instance_id().to_string(),
-            )),
+            session_server: Arc::new(
+                SessionServerController::new(
+                    session_service.clone(),
+                    store.clone(),
+                    config.server.server_url(),
+                    state.instance_id_provider.get_instance_id().to_string(),
+                )
+                .with_lockstep(state.lockstep.clone()),
+            ),
             server_state: Arc::new(ServerStateController::new(
                 store.clone(),
                 session_service.clone(),
@@ -201,16 +208,18 @@ impl GameServer {
             ..defaults
         };
         crate::preview::install(&mut hooks, preview_service.clone());
-        crate::debug::install(
-            &mut hooks,
-            DebugService::new(
-                session_service.clone(),
-                DeckService::new(store.clone()),
-                magic_parser.clone(),
-                magic_catalog.clone(),
-                store.clone(),
-            ),
-            config.server.server_url(),
+        hooks.debug = Arc::new(
+            crate::debug::controller::debug_controller::DebugController::new(
+                Arc::new(DebugService::new(
+                    session_service.clone(),
+                    DeckService::new(store.clone()),
+                    magic_parser.clone(),
+                    magic_catalog.clone(),
+                    store.clone(),
+                )),
+                config.server.server_url(),
+            )
+            .with_lockstep(state.lockstep.clone()),
         );
         crate::playground::install(
             &mut hooks,

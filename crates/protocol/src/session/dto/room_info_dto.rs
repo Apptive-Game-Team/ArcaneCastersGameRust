@@ -13,4 +13,6 @@ pub struct RoomInfoDto {
     /// (`2026-10-19T01:02:03.123456Z`, fraction digits only when non-zero).
     pub created_at: Option<String>,
     pub map_type: Option<GameMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lockstep_simulation_version: Option<String>,
 }

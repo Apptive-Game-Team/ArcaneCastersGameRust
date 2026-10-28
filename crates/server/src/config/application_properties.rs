@@ -50,6 +50,7 @@ impl DatasourceProperties {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppConfig {
+    pub lockstep_verifier_dll: Option<String>,
     pub server: ServerIdentityProperties,
     /// `management.server.port`.
     pub management_port: u16,
@@ -78,6 +79,7 @@ impl AppConfig {
 
     pub fn from_source(source: &PropertySource) -> Result<AppConfig, ConfigError> {
         Ok(AppConfig {
+            lockstep_verifier_dll: source.string("LOCKSTEP_VERIFIER_DLL"),
             server: ServerIdentityProperties::from_source(source)?,
             management_port: source.parsed(&["MANAGEMENT_PORT"], 8081)?,
             datasource: DatasourceProperties {

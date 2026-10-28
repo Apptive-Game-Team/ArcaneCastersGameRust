@@ -171,6 +171,7 @@ async fn get_game_sessions(State(state): State<AppState>, context: RequestContex
 pub struct DebugController {
     debug_service: Arc<DebugService>,
     server_url: String,
+    lockstep: Option<Arc<crate::lockstep::LockstepRegistry>>,
 }
 
 impl DebugController {
@@ -178,7 +179,13 @@ impl DebugController {
         Self {
             debug_service,
             server_url,
+            lockstep: None,
         }
+    }
+
+    pub fn with_lockstep(mut self, registry: Arc<crate::lockstep::LockstepRegistry>) -> Self {
+        self.lockstep = Some(registry);
+        self
     }
 }
 
@@ -287,10 +294,15 @@ impl DebugHooks for DebugController {
     }
 
     async fn get_game_sessions(&self, _context: &RequestContext) -> HttpResult {
-        let rooms = self
+        let mut rooms = self
             .debug_service
             .session_service()
             .get_all_active_sessions_info(&self.server_url);
+        if let Some(registry) = &self.lockstep {
+            registry
+                .append_active_rooms(&mut rooms, &self.server_url)
+                .map_err(AppError::internal)?;
+        }
         Ok(json(StatusCode::OK, &RoomListDto { rooms }))
     }
 }

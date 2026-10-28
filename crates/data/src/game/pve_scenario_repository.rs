@@ -3,7 +3,7 @@
 //! `action_type` column is the exception because it decides which row shape applies, so it is
 //! parsed here and an unknown value is an error, as in Java.
 
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{PgConnection, PgExecutor, PgPool, Row, postgres::PgRow};
 
 use crate::error::{DataError, DataResult};
 
@@ -94,7 +94,10 @@ pub struct PveScenario {
 /// The map of the stage the scenario belongs to (`stages.map_type`); `None` when it belongs to
 /// none. scenarios -> stages: stage_id is nullable, so the inner join returns no row for a
 /// scenario that belongs to no stage.
-pub async fn find_map_type(pool: &PgPool, scenario_id: i64) -> DataResult<Option<String>> {
+pub async fn find_map_type<'e>(
+    pool: impl PgExecutor<'e>,
+    scenario_id: i64,
+) -> DataResult<Option<String>> {
     let map_type: Option<String> = sqlx::query_scalar(
         "SELECT st.map_type FROM scenarios s JOIN stages st ON st.id = s.stage_id \
          WHERE s.id = $1",
@@ -110,38 +113,49 @@ pub async fn find_map_type(pool: &PgPool, scenario_id: i64) -> DataResult<Option
 /// objective and no Survive rule, the id is treated as unknown and this returns `None`, like
 /// Java.
 pub async fn find_by_id(pool: &PgPool, scenario_id: i64) -> DataResult<Option<PveScenario>> {
-    let installers = find_installers(pool, scenario_id).await?;
-    let objectives = find_objectives(pool, scenario_id).await?;
-    let rules = find_rules(pool, scenario_id).await?;
+    let mut connection = pool.acquire().await?;
+    find_by_id_on(&mut connection, scenario_id).await
+}
+
+pub async fn find_by_id_on(
+    db: &mut PgConnection,
+    scenario_id: i64,
+) -> DataResult<Option<PveScenario>> {
+    let installers = find_installers(db, scenario_id).await?;
+    let objectives = find_objectives(db, scenario_id).await?;
+    let rules = find_rules(db, scenario_id).await?;
     if installers.is_empty() && objectives.is_empty() && rules.win_condition != "Survive" {
         return Ok(None);
     }
     Ok(Some(PveScenario {
         objectives,
         installers,
-        events: find_events(pool, scenario_id).await?,
+        events: find_events(db, scenario_id).await?,
         rules,
-        shields: find_shields(pool, scenario_id).await?,
+        shields: find_shields(db, scenario_id).await?,
     }))
 }
 
-async fn find_objectives(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<String>> {
+async fn find_objectives(db: &mut PgConnection, scenario_id: i64) -> DataResult<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT installer_id FROM pve_scenario_objectives WHERE scenario_id = $1 \
          ORDER BY sort_order",
     )
     .bind(scenario_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?)
 }
 
-async fn find_installers(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveInstallObject>> {
+async fn find_installers(
+    db: &mut PgConnection,
+    scenario_id: i64,
+) -> DataResult<Vec<PveInstallObject>> {
     let rows = sqlx::query(
         "SELECT installer_id, prefab_type, master, position_x, position_y, position_z, max_hp \
          FROM pve_scenario_installers WHERE scenario_id = $1 ORDER BY sort_order",
     )
     .bind(scenario_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
     rows.iter()
         .map(|row| {
@@ -159,14 +173,14 @@ async fn find_installers(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveI
         .map_err(Into::into)
 }
 
-async fn find_events(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveScenarioEvent>> {
+async fn find_events(db: &mut PgConnection, scenario_id: i64) -> DataResult<Vec<PveScenarioEvent>> {
     let rows = sqlx::query(
         "SELECT id, event_id, trigger_type, trigger_value, target_installer_id, \
                 speaker_installer_id, message_key \
          FROM pve_scenario_events WHERE scenario_id = $1 ORDER BY sort_order",
     )
     .bind(scenario_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
 
     let mut events = Vec::with_capacity(rows.len());
@@ -179,25 +193,25 @@ async fn find_events(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveScena
             target_installer_id: row.try_get("target_installer_id")?,
             speaker_installer_id: row.try_get("speaker_installer_id")?,
             message_key: row.try_get("message_key")?,
-            lines: find_event_lines(pool, row_id).await?,
-            actions: find_event_actions(pool, row_id).await?,
+            lines: find_event_lines(db, row_id).await?,
+            actions: find_event_actions(db, row_id).await?,
         });
     }
     Ok(events)
 }
 
-async fn find_event_lines(pool: &PgPool, event_row_id: i64) -> DataResult<Vec<String>> {
+async fn find_event_lines(db: &mut PgConnection, event_row_id: i64) -> DataResult<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT line_text FROM pve_scenario_event_lines WHERE event_row_id = $1 \
          ORDER BY line_order",
     )
     .bind(event_row_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?)
 }
 
 async fn find_event_actions(
-    pool: &PgPool,
+    db: &mut PgConnection,
     event_row_id: i64,
 ) -> DataResult<Vec<PveScenarioAction>> {
     let rows = sqlx::query(
@@ -206,7 +220,7 @@ async fn find_event_actions(
          FROM pve_scenario_event_actions WHERE event_row_id = $1 ORDER BY action_order",
     )
     .bind(event_row_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
     rows.iter().map(to_action).collect()
 }
@@ -254,13 +268,13 @@ fn to_action(row: &PgRow) -> DataResult<PveScenarioAction> {
     })
 }
 
-async fn find_shields(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveShield>> {
+async fn find_shields(db: &mut PgConnection, scenario_id: i64) -> DataResult<Vec<PveShield>> {
     let rows = sqlx::query(
         "SELECT installer_id, source_installer_id FROM pve_scenario_shields \
          WHERE scenario_id = $1 ORDER BY installer_id, source_installer_id",
     )
     .bind(scenario_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
     rows.iter()
         .map(|row| {
@@ -273,12 +287,12 @@ async fn find_shields(pool: &PgPool, scenario_id: i64) -> DataResult<Vec<PveShie
         .map_err(Into::into)
 }
 
-async fn find_rules(pool: &PgPool, scenario_id: i64) -> DataResult<PveScenarioRules> {
+async fn find_rules(db: &mut PgConnection, scenario_id: i64) -> DataResult<PveScenarioRules> {
     let row = sqlx::query(
         "SELECT win_condition, survive_seconds FROM pve_scenario_rules WHERE scenario_id = $1",
     )
     .bind(scenario_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *db)
     .await?;
     Ok(match row {
         Some(row) => PveScenarioRules {

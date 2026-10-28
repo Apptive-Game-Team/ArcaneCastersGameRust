@@ -17,6 +17,9 @@ pub enum LlmJson {
     Text(String),
     List(Vec<LlmJson>),
     Map(LlmJsonMap),
+    /// A value the client already wrote as canonical JSON. Written back verbatim so a confirmed
+    /// model request keeps the exact state the observation bound.
+    Raw(String),
 }
 
 impl LlmJson {
@@ -146,6 +149,10 @@ impl Serialize for LlmJson {
                 sequence.end()
             }
             LlmJson::Map(map) => map.serialize(serializer),
+            LlmJson::Raw(json) => match serde_json::from_str::<serde_json::Value>(json) {
+                Ok(value) => value.serialize(serializer),
+                Err(_) => serializer.serialize_str(json),
+            },
         }
     }
 }

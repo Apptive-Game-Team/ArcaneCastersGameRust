@@ -324,6 +324,44 @@ async fn a_pvp_match_runs_from_creation_to_the_lobby_notification() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lockstep_rooms_reach_both_room_list_apis_with_authority_checks() {
+    let (_lobby, lobby_url) = start_fake_lobby().await;
+    let server = start_server(&lobby_url).await;
+    let http = reqwest::Client::new();
+    let created = http.post(format!("http://{}/api/server/lockstep-sessions", server.address))
+        .bearer_auth(server_token())
+        .json(&json!({"participants":[11,-2],"simulationVersion":"lockstep-v1","initialState":{"map":"River"}}))
+        .send().await.unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let start: Value = created.json().await.unwrap();
+    for (path, token) in [
+        ("/api/server/game-sessions", server_token()),
+        ("/api/debug/game-sessions", support::admin_token(9)),
+    ] {
+        let url = format!("http://{}{path}", server.address);
+        let response = http.get(&url).bearer_auth(token).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value = response.json().await.unwrap();
+        let rooms = body["rooms"].as_array().unwrap();
+        assert_eq!(rooms.len(), 1);
+        assert_eq!(rooms[0]["sessionId"], start["sessionId"]);
+        assert_eq!(rooms[0]["leftUserId"], 11);
+        assert_eq!(rooms[0]["rightUserId"], -2);
+        assert_eq!(rooms[0]["mapType"], "RIVER");
+        assert_eq!(rooms[0]["lockstepSimulationVersion"], "lockstep-v1");
+        assert_eq!(rooms[0]["serverUrl"], "http://game.test:7777");
+        assert!(rooms[0]["createdAt"].as_str().unwrap().ends_with('Z'));
+        let denied = http
+            .get(&url)
+            .bearer_auth(player_token(11))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_that_is_not_active_refuses_the_session_with_its_identity() {
     let (_lobby, lobby_url) = start_fake_lobby().await;
     let server = start_server(&lobby_url).await;

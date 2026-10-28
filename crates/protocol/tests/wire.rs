@@ -138,9 +138,18 @@ fn room_info_and_list() {
         server_url: Some("http://h:7777".into()),
         created_at: Some("2026-10-19T01:02:03.123456Z".into()),
         map_type: Some(GameMap::River),
+        lockstep_simulation_version: None,
     };
     let json = r#"{"sessionId":"s1","leftUserId":1,"rightUserId":2,"serverUrl":"http://h:7777","createdAt":"2026-10-19T01:02:03.123456Z","mapType":"RIVER"}"#;
     assert_eq!(serde_json::to_string(&room).unwrap(), json);
+    let mut lockstep = room.clone();
+    lockstep.lockstep_simulation_version = Some("lockstep-v1".into());
+    let value = serde_json::to_value(&lockstep).unwrap();
+    assert_eq!(value["lockstepSimulationVersion"], "lockstep-v1");
+    assert_eq!(
+        serde_json::from_value::<RoomInfoDto>(value).unwrap(),
+        lockstep
+    );
     let list = RoomListDto { rooms: vec![room] };
     assert_eq!(
         serde_json::to_string(&list).unwrap(),

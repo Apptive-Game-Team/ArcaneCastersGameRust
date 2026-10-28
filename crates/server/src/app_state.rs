@@ -93,6 +93,8 @@ pub struct AppState {
     pub hooks: AppHooks,
     pub jwt_provider: Arc<JwtProvider>,
     pub broker: Arc<SimpleBroker>,
+    pub lockstep: Arc<crate::lockstep::LockstepRegistry>,
+    pub lockstep_database: Option<ac_data::PgPool>,
     /// Publishes JSON to STOMP destinations; callable from game loop threads.
     pub messaging_template: SimpMessagingTemplate,
     pub spectator_registry: Arc<SpectatorSubscriptionRegistry>,
@@ -115,7 +117,11 @@ impl AppState {
         let instance_id_provider = Arc::new(ServerInstanceIdProvider::default());
         let discord_notifier = Arc::new(DiscordNotifier::new(&config.alert));
         let alert_sink: Arc<dyn AlertSink> = discord_notifier.clone();
+        let lockstep = Arc::new(crate::lockstep::LockstepRegistry::default());
+        lockstep.start(SimpMessagingTemplate::new(broker.clone()), shutdown.clone());
         AppState {
+            lockstep,
+            lockstep_database: None,
             jwt_provider: Arc::new(JwtProvider::new(&config.account)),
             messaging_template: SimpMessagingTemplate::new(broker.clone()),
             broker,

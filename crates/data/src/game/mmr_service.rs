@@ -1,4 +1,4 @@
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tracing::trace;
 
 use crate::auth::user_repository;
@@ -108,23 +108,40 @@ pub async fn update_match_result(
     outcome_a: ResultType,
 ) -> DataResult<ResultMmr> {
     let mut tx = pool.begin().await?;
-    let ref_a = resolve_rating_ref(&mut *tx, user_id_a).await?;
-    let ref_b = resolve_rating_ref(&mut *tx, user_id_b).await?;
+    let result =
+        update_match_result_in_transaction(&mut tx, user_id_a, user_id_b, outcome_a).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// 호출자가 연 transaction에서 통계/보상과 MMR을 함께 반영한다. 이 함수는 commit하지 않는다.
+pub async fn update_match_result_in_transaction(
+    conn: &mut PgConnection,
+    user_id_a: i64,
+    user_id_b: i64,
+    outcome_a: ResultType,
+) -> DataResult<ResultMmr> {
+    // 참가자 순서가 반대인 동시 요청도 같은 순서로 잠가 갱신 손실과 교착을 피한다.
+    sqlx::query("SELECT id FROM users WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+        .bind(vec![user_id_a, user_id_b])
+        .fetch_all(&mut *conn)
+        .await?;
+    let ref_a = resolve_rating_ref(&mut *conn, user_id_a).await?;
+    let ref_b = resolve_rating_ref(&mut *conn, user_id_b).await?;
     let (new_a, new_b) =
         compute_match_ratings(ref_a.rating, ref_b.rating, ref_a.bot, ref_b.bot, outcome_a);
 
     if ref_a.bot || ref_b.bot {
         if ref_a.bot {
-            user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
+            user_repository::set_mmr(&mut *conn, ref_a.storage_id, new_a).await?;
         }
         if ref_b.bot {
-            user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
+            user_repository::set_mmr(&mut *conn, ref_b.storage_id, new_b).await?;
         }
     } else {
-        user_repository::set_mmr(&mut *tx, ref_a.storage_id, new_a).await?;
-        user_repository::set_mmr(&mut *tx, ref_b.storage_id, new_b).await?;
+        user_repository::set_mmr(&mut *conn, ref_a.storage_id, new_a).await?;
+        user_repository::set_mmr(&mut *conn, ref_b.storage_id, new_b).await?;
     }
-    tx.commit().await?;
     trace!(
         "Updated match result for {}: {}, {}: {}",
         user_id_a, new_a, user_id_b, new_b

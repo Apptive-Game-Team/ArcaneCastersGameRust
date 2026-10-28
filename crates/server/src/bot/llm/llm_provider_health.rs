@@ -69,6 +69,12 @@ impl LlmProviderHealth {
         self.now() < state.backoff_until_millis
     }
 
+    /// 남은 back-off 기간이다. 확정 입력에서는 외부 결과를 적용하는 tick 기준으로 재개 시점을 옮긴다.
+    pub fn backoff_remaining_millis(&self) -> i64 {
+        let state = self.lock();
+        (state.backoff_until_millis.saturating_sub(self.now())).max(0)
+    }
+
     pub fn record_success(&self) {
         self.lock().consecutive_failures = 0;
     }

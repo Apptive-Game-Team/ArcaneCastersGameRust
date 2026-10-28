@@ -155,6 +155,84 @@ impl BotDecisionSourceFactory {
         )
     }
 
+    /// 검증된 참가자 snapshot에서 정책을 고정한다. 최소 한 슬롯이 인간이므로 모델 봇은 하나다.
+    /// 키는 여기서 조회하지 않고 기존 request worker의 supplier가 읽는다.
+    pub fn lockstep_models(
+        &self,
+        profiles: &[ac_data::game::lockstep_snapshot::ParticipantSnapshot; 2],
+    ) -> (
+        Vec<crate::lockstep_model::ModelPolicySnapshot>,
+        Option<crate::lockstep_model::ModelGateway>,
+    ) {
+        use crate::lockstep_model::{ModelGateway, ModelSlot, policy_snapshot};
+
+        let configured = self.executor.is_some()
+            && self
+                .key_provider
+                .as_ref()
+                .is_some_and(|provider| provider.is_configured());
+        let mut policies = Vec::new();
+        let mut slots = HashMap::new();
+        let mut provider_type = BotBrainType::Rule;
+        for (slot, profile) in profiles.iter().enumerate() {
+            let Some(persona) = profile.persona.as_ref().map(|snapshot| &snapshot.persona) else {
+                continue;
+            };
+            let brain_type = match persona.normalized_brain_type() {
+                ac_data::bot::bot_persona::BotBrainType::Rule => continue,
+                ac_data::bot::bot_persona::BotBrainType::Jev => BotBrainType::Jev,
+                ac_data::bot::bot_persona::BotBrainType::Openrouter => BotBrainType::Openrouter,
+            };
+            let policy = policy_snapshot(slot, brain_type, &self.properties, configured);
+            let usable = !policy.fallback_to_rule;
+            policies.push(policy.clone());
+            if !usable {
+                continue;
+            }
+            let Some(health) = self.health.get(&brain_type).cloned() else {
+                continue;
+            };
+            let client: Arc<dyn LlmProviderClient> = if brain_type == BotBrainType::Jev {
+                if self.properties.jev_card() {
+                    self.card_client.clone()
+                } else {
+                    self.jev_client.clone()
+                }
+            } else {
+                self.open_router_client.clone()
+            };
+            let model = persona
+                .normalized_llm_model()
+                .unwrap_or_else(|| client.default_model().to_string());
+            slots.insert(
+                slot,
+                Arc::new(ModelSlot {
+                    brain_type,
+                    client,
+                    jev: (brain_type == BotBrainType::Jev).then(|| self.jev_client.clone()),
+                    stance: brain_type == BotBrainType::Jev && self.properties.jev_stance(),
+                    model,
+                    health,
+                    terminal_ticks: policy.terminal_ticks,
+                    min_interval_ticks: policy.min_interval_ticks,
+                }),
+            );
+            provider_type = brain_type;
+        }
+        let (Some(executor), Some(key_provider)) = (&self.executor, &self.key_provider) else {
+            return (policies, None);
+        };
+        if slots.is_empty() {
+            return (policies, None);
+        }
+        let key_provider = key_provider.clone();
+        let supplier: KeySupplier = Arc::new(move || key_provider.require_key(provider_type));
+        // SessionBotControl의 첫 generation은 0이며 ModelGateway의 초기값과 같다.
+        let gateway =
+            ModelGateway::new(slots, self.http_client.clone(), supplier, executor.clone());
+        (policies, Some(gateway))
+    }
+
     /// `rule` is the rule brain built for this persona; it is returned as is for a `RULE`
     /// persona and whenever no provider can be called, and is the fallback of an LLM source.
     pub fn create(

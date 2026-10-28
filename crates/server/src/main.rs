@@ -101,6 +101,7 @@ async fn run() -> anyhow::Result<()> {
     let (shutdown_sender, shutdown) = watch::channel(false);
     let shutdown_sender = Arc::new(shutdown_sender);
     let mut state = AppState::new(config.clone(), AppHooks::default(), shutdown.clone());
+    state.lockstep_database = Some(pool.clone());
 
     let instance_id = state.instance_id_provider.get_instance_id().to_string();
     let identity = ServerIdentity::new(

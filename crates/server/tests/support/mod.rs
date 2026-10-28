@@ -87,12 +87,21 @@ impl TestApp {
 }
 
 pub async fn start_app(hooks: AppHooks, extra: &[(&str, &str)]) -> TestApp {
+    start_app_with_database(hooks, extra, None).await
+}
+
+pub async fn start_app_with_database(
+    hooks: AppHooks,
+    extra: &[(&str, &str)],
+    pool: Option<ac_data::PgPool>,
+) -> TestApp {
     let account_url = start_jwks_server().await;
     let mut pairs = vec![("ACCOUNT_SERVER_URL", account_url.as_str())];
     pairs.extend_from_slice(extra);
     let config = AppConfig::from_source(&PropertySource::from_pairs(&pairs)).unwrap();
     let (shutdown, receiver) = watch::channel(false);
-    let state = AppState::new(Arc::new(config), hooks, receiver);
+    let mut state = AppState::new(Arc::new(config), hooks, receiver);
+    state.lockstep_database = pool;
     let router = app_router(state.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

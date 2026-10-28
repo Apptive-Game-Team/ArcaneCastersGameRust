@@ -678,6 +678,7 @@ impl SessionService {
                 server_url: Some(base_url.to_string()),
                 created_at: Some(format_instant(session_object.get_created_at())),
                 map_type: Some(to_wire_map(session_object.get_map())),
+                lockstep_simulation_version: None,
             })
             .collect()
     }

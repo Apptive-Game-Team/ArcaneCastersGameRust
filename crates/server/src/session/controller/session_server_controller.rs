@@ -119,6 +119,7 @@ pub struct SessionServerController {
     store: std::sync::Arc<dyn crate::store::GameStore>,
     server_url: String,
     instance_id: String,
+    lockstep: Option<std::sync::Arc<crate::lockstep::LockstepRegistry>>,
 }
 
 impl SessionServerController {
@@ -133,7 +134,16 @@ impl SessionServerController {
             store,
             server_url,
             instance_id,
+            lockstep: None,
         }
+    }
+
+    pub fn with_lockstep(
+        mut self,
+        registry: std::sync::Arc<crate::lockstep::LockstepRegistry>,
+    ) -> Self {
+        self.lockstep = Some(registry);
+        self
     }
 
     fn to_response(
@@ -227,9 +237,14 @@ impl SessionServerHooks for SessionServerController {
     }
 
     async fn get_game_sessions(&self, _context: &RequestContext) -> HttpResult {
-        let rooms = self
+        let mut rooms = self
             .session_service
             .get_all_active_sessions_info(&self.server_url);
+        if let Some(registry) = &self.lockstep {
+            registry
+                .append_active_rooms(&mut rooms, &self.server_url)
+                .map_err(AppError::internal)?;
+        }
         Ok(json(
             axum::http::StatusCode::OK,
             &ac_protocol::session::dto::room_list_dto::RoomListDto { rooms },

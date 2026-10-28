@@ -32,6 +32,7 @@ pub fn app_router(state: AppState) -> Router {
         .merge(debug_controller::routes())
         .merge(magic_preview_controller::routes())
         .merge(web_socket_config::routes());
+    router = router.merge(crate::lockstep::routes());
     if state.config.playground.enabled {
         router = router
             .merge(playground_controller::routes())

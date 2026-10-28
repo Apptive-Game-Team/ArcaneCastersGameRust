@@ -18,6 +18,349 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+#[tokio::test]
+async fn lockstep_admin_spectator_reads_frames_but_cannot_submit_or_complete() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let http = reqwest::Client::new();
+    let start: serde_json::Value = http.post(format!("{}/api/server/lockstep-sessions", app.base_url()))
+        .bearer_auth(support::server_token())
+        .json(&serde_json::json!({"participants":[11,-2],"simulationVersion":"lockstep-v1","initialState":{"map":"River"}}))
+        .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let id = start["sessionId"].as_str().unwrap();
+    let url = format!("{}/api/lockstep/{id}", app.base_url());
+    let admin = support::admin_token(99);
+    let observed: serde_json::Value = http
+        .get(&url)
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(observed, start);
+    for token in [
+        player_token(99),
+        support::admin_token(0),
+        support::admin_token(-2),
+        support::server_token(),
+    ] {
+        for path in [url.clone(), format!("{url}/frames?from=0")] {
+            assert!(
+                http.get(path)
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status()
+                    .is_client_error()
+            );
+        }
+    }
+    let mut spectator = Client::open(&app, &admin).await;
+    assert_eq!(spectator.connect(&admin).await.command, Command::Connected);
+    spectator
+        .send_raw(&format!(
+            "SUBSCRIBE\nid:spectator\nreceipt:sub\ndestination:/game/lockstep/{id}\n\n\0"
+        ))
+        .await;
+    assert_eq!(spectator.next().await.command, Command::Receipt);
+    spectator
+        .send_raw(&format!(
+            "SEND\ndestination:/app/lockstep/{id}/input\n\n{{\"tick\":0,\"commands\":[]}}\0"
+        ))
+        .await;
+    assert_eq!(spectator.next().await.command, Command::Error);
+    assert_eq!(
+        http.post(format!("{url}/complete"))
+            .bearer_auth(&admin)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let token = player_token(11);
+    let mut human = Client::open(&app, &token).await;
+    human.connect(&token).await;
+    human
+        .send_raw(&format!(
+            "SUBSCRIBE\nid:human\nreceipt:sub\ndestination:/game/lockstep/{id}\n\n\0"
+        ))
+        .await;
+    assert_eq!(human.next().await.command, Command::Receipt);
+    let mut frames = vec![];
+    for tick in 0..3 {
+        human.send_raw(&format!("SEND\ndestination:/app/lockstep/{id}/input\n\n{{\"tick\":{tick},\"commands\":[]}}\0")).await;
+        let player_frame = human.next().await;
+        let spectator_frame = spectator.next().await;
+        assert_eq!(spectator_frame.command, Command::Message);
+        assert_eq!(player_frame.body, spectator_frame.body);
+        frames.push(serde_json::from_slice::<serde_json::Value>(&spectator_frame.body).unwrap());
+    }
+    let history: serde_json::Value = http
+        .get(format!("{url}/frames?from=0"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(history["frames"], serde_json::json!(frames));
+    assert_eq!(history["confirmedCount"], 3);
+    app.stop();
+}
+
+#[tokio::test]
+async fn lockstep_confirms_human_bot_frames_over_websocket() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let http = reqwest::Client::new();
+    let start: serde_json::Value = http
+        .post(format!("{}/api/server/lockstep-sessions", app.base_url()))
+        .bearer_auth(support::server_token())
+        .json(&serde_json::json!({
+            "participants":[11,-2],"simulationVersion":"lockstep-v1","initialState":{}
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = start["sessionId"].as_str().unwrap();
+    let mut human = Client::open(&app, &player_token(11)).await;
+    assert_eq!(
+        human.connect(&player_token(11)).await.command,
+        Command::Connected
+    );
+    human
+        .send_raw(&format!(
+            "SUBSCRIBE\nid:human\nreceipt:sub\ndestination:/game/lockstep/{id}\n\n\0"
+        ))
+        .await;
+    assert_eq!(human.next().await.command, Command::Receipt);
+    for tick in 0..3 {
+        human.send_raw(&format!("SEND\ndestination:/app/lockstep/{id}/input\n\n{{\"tick\":{tick},\"commands\":[]}}\0")).await;
+        let message = human.next().await;
+        assert_eq!(message.command, Command::Message);
+        let frame: serde_json::Value = serde_json::from_slice(&message.body).unwrap();
+        assert_eq!(frame["tick"], tick);
+        assert_eq!(frame["inputs"], serde_json::json!([[], []]));
+    }
+    app.stop();
+}
+
+#[tokio::test]
+async fn lockstep_battle_creation_requires_server_and_database_and_valid_participants() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/api/server/lockstep-battles", app.base_url());
+    let valid = serde_json::json!({"attemptId":"attempt-1","sessionId":"session-1","participants":[11,22],"simulationVersion":"lockstep-v1","sessionType":"PVP"});
+    assert_eq!(
+        http.post(&url)
+            .bearer_auth(player_token(11))
+            .json(&valid)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        http.post(&url)
+            .bearer_auth(support::server_token())
+            .json(&valid)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    for participants in [[11, 11], [-2, -1], [0, 22]] {
+        let mut invalid = valid.clone();
+        invalid["participants"] = serde_json::json!(participants);
+        assert_eq!(
+            http.post(&url)
+                .bearer_auth(support::server_token())
+                .json(&invalid)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            400
+        );
+    }
+    let mut unsupported = valid.clone();
+    unsupported["simulationVersion"] = serde_json::json!("future-version");
+    assert_eq!(
+        http.post(&url)
+            .bearer_auth(support::server_token())
+            .json(&unsupported)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    let mut injected = valid;
+    injected["initialState"] = serde_json::json!({"randomSeed":1});
+    assert!(
+        http.post(&url)
+            .bearer_auth(support::server_token())
+            .json(&injected)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+}
+
+#[tokio::test]
+async fn lockstep_authenticates_orders_and_replays_confirmed_input_over_websocket() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    let http = reqwest::Client::new();
+    let request = serde_json::json!({"participants":[11,22],"simulationVersion":"lockstep-v1","initialState":{"seed":42}});
+    let create_url = format!("{}/api/server/lockstep-sessions", app.base_url());
+    assert_eq!(
+        http.post(&create_url)
+            .bearer_auth(player_token(11))
+            .json(&request)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let created: serde_json::Value = http
+        .post(&create_url)
+        .bearer_auth(support::server_token())
+        .json(&request)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["sessionId"].as_str().unwrap();
+    let initial_url = format!("{}/api/lockstep/{id}", app.base_url());
+    assert!(
+        http.get(&initial_url)
+            .bearer_auth(player_token(33))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+    let initial: serde_json::Value = http
+        .get(&initial_url)
+        .bearer_auth(player_token(11))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(initial["initialStateJson"], "{\"seed\":42}");
+
+    let mut left = Client::open(&app, &player_token(11)).await;
+    let mut right = Client::open(&app, &player_token(22)).await;
+    let mut outsider = Client::open(&app, &player_token(33)).await;
+    assert_eq!(
+        left.connect(&player_token(11)).await.command,
+        Command::Connected
+    );
+    assert_eq!(
+        right.connect(&player_token(22)).await.command,
+        Command::Connected
+    );
+    outsider.connect(&player_token(33)).await;
+    outsider
+        .send_raw(&format!(
+            "SUBSCRIBE\nid:o\ndestination:/game/lockstep/{id}\n\n\0"
+        ))
+        .await;
+    assert_eq!(outsider.next().await.command, Command::Error);
+    outsider
+        .send_raw("SUBSCRIBE\nid:o\ndestination:/game/**\n\n\0")
+        .await;
+    assert_eq!(outsider.next().await.command, Command::Error);
+    outsider
+        .send_raw(&format!(
+            "SEND\ndestination:/app/lockstep/{id}/input\n\n{{\"tick\":0,\"commands\":[]}}\0"
+        ))
+        .await;
+    assert_eq!(outsider.next().await.command, Command::Error);
+    for client in [&mut left, &mut right] {
+        client
+            .send_raw(&format!(
+                "SUBSCRIBE\nid:l\nreceipt:sub\ndestination:/game/lockstep/{id}\n\n\0"
+            ))
+            .await;
+        assert_eq!(client.next().await.command, Command::Receipt);
+    }
+    for tick in 0..130 {
+        let commands = if tick == 0 {
+            serde_json::json!([
+                {"kind":"selectCard","magicId":7,"xRaw":0,"zRaw":0},
+                {"kind":"unselectCard","magicId":7,"xRaw":0,"zRaw":0},
+                {"kind":"cast","magicId":7,"xRaw":1,"zRaw":2}
+            ])
+        } else {
+            serde_json::json!([])
+        };
+        let body = serde_json::json!({"tick":tick,"commands":commands}).to_string();
+        let input = format!("SEND\ndestination:/app/lockstep/{id}/input\n\n{body}\0");
+        right.send_raw(&input).await;
+        left.send_raw(&input).await;
+        let l = left.next().await;
+        let r = right.next().await;
+        assert_eq!(l.command, Command::Message);
+        assert_eq!(l.body, r.body);
+        let confirmed: serde_json::Value = serde_json::from_slice(&l.body).unwrap();
+        assert_eq!(confirmed["tick"], tick);
+        assert_eq!(confirmed["sessionId"], id);
+        assert_eq!(confirmed["inputs"][0], commands);
+        assert_eq!(confirmed["inputs"][1], commands);
+    }
+    let history_url = format!("{initial_url}/frames?from=0");
+    let first: serde_json::Value = http
+        .get(history_url)
+        .bearer_auth(player_token(11))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(first["nextTick"], 128);
+    assert_eq!(first["frames"].as_array().unwrap().len(), 128);
+    assert_eq!(first["frames"][0]["inputs"][0][0]["kind"], "selectCard");
+    assert_eq!(first["frames"][0]["inputs"][0][1]["kind"], "unselectCard");
+    let last: serde_json::Value = http
+        .get(format!("{initial_url}/frames?from=128"))
+        .bearer_auth(player_token(11))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(last["nextTick"], 130);
+    assert_eq!(last["frames"][0]["tick"], 128);
+    app.stop();
+}
+
 struct Client {
     socket: Socket,
     decoder: StompDecoder,

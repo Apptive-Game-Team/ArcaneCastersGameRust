@@ -451,7 +451,7 @@ fn call(
 
 /// The request thread's half of one call: reads the key, posts the body, and turns a non-2xx
 /// status or a transport error into the failure Java words. Shared with `StanceDecisionSource`.
-pub(super) fn post(
+pub(crate) fn post(
     client: &dyn LlmProviderClient,
     http_client: &dyn LlmHttpClient,
     key_supplier: &KeySupplier,

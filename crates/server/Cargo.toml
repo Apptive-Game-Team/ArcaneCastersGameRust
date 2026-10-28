@@ -40,5 +40,6 @@ aes-gcm = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres"] }
 tokio-tungstenite = "0.26"
 tower = { version = "0.5", features = ["util"] }
