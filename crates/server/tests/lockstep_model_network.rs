@@ -81,7 +81,10 @@ async fn provider(
 #[ignore = "Requires an empty disposable database on port 15439 and built C# probe/verifier DLLs"]
 async fn a_provider_driven_network_battle_finishes_and_persists_once() {
     let url = std::env::var("AC_LOCKSTEP_TEST_DATABASE_URL").unwrap();
-    assert!(url.contains(":15439/") && url.ends_with("/lockstep_snapshot_test"));
+    assert!(
+        (url.contains("127.0.0.1:15439/") || url.contains("127.0.0.1:15449/"))
+            && url.ends_with("/lockstep_snapshot_test")
+    );
     let probe = std::env::var("AC_LOCKSTEP_PROBE_DLL").unwrap();
     let verifier = std::env::var("AC_LOCKSTEP_VERIFIER_DLL").unwrap();
     assert!(std::path::Path::new(&probe).is_file());
@@ -112,6 +115,10 @@ async fn a_provider_driven_network_battle_finishes_and_persists_once() {
     let migration =
         std::fs::read_to_string(std::env::var("AC_LOCKSTEP_RESULT_MIGRATION").unwrap()).unwrap();
     sqlx::raw_sql(&migration).execute(&pool).await.unwrap();
+    let durability =
+        std::fs::read_to_string(std::env::var("AC_LOCKSTEP_DURABILITY_MIGRATION").unwrap())
+            .unwrap();
+    sqlx::raw_sql(&durability).execute(&pool).await.unwrap();
     sqlx::raw_sql(
         "INSERT INTO game_objects VALUES(2,'game'),(3,'lightning_explosion'),(4,'electric_explode');
          INSERT INTO parameters VALUES(4,'max_mana'),(5,'duration'),(6,'fever_duration'),
@@ -317,10 +324,22 @@ async fn a_provider_driven_network_battle_finishes_and_persists_once() {
     let server_start = serde_json::from_value(start).unwrap();
     let frames: Vec<ac_game_server::lockstep::ConfirmedFrame> =
         serde_json::from_value(history["frames"].clone()).unwrap();
-    let verified = ac_game_server::lockstep_verifier::verify(
+    let ledger_json: Value = sqlx::query_scalar(
+        "SELECT state_json->'checkpoints' FROM lockstep_sessions WHERE session_id=$1",
+    )
+    .bind(session_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ledger: ac_game_server::lockstep_checkpoint::CheckpointLedger =
+        serde_json::from_value(ledger_json).unwrap();
+    ledger.require_complete(frames.len()).unwrap();
+    let checkpoints = ledger.agreed();
+    let verified = ac_game_server::lockstep_verifier::verify_with_checkpoints(
         std::path::Path::new(&verifier),
         &server_start,
         &frames,
+        &checkpoints,
     )
     .await
     .unwrap();
@@ -330,6 +349,21 @@ async fn a_provider_driven_network_battle_finishes_and_persists_once() {
             .iter()
             .any(|row| row.user_id == -3 && row.count > 0),
         "the provider-driven bot must cast"
+    );
+    let mut tampered = checkpoints.clone();
+    tampered.last_mut().unwrap().hash = "f".repeat(64);
+    assert!(
+        matches!(
+            ac_game_server::lockstep_verifier::verify_with_checkpoints(
+                std::path::Path::new(&verifier),
+                &server_start,
+                &frames,
+                &tampered
+            )
+            .await,
+            Err(ac_game_server::lockstep_verifier::VerifyError::Rejected)
+        ),
+        "A forged final state checkpoint must not verify"
     );
     let complete_url = format!("{}/api/lockstep/{session_id}/complete", app.base_url());
     let finish = || {
@@ -354,6 +388,27 @@ async fn a_provider_driven_network_battle_finishes_and_persists_once() {
         .await
         .unwrap();
     assert_eq!(saved, retry);
+    let abort_status = http
+        .post(format!(
+            "{}/api/lockstep/{session_id}/abort",
+            app.base_url()
+        ))
+        .bearer_auth(support::player_token(11))
+        .json(&serde_json::json!({"reason":"simulationFailure"}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(abort_status, reqwest::StatusCode::NO_CONTENT);
+    let after_abort: Value = finish()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(saved, after_abort);
     assert_eq!(saved["leftPlayer"], "Lose");
     let counts: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM lockstep_completed_results), (SELECT count(*) FROM statistic_games)")
         .fetch_one(&pool).await.unwrap();
@@ -377,6 +432,13 @@ async fn a_provider_driven_network_battle_finishes_and_persists_once() {
         .await
         .unwrap();
     assert_eq!(ended["ended"], "completed");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while notices.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(notices.load(Ordering::SeqCst), 1);
     println!("MODEL NETWORK RESULT PERSISTED {saved}");
     factory.shutdown();

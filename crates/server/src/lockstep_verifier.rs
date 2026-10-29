@@ -146,6 +146,30 @@ pub async fn verify(
     start: &SessionStart,
     frames: &[ConfirmedFrame],
 ) -> Result<VerifiedBattle, VerifyError> {
+    verify_with_checkpoints(verifier_dll, start, frames, &[]).await
+}
+
+pub async fn verify_with_checkpoints(
+    verifier_dll: &Path,
+    start: &SessionStart,
+    frames: &[ConfirmedFrame],
+    checkpoints: &[crate::lockstep_checkpoint::StateCheckpoint],
+) -> Result<VerifiedBattle, VerifyError> {
+    if start.state_hash_version.is_some_and(|version| version != 1)
+        || (start.state_hash_version.is_some()
+            && (checkpoints.len() != frames.len()
+                || checkpoints.iter().enumerate().any(|(tick, checkpoint)| {
+                    checkpoint.tick as usize != tick
+                        || checkpoint.hash.len() != 64
+                        || !checkpoint
+                            .hash
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                })))
+        || (start.state_hash_version.is_none() && !checkpoints.is_empty())
+    {
+        return Err(VerifyError::InvalidReplay);
+    }
     if frames.is_empty()
         || frames.len() > 12_000
         || !matches!(
@@ -160,9 +184,11 @@ pub async fn verify(
             return Err(VerifyError::InvalidReplay);
         }
     }
-    let payload = serde_json::to_vec(&serde_json::json!({"start":start,"frames":frames}))
-        .map_err(|_| VerifyError::InvalidReplay)?;
-    if payload.len() > 3 * 1024 * 1024 {
+    let payload = serde_json::to_vec(
+        &serde_json::json!({"start":start,"frames":frames,"checkpoints":checkpoints}),
+    )
+    .map_err(|_| VerifyError::InvalidReplay)?;
+    if payload.len() > 5 * 1024 * 1024 {
         return Err(VerifyError::InvalidReplay);
     }
     let _permit = RUNNING.try_acquire().map_err(|_| VerifyError::Busy)?;

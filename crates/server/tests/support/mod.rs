@@ -102,6 +102,22 @@ pub async fn start_app_with_database(
     let (shutdown, receiver) = watch::channel(false);
     let mut state = AppState::new(Arc::new(config), hooks, receiver);
     state.lockstep_database = pool;
+    if let (Some(pool), Ok(path)) = (
+        &state.lockstep_database,
+        std::env::var("AC_LOCKSTEP_DURABILITY_MIGRATION"),
+    ) {
+        let exists: bool =
+            sqlx::query_scalar("SELECT to_regclass('lockstep_sessions') IS NOT NULL")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        if !exists {
+            sqlx::raw_sql(&std::fs::read_to_string(path).unwrap())
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
     let router = app_router(state.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

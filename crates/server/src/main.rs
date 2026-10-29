@@ -156,6 +156,7 @@ async fn run() -> anyhow::Result<()> {
         }),
     )?);
     state.hooks = game_server.hooks();
+    state.lockstep.start_persistence(state.clone());
 
     let app = app_router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let management_app =

@@ -233,6 +233,70 @@ impl BotDecisionSourceFactory {
         (policies, Some(gateway))
     }
 
+    /// 초기 기록의 정책과 실제 모델 이름을 유지하고 URL·key는 현재 서버 IO 설정만 사용한다.
+    pub fn restore_lockstep_models(
+        &self,
+        policies: &[crate::lockstep_model::ModelPolicySnapshot],
+        models: &[(usize, String)],
+    ) -> Result<Option<crate::lockstep_model::ModelGateway>, &'static str> {
+        use crate::lockstep_model::{ModelGateway, ModelSlot};
+        let mut slots = HashMap::new();
+        let mut provider_type = BotBrainType::Rule;
+        for policy in policies.iter().filter(|p| !p.fallback_to_rule) {
+            let brain_type = match policy.brain_type.as_str() {
+                "Jev" | "JEV" => BotBrainType::Jev,
+                "Openrouter" | "OPENROUTER" => BotBrainType::Openrouter,
+                _ => return Err("invalid frozen model provider"),
+            };
+            let client: Arc<dyn LlmProviderClient> = match brain_type {
+                BotBrainType::Jev if policy.mode == "CARD" => self.card_client.clone(),
+                BotBrainType::Jev => self.jev_client.clone(),
+                _ => self.open_router_client.clone(),
+            };
+            let model = models
+                .iter()
+                .find(|(slot, _)| *slot == policy.slot)
+                .map(|(_, model)| model.clone())
+                .ok_or("missing frozen model name")?;
+            slots.insert(
+                policy.slot,
+                Arc::new(ModelSlot {
+                    brain_type,
+                    client,
+                    jev: (brain_type == BotBrainType::Jev).then(|| self.jev_client.clone()),
+                    stance: policy.mode == "STANCE",
+                    model,
+                    health: self
+                        .health
+                        .get(&brain_type)
+                        .cloned()
+                        .ok_or("model health unavailable")?,
+                    terminal_ticks: policy.terminal_ticks,
+                    min_interval_ticks: policy.min_interval_ticks,
+                }),
+            );
+            provider_type = brain_type;
+        }
+        if slots.is_empty() {
+            return Ok(None);
+        }
+        let provider = self
+            .key_provider
+            .clone()
+            .ok_or("model key provider unavailable after restart")?;
+        let executor = self
+            .executor
+            .clone()
+            .ok_or("model executor unavailable after restart")?;
+        let supplier: KeySupplier = Arc::new(move || provider.require_key(provider_type));
+        Ok(Some(ModelGateway::new(
+            slots,
+            self.http_client.clone(),
+            supplier,
+            executor,
+        )))
+    }
+
     /// `rule` is the rule brain built for this persona; it is returned as is for a `RULE`
     /// persona and whenever no provider can be called, and is the fallback of an LLM source.
     pub fn create(

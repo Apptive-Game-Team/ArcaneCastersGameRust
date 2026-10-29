@@ -14,6 +14,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::app_state::AppState;
+use crate::lockstep_checkpoint::{CheckpointLedger, StateCheckpoint};
+#[path = "lockstep_persistence.rs"]
+mod persistence;
+
 use crate::auth::config::web_security_config::{RequestContext, WORDONLINE_SERVER, pre_authorize};
 use crate::bot::llm::bot_decision_source_factory::BotDecisionSourceFactory;
 use crate::lockstep_model::{ModelEvent, ModelGateway, ModelRequest, SIMULATION_VERSION_MODEL};
@@ -80,7 +84,7 @@ pub struct CreateRequest {
     pub initial_state: Value,
 }
 
-#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateBattleRequest {
     pub attempt_id: String,
@@ -102,6 +106,8 @@ pub struct SessionStart {
     pub initial_state_json: String,
     pub initial_hash: String,
     pub tick_rate: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_hash_version: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -116,6 +122,17 @@ struct History {
 }
 
 struct Session {
+    published_ended: Option<&'static str>,
+    pending_persistence: Option<persistence::PendingPersistence>,
+    placement_instance_id: Option<String>,
+    checkpoints: CheckpointLedger,
+    durable: bool,
+    published: bool,
+    revision: i64,
+    staged_frame: Option<ConfirmedFrame>,
+    model_admitted: bool,
+    cleanup_done: bool,
+    frozen_models: Vec<(usize, String)>,
     completion_gate: Arc<tokio::sync::Mutex<()>>,
     verified: Option<Arc<crate::lockstep_verifier::VerifiedBattle>>,
     creation_request: Option<CreateBattleRequest>,
@@ -132,6 +149,14 @@ struct Session {
 }
 
 impl Session {
+    fn visible_ended(&self) -> Option<&'static str> {
+        if self.durable {
+            self.published_ended
+        } else {
+            self.ended
+        }
+    }
+
     fn authorize_view(
         &self,
         principal: &crate::auth::domain::principal_details::PrincipalDetails,
@@ -198,11 +223,12 @@ impl Session {
             return Err("invalid commands");
         }
         let tick = batch.tick as usize;
-        if tick < self.history.len() {
-            let events = self.history[tick]
-                .model_events
-                .as_deref()
-                .unwrap_or_default();
+        if let Some(confirmed) = self.history.get(tick).or_else(|| {
+            self.staged_frame
+                .as_ref()
+                .filter(|frame| frame.tick as usize == tick)
+        }) {
+            let events = confirmed.model_events.as_deref().unwrap_or_default();
             let admissions: Vec<_> = events
                 .iter()
                 .filter(|event| matches!(event.kind.as_str(), "accepted" | "rejected"))
@@ -216,7 +242,7 @@ impl Session {
                         && event.digest.as_deref() == Some(request.digest.as_str())
                         && event.payload_hash.as_deref() == Some(request.payload_hash.as_str())
                 });
-            return if self.history[tick].inputs[slot] == batch.commands && same_requests {
+            return if confirmed.inputs[slot] == batch.commands && same_requests {
                 Ok(())
             } else {
                 Err("conflicting confirmed input")
@@ -225,6 +251,13 @@ impl Session {
         if tick != self.history.len() {
             return Err("unexpected tick");
         }
+        if let Some(frame) = &self.staged_frame {
+            return if frame.inputs[slot] == batch.commands {
+                Ok(())
+            } else {
+                Err("conflicting staged input")
+            };
+        }
         if let Some(previous) = &self.pending[slot] {
             if previous != &batch {
                 return Err("conflicting pending input");
@@ -232,8 +265,11 @@ impl Session {
         } else {
             if !requests.is_empty() {
                 let gateway = self.model.as_mut().ok_or("model provider unavailable")?;
-                let events = gateway.admit(requests, batch.tick)?;
-                self.pending_model_events.extend(events);
+                gateway.validate_requests(requests, batch.tick)?;
+                if !self.durable {
+                    let events = gateway.admit(requests, batch.tick)?;
+                    self.pending_model_events.extend(events);
+                }
             }
             self.pending[slot] = Some(batch);
         }
@@ -250,6 +286,9 @@ impl Session {
         }
         if self.history.len() >= MAX_TICKS || self.log_bytes >= MAX_LOG_BYTES {
             self.ended = Some("sessionLimit");
+            return None;
+        }
+        if self.start.state_hash_version.is_some() && !self.checkpoints.ready(self.history.len()) {
             return None;
         }
         // 봇과 PVE는 클라이언트에서 계산하므로 네트워크 입력을 기다리지 않는다.
@@ -306,6 +345,8 @@ pub struct LockstepRegistry {
     sessions: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
     creation_gate: tokio::sync::Mutex<()>,
     model_factory: Mutex<Option<Arc<BotDecisionSourceFactory>>>,
+    persistence: Mutex<Option<Arc<persistence::Persistence>>>,
+    persistence_gate: tokio::sync::Mutex<()>,
 }
 
 impl LockstepRegistry {
@@ -330,7 +371,7 @@ impl LockstepRegistry {
         let sessions = self.sessions.lock().map_err(|_| "registry unavailable")?;
         for session in sessions.values() {
             let session = session.lock().map_err(|_| "session unavailable")?;
-            if session.ended.is_some() || session.verified.is_some() {
+            if session.visible_ended().is_some() {
                 continue;
             }
             let initial: Value = serde_json::from_str(&session.start.initial_state_json)
@@ -366,6 +407,19 @@ impl LockstepRegistry {
     }
 
     fn find(&self, id: &str) -> Result<Arc<Mutex<Session>>, &'static str> {
+        if self
+            .persistence
+            .lock()
+            .map_err(|_| "persistence unavailable")?
+            .as_ref()
+            .is_some_and(|persistence| {
+                persistence
+                    .lease_lost
+                    .load(std::sync::atomic::Ordering::Acquire)
+            })
+        {
+            return Err("server lease lost");
+        }
         self.sessions
             .lock()
             .map_err(|_| "registry unavailable")?
@@ -476,10 +530,26 @@ impl LockstepRegistry {
             initial_hash: format!("{:x}", Sha256::digest(&initial)),
             initial_state_json: String::from_utf8(initial).map_err(|_| "invalid initial state")?,
             tick_rate: 20,
+            state_hash_version: identity.as_ref().map(|_| 1),
         };
+        let frozen_models = model
+            .as_ref()
+            .map(ModelGateway::frozen_models)
+            .unwrap_or_default();
         sessions.insert(
             start.session_id.clone(),
             Arc::new(Mutex::new(Session {
+                placement_instance_id: None,
+                published_ended: None,
+                pending_persistence: None,
+                checkpoints: CheckpointLedger::new(start.participants),
+                durable: identity.is_some(),
+                published: identity.is_none(),
+                revision: 0,
+                staged_frame: None,
+                model_admitted: false,
+                cleanup_done: false,
+                frozen_models,
                 completion_gate: Arc::new(tokio::sync::Mutex::new(())),
                 verified: None,
                 creation_request: identity,
@@ -518,6 +588,7 @@ impl LockstepRegistry {
                         } else { break; };
                         for room in rooms {
                             if let Ok(mut session) = room.lock() {
+                                if session.durable { continue; }
                                 if let Some(frame) = session.advance(now) {
                                     // 기록을 먼저 보존한다. 전송 실패는 history 재조회로 복구한다.
                                     let _ = messaging.convert_and_send(&format!("{TOPIC_PREFIX}{}", frame.session_id), &frame);
@@ -540,6 +611,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/lockstep/{id}", get(initial))
         .route("/api/lockstep/{id}/frames", get(history))
         .route("/api/lockstep/{id}/complete", post(complete))
+        .route("/api/lockstep/{id}/checkpoint", post(checkpoint))
+        .route("/api/lockstep/{id}/abort", post(abort))
         .route("/api/lockstep/{id}/result", get(spectator_result))
 }
 
@@ -583,6 +656,36 @@ async fn complete(
     if uid <= 0 || !valid_identifier(&id) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // 완료 결과의 참가자 재조회에는 쓰기 lease가 필요하지 않다.
+    if let Some(pool) = &state.lockstep_database {
+        match ac_data::game::lockstep_result_repository::find_result_for_member(pool, &id, uid)
+            .await
+        {
+            Ok(Some(saved)) => {
+                return match serde_json::from_str::<Value>(&saved) {
+                    Ok(result) => Json(result).into_response(),
+                    Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                };
+            }
+            Ok(None) => {}
+            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        }
+    }
+    if state.lockstep.find(&id).is_err() {
+        if let Some(pool) = &state.lockstep_database {
+            match ac_data::game::lockstep_session_repository::exists_for_member(pool, &id, uid)
+                .await
+            {
+                Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+                Ok(true) => {}
+                Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            }
+        }
+    }
+    if state.lockstep_database.is_some() && state.lockstep.ensure_persistence(&state).await.is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     let room = match state.lockstep.find(&id) {
         Ok(room) => room,
         Err("unknown session") => return completed_result_after_restart(&state, &id, uid).await,
@@ -599,6 +702,9 @@ async fn complete(
         if session.creation_request.is_none() {
             return failure("database battle required");
         }
+        if session.ended.is_some_and(|ended| ended != "completed") {
+            return StatusCode::CONFLICT.into_response();
+        }
         session.completion_gate.clone()
     };
     let _completion = gate.lock().await;
@@ -608,25 +714,40 @@ async fn complete(
     ) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let (start, frames, elapsed, cached) = {
+    let (start, frames, elapsed, cached, checkpoints) = {
         let session = match room.lock() {
             Ok(session) => session,
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         };
+        if session.ended.is_some_and(|ended| ended != "completed") || session.staged_frame.is_some()
+        {
+            return StatusCode::CONFLICT.into_response();
+        }
+        if session.start.state_hash_version.is_some() {
+            match session.checkpoints.require_complete(session.history.len()) {
+                Ok(()) => {}
+                Err("checkpoint pending") if !session.history.is_empty() => {
+                    return StatusCode::ACCEPTED.into_response();
+                }
+                Err(_) => return StatusCode::CONFLICT.into_response(),
+            }
+        }
         (
             session.start.clone(),
             session.history.clone(),
             session.created.elapsed(),
             session.verified.clone(),
+            session.checkpoints.agreed(),
         )
     };
     let verified = match cached {
         Some(verified) => verified,
         None => {
-            let verified = match crate::lockstep_verifier::verify(
+            let verified = match crate::lockstep_verifier::verify_with_checkpoints(
                 std::path::Path::new(verifier),
                 &start,
                 &frames,
+                &checkpoints,
             )
             .await
             {
@@ -649,14 +770,10 @@ async fn complete(
             verified
         }
     };
-    let result = match crate::lockstep_result::persist(
-        pool,
-        &start,
-        &verified,
-        elapsed,
-        env!("CARGO_PKG_VERSION"),
-    )
-    .await
+    let result = match state
+        .lockstep
+        .persist_result(pool, &start, &verified, elapsed)
+        .await
     {
         Ok(result) => result,
         Err(ac_data::error::DataError::InvalidArgument(_)) => {
@@ -664,19 +781,157 @@ async fn complete(
         }
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let notify = {
+    {
         let mut session = match room.lock() {
             Ok(session) => session,
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         };
-        let notify = session.ended != Some("completed");
         session.ended = Some("completed");
-        notify
-    };
-    if notify {
-        state.lobby_session_client.notify_session_ended(&id).await;
+    }
+    if state.lockstep.persist_current(&room, None).await.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     Json(result).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum AbortReason {
+    SimulationFailure,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AbortRequest {
+    reason: AbortReason,
+}
+
+async fn abort(
+    State(state): State<AppState>,
+    context: RequestContext,
+    Path(id): Path<String>,
+    Json(request): Json<AbortRequest>,
+) -> Response {
+    let AbortRequest {
+        reason: AbortReason::SimulationFailure,
+    } = request;
+    let Some(principal) = context.principal else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if principal.has_any_authority(&[WORDONLINE_SERVER]) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(uid) = principal.member_id.filter(|uid| *uid > 0) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if !valid_identifier(&id) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if state.lockstep.ensure_persistence(&state).await.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let room = match state.lockstep.find(&id) {
+        Ok(room) => room,
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let gate = {
+        let session = match room.lock() {
+            Ok(session) => session,
+            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        };
+        if session.slot(uid).is_err() {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        session.completion_gate.clone()
+    };
+    let _guard = gate.lock().await;
+    let Some(pool) = &state.lockstep_database else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    // 완료 transaction commit 직후 프로세스가 중단됐어도 저장된 경기의 결과는 바꾸지 않는다.
+    match ac_data::game::lockstep_result_repository::find_result_for_member(pool, &id, uid).await {
+        Ok(Some(_)) => return StatusCode::NO_CONTENT.into_response(),
+        Ok(None) => {}
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+    {
+        let mut session = match room.lock() {
+            Ok(session) => session,
+            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        };
+        if session.ended == Some("completed") {
+            return StatusCode::NO_CONTENT.into_response();
+        }
+        if session.ended.is_none() {
+            session.ended = Some("runtimeFailure");
+            session.staged_frame = None;
+        }
+    }
+    if state.lockstep.persist_current(&room, None).await.is_err()
+        || state
+            .lockstep
+            .finalize_aborted(&room, &state.messaging_template)
+            .await
+            .is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn checkpoint(
+    State(state): State<AppState>,
+    context: RequestContext,
+    Path(id): Path<String>,
+    Json(proof): Json<StateCheckpoint>,
+) -> Response {
+    let Some(uid) = context
+        .principal
+        .and_then(|p| p.member_id)
+        .filter(|uid| *uid > 0)
+    else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if !valid_identifier(&id) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if state.lockstep_database.is_some() && state.lockstep.ensure_persistence(&state).await.is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let room = match state.lockstep.find(&id) {
+        Ok(room) => room,
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let gate = match room.lock() {
+        Ok(session) => session.completion_gate.clone(),
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
+    let _guard = gate.lock().await;
+    let outcome = {
+        let mut session = match room.lock() {
+            Ok(session) => session,
+            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        };
+        if session.slot(uid).is_err() {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        if session.verified.is_some() || session.ended.is_some() {
+            return StatusCode::CONFLICT.into_response();
+        }
+        let count = session.history.len();
+        let outcome = session.checkpoints.submit(uid, proof, count);
+        if outcome == Err("desync") {
+            session.ended = Some("desync");
+        }
+        outcome
+    };
+    if state.lockstep.persist_current(&room, None).await.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    match outcome {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::CONFLICT.into_response(),
+    }
 }
 
 async fn completed_result_after_restart(state: &AppState, id: &str, uid: i64) -> Response {
@@ -744,10 +999,23 @@ async fn create_battle_inner(
     {
         return failure("invalid battle request");
     }
+    if state.lockstep.ensure_persistence(&state).await.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     // 재시도는 DB 재조회나 seed 재생성 없이 최초 결과를 반환한다.
     let _creation = state.lockstep.creation_gate.lock().await;
     match state.lockstep.retry(&request) {
-        Ok(Some(start)) => return creation_response(&state, &request.attempt_id, start, readiness),
+        Ok(Some(start)) => {
+            if state
+                .lockstep
+                .persist_created(&start.session_id)
+                .await
+                .is_err()
+            {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            return creation_response(&state, &request.attempt_id, start, readiness);
+        }
         Ok(None) => {}
         Err(error) => return failure(error),
     }
@@ -826,7 +1094,17 @@ async fn create_battle_inner(
         Some(request),
         model,
     ) {
-        Ok(start) => creation_response(&state, &attempt_id, start, readiness),
+        Ok(start) => {
+            if state
+                .lockstep
+                .persist_created(&start.session_id)
+                .await
+                .is_err()
+            {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            creation_response(&state, &attempt_id, start, readiness)
+        }
         Err(error) => failure(error),
     }
 }
@@ -852,10 +1130,22 @@ fn creation_response(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let server_url = state.config.server.server_url();
+    let placement = state
+        .lockstep
+        .find(&start.session_id)
+        .ok()
+        .and_then(|room| {
+            room.lock()
+                .ok()
+                .and_then(|session| session.placement_instance_id.clone())
+        });
+    let Some(placement) = placement else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     Json(serde_json::json!({
         "attemptId":attempt_id,"sessionId":start.session_id,"ready":true,
         "serverUrl":server_url,"webSocketUrl":format!("{server_url}/ws"),
-        "instanceId":state.instance_id_provider.get_instance_id(),
+        "instanceId":placement,
         "lockstepSimulationVersion":start.simulation_version,"mapType":map_type
     }))
     .into_response()
@@ -866,6 +1156,11 @@ async fn active(
     context: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
+    if state.lockstep_database.is_some() && state.lockstep.ensure_persistence(&state).await.is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+
     if pre_authorize(&context, &[WORDONLINE_SERVER]).is_err() {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -877,9 +1172,10 @@ async fn active(
         None => false,
         Some(room) => match room.lock() {
             Ok(room) => {
-                room.ended.is_none()
+                room.published
+                    && room.visible_ended().is_none()
                     && room.created.elapsed() < RETENTION
-                    && room.last_progress.elapsed() < INPUT_TIMEOUT
+                    && (room.durable || room.last_progress.elapsed() < INPUT_TIMEOUT)
             }
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         },
@@ -918,6 +1214,11 @@ async fn initial(
     context: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
+    if state.lockstep_database.is_some() && state.lockstep.ensure_persistence(&state).await.is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+
     let Some(principal) = context.principal.as_ref() else {
         return StatusCode::FORBIDDEN.into_response();
     };
@@ -925,6 +1226,9 @@ async fn initial(
         let room = state.lockstep.find(&id)?;
         let session = room.lock().map_err(|_| "session unavailable")?;
         session.authorize_view(principal)?;
+        if !session.published {
+            return Err("session is not durable yet");
+        }
         Ok::<_, &'static str>(session.start.clone())
     })();
     match result {
@@ -944,6 +1248,11 @@ async fn history(
     Path(id): Path<String>,
     Query(query): Query<HistoryQuery>,
 ) -> Response {
+    if state.lockstep_database.is_some() && state.lockstep.ensure_persistence(&state).await.is_err()
+    {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+
     let Some(principal) = context.principal.as_ref() else {
         return StatusCode::FORBIDDEN.into_response();
     };
@@ -951,6 +1260,9 @@ async fn history(
         let room = state.lockstep.find(&id)?;
         let session = room.lock().map_err(|_| "session unavailable")?;
         session.authorize_view(principal)?;
+        if !session.published {
+            return Err("session is not durable yet");
+        }
         let from = query.from as usize;
         if from > session.history.len() {
             return Err("history gap");
@@ -962,7 +1274,7 @@ async fn history(
             next_tick: end as u32,
             confirmed_count: session.history.len() as u32,
             frames: session.history[from..end].to_vec(),
-            ended: session.ended,
+            ended: session.visible_ended(),
         })
     })();
     match result {
@@ -1014,6 +1326,17 @@ mod tests {
     use super::*;
     fn room(now: Instant) -> Session {
         Session {
+            placement_instance_id: None,
+            published_ended: None,
+            pending_persistence: None,
+            checkpoints: CheckpointLedger::new([11, 22]),
+            durable: false,
+            published: true,
+            revision: 0,
+            staged_frame: None,
+            model_admitted: false,
+            cleanup_done: false,
+            frozen_models: Vec::new(),
             completion_gate: Arc::new(tokio::sync::Mutex::new(())),
             verified: None,
             creation_request: None,
@@ -1024,6 +1347,7 @@ mod tests {
                 initial_state_json: "null".into(),
                 initial_hash: String::new(),
                 tick_rate: 20,
+                state_hash_version: None,
             },
             created: now,
             created_at: SystemTime::UNIX_EPOCH,

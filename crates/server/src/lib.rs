@@ -13,6 +13,7 @@ pub mod game;
 pub mod game_server;
 pub mod lobby;
 pub mod lockstep;
+pub mod lockstep_checkpoint;
 pub mod lockstep_content;
 pub mod lockstep_model;
 pub mod lockstep_pve;

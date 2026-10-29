@@ -21,12 +21,46 @@ pub async fn persist(
     elapsed: Duration,
     server_version: &str,
 ) -> DataResult<Value> {
+    persist_inner(pool, start, verified, elapsed, server_version, None).await
+}
+
+pub async fn persist_owned(
+    pool: &ac_data::PgPool,
+    start: &SessionStart,
+    verified: &VerifiedBattle,
+    elapsed: Duration,
+    server_version: &str,
+    owner: &str,
+    token: &str,
+) -> DataResult<Value> {
+    persist_inner(
+        pool,
+        start,
+        verified,
+        elapsed,
+        server_version,
+        Some((owner, token)),
+    )
+    .await
+}
+
+async fn persist_inner(
+    pool: &ac_data::PgPool,
+    start: &SessionStart,
+    verified: &VerifiedBattle,
+    elapsed: Duration,
+    server_version: &str,
+    lease: Option<(&str, &str)>,
+) -> DataResult<Value> {
     let statistics = verified
         .statistics(start, elapsed)
         .map_err(|_| DataError::InvalidArgument("Invalid verified battle".into()))?;
     let initial: Value = serde_json::from_str(&start.initial_state_json)
         .map_err(|_| DataError::InvalidArgument("Invalid initial snapshot".into()))?;
     let mut tx = pool.begin().await?;
+    if let Some((owner, token)) = lease {
+        ac_data::game::lockstep_session_repository::fence(&mut tx, owner, token).await?;
+    }
     if let Some(saved) =
         lockstep_result_repository::lock_and_find(&mut tx, &start.session_id).await?
     {
@@ -42,6 +76,27 @@ pub async fn persist(
         }
         return serde_json::from_str(&saved.result_json)
             .map_err(|_| DataError::InvalidArgument("Invalid stored result".into()));
+    }
+    if let Some((owner, _)) = lease {
+        let checkpoints = ac_data::game::lockstep_session_repository::replay_checkpoints(
+            &mut tx,
+            owner,
+            &start.session_id,
+            &start.initial_hash,
+            verified.frames,
+        )
+        .await?;
+        if start.state_hash_version.is_some() {
+            let ledger: crate::lockstep_checkpoint::CheckpointLedger =
+                serde_json::from_str(&checkpoints).map_err(|_| {
+                    DataError::InvalidArgument("Invalid durable checkpoints".into())
+                })?;
+            ledger
+                .require_complete(verified.frames as usize)
+                .map_err(|_| {
+                    DataError::InvalidArgument("Durable checkpoint agreement required".into())
+                })?;
+        }
     }
     let left_outcome = match verified.loser {
         Some(VerifiedLoser::LeftPlayer) => ResultType::Lose,
@@ -127,6 +182,7 @@ pub async fn persist(
         },
     )
     .await?;
+    ac_data::game::lockstep_session_repository::enqueue_end(&mut tx, &start.session_id).await?;
     tx.commit().await?;
     Ok(result)
 }

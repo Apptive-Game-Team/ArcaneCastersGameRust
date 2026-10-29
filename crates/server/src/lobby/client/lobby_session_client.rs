@@ -98,6 +98,26 @@ impl LobbySessionClient {
         );
     }
 
+    /// outbox의 한 번 전송 결과다. 원래 placement generation을 유지하고 실패를 ack하지 않는다.
+    pub async fn deliver_session_ended(&self, session_id: &str, instance_id: &str) -> bool {
+        let Some(base) = self
+            .properties
+            .base_url
+            .as_deref()
+            .filter(|_| self.properties.has_base_url())
+        else {
+            return false;
+        };
+        self.post(
+            &session_ended_uri(base, session_id),
+            &SessionEndedNotificationDto {
+                instance_id: instance_id.into(),
+            },
+        )
+        .await
+        .is_ok()
+    }
+
     async fn post(&self, uri: &str, body: &SessionEndedNotificationDto) -> Result<(), PostError> {
         let mut request = self
             .http_client
@@ -115,7 +135,8 @@ impl LobbySessionClient {
         if status.is_client_error() {
             return Err(PostError::Rejected(status));
         }
-        if status.is_server_error() {
+        if !status.is_success() {
+            // redirect를 따라가지 않으며 로비가 수락하지 않은 응답을 outbox ack로 삼지 않는다.
             return Err(PostError::Failed(format!("status {status}")));
         }
         Ok(())
@@ -171,5 +192,47 @@ mod tests {
             session_ended_uri("http://lobby", "a b/c"),
             "http://lobby/api/internal/game-sessions/a%20b%2Fc/ended"
         );
+    }
+    #[tokio::test]
+    async fn redirects_are_not_acknowledged_or_followed_by_the_outbox_sender() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        for code in [301, 302, 307, 308, 200, 204] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let seen = calls.clone();
+            let router = axum::Router::new().route(
+                "/api/internal/game-sessions/outbox-http/ended",
+                axum::routing::post(move || {
+                    let seen = seen.clone();
+                    async move {
+                        seen.fetch_add(1, Ordering::SeqCst);
+                        (
+                            axum::http::StatusCode::from_u16(code).unwrap(),
+                            [("Location", "http://127.0.0.1:1/never-follow")],
+                        )
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let client = LobbySessionClient::new(
+                LobbyProperties::new(
+                    Some(base),
+                    None,
+                    Some(std::time::Duration::from_secs(1)),
+                    Some(1),
+                ),
+                Arc::new(ServerInstanceIdProvider::default()),
+            );
+            assert_eq!(
+                client
+                    .deliver_session_ended("outbox-http", "fixture-placement")
+                    .await,
+                code == 200 || code == 204,
+                "status {code}"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            server.abort();
+        }
     }
 }

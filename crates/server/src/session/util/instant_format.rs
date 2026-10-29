@@ -6,6 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn format_instant(time: SystemTime) -> String {
     let duration = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    format_epoch_duration(duration)
+}
+
+fn format_epoch_duration(duration: std::time::Duration) -> String {
     let seconds = duration.as_secs() as i64;
     let nanos = duration.subsec_nanos();
     let days = seconds.div_euclid(86_400);
@@ -66,8 +70,13 @@ mod tests {
             "2025-10-19T09:55:30.123456Z"
         );
         assert_eq!(
-            format_instant(at(951_782_400, 1)),
+            // SystemTime은 Windows에서 100ns 단위여서 1ns 포맷 계약은 순수 함수로 검사한다.
+            format_epoch_duration(Duration::new(951_782_400, 1)),
             "2000-02-29T00:00:00.000000001Z"
+        );
+        assert_eq!(
+            format_instant(at(951_782_400, 100)),
+            "2000-02-29T00:00:00.000000100Z"
         );
     }
 }

@@ -1,4 +1,5 @@
 pub mod lockstep_result_repository;
+pub mod lockstep_session_repository;
 pub mod lockstep_snapshot;
 pub mod magic_repository;
 pub mod mmr_service;

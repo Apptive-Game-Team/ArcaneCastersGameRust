@@ -436,7 +436,9 @@ mod tests {
             .and_then(|listener| listener.local_addr())
             .expect("free port")
             .port();
-        let http = ReqwestLlmHttpClient::new(TIMEOUT, runtime.handle().clone()).expect("client");
+        // Windows의 localhost 연결 거절은 300ms보다 늦을 수 있다. timeout 분류 검사는 stalled-provider 테스트가 담당한다.
+        let http = ReqwestLlmHttpClient::new(Duration::from_secs(5), runtime.handle().clone())
+            .expect("client");
 
         let error = http
             .post(&format!("http://127.0.0.1:{port}/v1"), &[], "{}")

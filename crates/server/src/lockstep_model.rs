@@ -424,6 +424,27 @@ impl ModelGateway {
         requests: &[ModelRequest],
         confirmed_tick: u32,
     ) -> Result<Vec<ModelEvent>, &'static str> {
+        let staged = self.validate_admission(requests, confirmed_tick)?;
+        self.admission = staged;
+        let mut events = Vec::new();
+        for request in requests {
+            let key = RequestKey {
+                slot: request.slot,
+                generation: request.generation,
+                sequence: request.sequence,
+            };
+            if !self.accepted.contains_key(&key) && !self.resolved.contains_key(&key) {
+                events.push(self.dispatch(request, key, confirmed_tick));
+            }
+        }
+        Ok(events)
+    }
+
+    fn validate_admission(
+        &self,
+        requests: &[ModelRequest],
+        confirmed_tick: u32,
+    ) -> Result<HashMap<usize, SlotAdmission>, &'static str> {
         if requests.len() > MAX_REQUESTS_PER_BATCH {
             return Err("too many model requests");
         }
@@ -481,19 +502,103 @@ impl ModelGateway {
                 interval,
             )?;
         }
-        self.admission = staged;
-        let mut events = Vec::new();
-        for request in requests {
+        Ok(staged)
+    }
+
+    pub fn validate_requests(
+        &self,
+        requests: &[ModelRequest],
+        tick: u32,
+    ) -> Result<(), &'static str> {
+        self.validate_admission(requests, tick).map(|_| ())
+    }
+
+    pub fn frozen_models(&self) -> Vec<(usize, String)> {
+        let mut values: Vec<_> = self
+            .slots
+            .iter()
+            .map(|(slot, value)| (*slot, value.model.clone()))
+            .collect();
+        values.sort_by_key(|(slot, _)| *slot);
+        values
+    }
+
+    /// 기록된 수락과 종단 이벤트로 순서를 복원한다. 재시작 전 외부 요청은 다시 실행하지 않는다.
+    pub fn restore_events(&mut self, events: &[ModelEvent], tick: u32) -> Vec<ModelEvent> {
+        for event in events {
             let key = RequestKey {
-                slot: request.slot,
-                generation: request.generation,
-                sequence: request.sequence,
+                slot: event.slot,
+                generation: event.generation,
+                sequence: event.sequence,
             };
-            if !self.accepted.contains_key(&key) && !self.resolved.contains_key(&key) {
-                events.push(self.dispatch(request, key, confirmed_tick));
+            let admission = self.admission.entry(event.slot).or_default();
+            if event.generation > admission.generation {
+                *admission = SlotAdmission {
+                    generation: event.generation,
+                    ..SlotAdmission::default()
+                };
+            }
+            if event.generation == admission.generation {
+                admission.next_sequence = admission.next_sequence.max(event.sequence + 1);
+                admission.last_request_tick = Some(event.observation_tick);
+            }
+            if event.kind == ACCEPTED {
+                admission.outstanding = Some(key);
+                self.accepted.insert(
+                    key,
+                    Accepted {
+                        observation_tick: event.observation_tick,
+                        terminal_tick: event.terminal_tick,
+                        digest: event.digest.clone().unwrap_or_default(),
+                        payload_hash: event.payload_hash.clone().unwrap_or_default(),
+                    },
+                );
+            } else if matches!(
+                event.kind.as_str(),
+                REJECTED | COMPLETED | FAILED | BACKED_OFF
+            ) {
+                let open = self.accepted.remove(&key);
+                self.settle(
+                    key,
+                    event.observation_tick,
+                    event.digest.as_deref().unwrap_or_else(|| {
+                        open.as_ref().map(|v| v.digest.as_str()).unwrap_or_default()
+                    }),
+                    event.payload_hash.as_deref().unwrap_or_else(|| {
+                        open.as_ref()
+                            .map(|v| v.payload_hash.as_str())
+                            .unwrap_or_default()
+                    }),
+                );
             }
         }
-        Ok(events)
+        let mut open: Vec<_> = self.accepted.drain().collect();
+        open.sort_by_key(|(key, _)| (key.slot, key.generation, key.sequence));
+        let mut failures = Vec::new();
+        for (key, value) in open {
+            self.settle(
+                key,
+                value.observation_tick,
+                &value.digest,
+                &value.payload_hash,
+            );
+            failures.push(ModelEvent {
+                kind: FAILED.into(),
+                slot: key.slot,
+                generation: key.generation,
+                sequence: key.sequence,
+                observation_tick: value.observation_tick,
+                digest: None,
+                payload_hash: None,
+                terminal_tick: 0,
+                resume_tick: 0,
+                play_key: None,
+                aim_key: None,
+                reason: Some("serverRestart".into()),
+            });
+        }
+        let _ = tick;
+        failures
     }
 
     /// 한 슬롯이 띄울 수 있는 요청 수와 간격, generation·sequence 순서를 지킨다.

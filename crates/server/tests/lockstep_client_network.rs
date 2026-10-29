@@ -65,6 +65,10 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
     let migration =
         std::fs::read_to_string(std::env::var("AC_LOCKSTEP_RESULT_MIGRATION").unwrap()).unwrap();
     sqlx::raw_sql(&migration).execute(&pool).await.unwrap();
+    let durability =
+        std::fs::read_to_string(std::env::var("AC_LOCKSTEP_DURABILITY_MIGRATION").unwrap())
+            .unwrap();
+    sqlx::raw_sql(&durability).execute(&pool).await.unwrap();
     sqlx::raw_sql(
         "INSERT INTO game_objects VALUES(2,'game');
         INSERT INTO parameters VALUES(4,'max_mana'),(5,'duration'),(6,'fever_duration');
@@ -247,6 +251,10 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
     )
     .await;
     for mode in ["draw", "cast", "pve", "bot"] {
+        let before_mmr: i16 = sqlx::query_scalar("SELECT mmr FROM users WHERE id=11")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         let attack = mode == "cast";
         let pve = mode == "pve";
         let bot = mode == "bot";
@@ -441,7 +449,20 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
             history["frames"].as_array().unwrap().len() as u64,
             reports[0]["frames"].as_u64().unwrap()
         );
-        let request = json!({"start":start,"frames":history["frames"]});
+        let ledger_json: Value = sqlx::query_scalar(
+            "SELECT state_json->'checkpoints' FROM lockstep_sessions WHERE session_id=$1",
+        )
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let ledger: ac_game_server::lockstep_checkpoint::CheckpointLedger =
+            serde_json::from_value(ledger_json).unwrap();
+        ledger
+            .require_complete(history["frames"].as_array().unwrap().len())
+            .unwrap();
+        let checkpoints = ledger.agreed();
+        let request = json!({"start":start,"frames":history["frames"],"checkpoints":checkpoints});
         let verified = verify_replay(&verifier, &request, true).await.unwrap();
         for key in ["frames", "loser", "leftHp", "rightHp", "initialHash"] {
             assert_eq!(verified[key], reports[0][key], "verified {key}");
@@ -463,10 +484,11 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
         }
         let server_start = serde_json::from_value(request["start"].clone()).unwrap();
         let server_frames: Vec<_> = serde_json::from_value(request["frames"].clone()).unwrap();
-        let mut server_verified = ac_game_server::lockstep_verifier::verify(
+        let mut server_verified = ac_game_server::lockstep_verifier::verify_with_checkpoints(
             std::path::Path::new(&verifier),
             &server_start,
             &server_frames,
+            &checkpoints,
         )
         .await
         .unwrap();
@@ -664,6 +686,21 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
             .await
             .unwrap();
         assert_eq!(completed_history["ended"], "completed");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if notifications
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(id, _)| id == session_id)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("durable result outbox was not delivered");
         {
             let notifications = notifications.lock().unwrap();
             let notices: Vec<_> = notifications
@@ -721,7 +758,22 @@ async fn two_client_processes_finish_a_database_created_network_battle() {
             .await
             .unwrap();
             assert_eq!(state, "FINISHED");
-            assert_eq!(saved["newLeftPlayerMmr"], 0);
+            for key in [
+                "lastLeftPlayerMmr",
+                "lastRightPlayerMmr",
+                "newLeftPlayerMmr",
+                "newRightPlayerMmr",
+            ] {
+                assert_eq!(saved[key], 0);
+            }
+            let after_mmr: i16 = sqlx::query_scalar("SELECT mmr FROM users WHERE id=11")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(
+                before_mmr, after_mmr,
+                "PVE must not change the stored rating"
+            );
         }
         println!("PERSISTED BATTLE {saved}");
         let original_hash =
