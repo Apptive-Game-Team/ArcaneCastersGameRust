@@ -460,6 +460,10 @@ impl SessionObject {
         self.lock_ping_checker().close();
     }
 
+    pub fn is_disconnected(&self, user_id: i64) -> bool {
+        self.lock_ping_checker().is_disconnected(user_id)
+    }
+
     fn lock_ping_checker(&self) -> MutexGuard<'_, PingChecker> {
         self.ping_checker
             .lock()
@@ -698,6 +702,24 @@ mod tests {
 
     fn session(sink: Arc<RecordingSink>) -> Arc<SessionObject> {
         SessionObject::new(SessionConfig::new("session-1", 11, 22), sink)
+    }
+
+    #[test]
+    fn disconnect_reason_survives_ping_cleanup_and_recovery_before_loss_is_normal() {
+        use crate::game::service::result_checker::{ResultChecker, StandardResultChecker};
+        let session = session(Arc::new(RecordingSink::default()));
+        session
+            .lock_ping_checker()
+            .poll_timeouts(Instant::now() + std::time::Duration::from_secs(31));
+        let disconnected = StandardResultChecker::new(session.clone());
+        disconnected.set_loser(Master::LeftPlayer);
+        assert_eq!(disconnected.get_end_reason(), Some("DISCONNECT"));
+        session.ping(11);
+        let recovered = StandardResultChecker::new(session.clone());
+        recovered.set_loser(Master::LeftPlayer);
+        assert_eq!(recovered.get_end_reason(), None);
+        session.close_ping_checker();
+        assert_eq!(disconnected.get_end_reason(), Some("DISCONNECT"));
     }
 
     #[test]
