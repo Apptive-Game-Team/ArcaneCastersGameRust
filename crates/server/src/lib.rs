@@ -22,4 +22,5 @@ pub mod service;
 pub mod session;
 pub mod statistic;
 pub mod store;
+pub mod tutorial;
 pub mod websocket;

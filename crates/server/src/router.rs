@@ -37,6 +37,8 @@ pub fn app_router_with(state: AppState, extra: Router<AppState>) -> Router {
         .merge(bot_persona_controller::routes())
         .merge(debug_controller::routes())
         .merge(magic_preview_controller::routes())
+        .merge(crate::tutorial::tutorial_controller::routes())
+        .merge(crate::tutorial::tutorial_server_controller::routes())
         .merge(web_socket_config::routes())
         .merge(extra);
     if state.config.playground.enabled {
