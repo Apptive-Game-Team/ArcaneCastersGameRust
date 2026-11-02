@@ -68,6 +68,7 @@ pub struct AppConfig {
     pub game_tick: GameTickProperties,
     pub game_map: GameMapProperties,
     pub preview: PreviewProperties,
+    pub tutorial: crate::tutorial::tutorial_properties::TutorialProperties,
 }
 
 impl AppConfig {
@@ -97,6 +98,9 @@ impl AppConfig {
             game_tick: GameTickProperties::from_source(source)?,
             game_map: GameMapProperties::from_source(source)?,
             preview: PreviewProperties::from_source(source)?,
+            tutorial: crate::tutorial::tutorial_properties::TutorialProperties::from_source(
+                source,
+            )?,
         })
     }
 

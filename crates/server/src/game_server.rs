@@ -86,6 +86,7 @@ pub struct GameServer {
     pub magic_parser: Arc<DatabaseMagicParser>,
     pub store: Arc<dyn GameStore>,
     pub preview_service: MagicPreviewService,
+    pub tutorial_service: Arc<crate::tutorial::tutorial_service::TutorialService>,
     hooks: AppHooks,
     heartbeat_interval: Duration,
     watchdog_interval: Duration,
@@ -151,7 +152,7 @@ impl GameServer {
         let loop_factory: Arc<dyn GameLoopFactory> = Arc::new(WordOnlineLoopFactory {
             tick_rate: config.game_tick.tick_rate as i32,
             store: store.clone(),
-            parameters,
+            parameters: parameters.clone(),
             prefab_provider: Arc::new(PrefabProvider::standard()),
             magic_parser: magic_parser.clone(),
             spectators,
@@ -200,7 +201,17 @@ impl GameServer {
             Arc::new(preview_service.clone()),
         ];
         let defaults = AppHooks::default();
+        let tutorial_service = Arc::new(crate::tutorial::tutorial_service::TutorialService::new(
+            Parameters::new(parameters),
+            magic_parser.clone(),
+            config.tutorial.clone(),
+            config.server.server_url(),
+            store.clone(),
+        ));
         let mut hooks = AppHooks {
+            tutorial: Arc::new(crate::tutorial::tutorial_controller::TutorialController(
+                tutorial_service.clone(),
+            )),
             session_server: Arc::new(SessionServerController::new(
                 session_service.clone(),
                 store.clone(),
@@ -251,6 +262,7 @@ impl GameServer {
             magic_parser,
             store,
             preview_service,
+            tutorial_service,
             hooks,
             heartbeat_interval: Duration::from_millis(config.server.heartbeat_interval_ms),
             watchdog_interval: config.watchdog.check_interval,
@@ -287,7 +299,15 @@ impl GameServer {
         let watchdog = self.watchdog.clone();
         let scheduler = self.bot_game_scheduler.clone();
         let sessions = self.session_service.clone();
+        let tutorials = self.tutorial_service.clone();
         vec![
+            schedule(
+                "tutorial cleanup",
+                Duration::from_secs(60),
+                false,
+                shutdown.clone(),
+                move || tutorials.cleanup(),
+            ),
             schedule(
                 "heartbeat",
                 self.heartbeat_interval,
@@ -324,6 +344,8 @@ impl GameServer {
         let teardown = self.session_service.teardown_executor().clone();
         let _ = tokio::task::spawn_blocking(move || teardown.stop()).await;
         self.preview_service.close();
+        let tutorials = self.tutorial_service.clone();
+        let _ = tokio::task::spawn_blocking(move || tutorials.close_all()).await;
         self.bot_thread_pool.shutdown();
         self.bot_decision_source_factory.shutdown();
     }

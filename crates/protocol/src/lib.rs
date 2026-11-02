@@ -10,3 +10,4 @@ pub mod preview;
 pub mod server;
 pub mod session;
 pub mod stomp;
+pub mod tutorial;
