@@ -121,19 +121,7 @@ impl SessionObjectFactory {
                 deck: DeckRead::Skip,
                 match_info: false,
             }],
-            SessionType::Practice => vec![
-                SidePlan {
-                    participant_id: uid1,
-                    deck: DeckRead::Selected,
-                    match_info: true,
-                },
-                SidePlan {
-                    participant_id: right_id,
-                    deck: DeckRead::Selected,
-                    match_info: true,
-                },
-            ],
-            SessionType::PVP => vec![
+            SessionType::Practice | SessionType::PVP => vec![
                 SidePlan {
                     participant_id: uid1,
                     deck: DeckRead::Snapshot(session_dto.left_deck_card_ids.as_deref()),
