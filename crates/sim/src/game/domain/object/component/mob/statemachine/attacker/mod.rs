@@ -31,5 +31,6 @@ pub mod storm_stag_mob;
 pub mod summoner_mob;
 pub mod thunder_bird_mob;
 pub mod towerback_mob;
+pub mod vine_spirit_mob;
 pub mod vine_witch_mob;
 pub mod water_slime_range_attack_mob;
