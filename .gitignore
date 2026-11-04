@@ -1,4 +1,5 @@
 /target
+/tools/training/target/
 .env
 *.env
 .idea/
