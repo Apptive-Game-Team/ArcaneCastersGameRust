@@ -20,6 +20,7 @@ pub mod rock_mage_magic;
 pub mod sea_serpent_magic;
 pub mod seed_spirit_swarm_magic;
 pub mod spawn_boss_magic;
+pub mod stone_gargoyle_magic;
 pub mod storm_rider_magic;
 pub mod storm_stag_magic;
 pub mod thunder_bird_swarm_magic;
@@ -39,6 +40,10 @@ use std::sync::Arc;
 use crate::game::domain::magic::magic_registry::MagicRegistry;
 
 pub fn register(registry: &mut MagicRegistry) {
+    registry.register(
+        "stone_gargoyle",
+        Arc::new(stone_gargoyle_magic::STONE_GARGOYLE_MAGIC),
+    );
     registry.register(
         "aqua_archer",
         Arc::new(aqua_archer_magic::AQUA_ARCHER_MAGIC),
