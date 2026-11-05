@@ -28,7 +28,7 @@ use ac_sim::game::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{
     cell::Cell,
     io::{self, BufRead, Write},
@@ -36,6 +36,10 @@ use std::{
     sync::Arc,
 };
 static SIM_FAILED: AtomicBool = AtomicBool::new(false);
+static NEXT_ROOT_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(target_os = "linux")]
+mod fork_branch;
 
 #[derive(Deserialize, Clone)]
 struct Data {
@@ -334,6 +338,15 @@ impl Env {
         }
     }
     fn observe_side(&self, left: bool, reward: f64, casts: i32) -> Value {
+        self.observe_side_with_static(left, reward, casts, true)
+    }
+    fn observe_side_with_static(
+        &self,
+        left: bool,
+        reward: f64,
+        casts: i32,
+        include_static: bool,
+    ) -> Value {
         self.game.base().build_snapshot();
         let s = self.ctx.get_game_session_data();
         let own = if left {
@@ -363,18 +376,28 @@ impl Env {
         }
         self.game.base().build_snapshot();
         let snapshot = self.game.base().get_last_snapshot(if left { 1 } else { 2 });
-        let mut scenario = self.scenario.clone();
-        if left != self.left() {
-            std::mem::swap(&mut scenario.deck, &mut scenario.opponent_deck);
-        }
-        scenario.side = if left { "left".into() } else { "right".into() };
-        scenario.opponent_strategy = "FROZEN_LEARNED_POLICY".into();
-        json!({"observation_schema":"public-grid-v7","environment_version":"server-grid-selfplay-v7","rule_stats":{"accepted":0,"attempts":0,"decisions":0,"think_calls":0},"grid_shape":Self::grid_shape(),"objects":snapshot.objects,"candidates":self.candidate_rows(left),"terrain":self.terrain_rows(),"magic_ids":self.ids,
+        let mut state = json!({"rule_stats":{"accepted":0,"attempts":0,"decisions":0,"think_calls":0},"objects":snapshot.objects,
             "policy_state":{"own":{"hp":hp,"mana":own.mana,"max_mana":self.max_mana,"cards":own.cards},
               "public":{"initial_hp":self.hp,"opponent_hp":enemy_hp,"elapsed_seconds":elapsed,"duration_seconds":duration,"map":self.scenario.map,"side":if left {"left"} else {"right"}}},
             "obs":obs,"mask":mask,"reward":reward,"terminated":done,"truncated":self.steps>=660 && !done,
-            "hp":[hp,enemy_hp],"steps":self.steps,"casts":casts,"outcome":if left==self.left(){self.outcome()}else{-self.outcome()},
-            "scenario":scenario,"seed":self.seed})
+            "hp":[hp,enemy_hp],"steps":self.steps,"casts":casts,"outcome":if left==self.left(){self.outcome()}else{-self.outcome()}});
+        if include_static {
+            let mut scenario = self.scenario.clone();
+            if left != self.left() {
+                std::mem::swap(&mut scenario.deck, &mut scenario.opponent_deck);
+            }
+            scenario.side = if left { "left".into() } else { "right".into() };
+            scenario.opponent_strategy = "FROZEN_LEARNED_POLICY".into();
+            state["observation_schema"] = json!("public-grid-v7");
+            state["environment_version"] = json!("server-grid-selfplay-v7");
+            state["grid_shape"] = json!(Self::grid_shape());
+            state["candidates"] = json!(self.candidate_rows(left));
+            state["terrain"] = json!(self.terrain_rows());
+            state["magic_ids"] = json!(self.ids);
+            state["scenario"] = json!(scenario);
+            state["seed"] = json!(self.seed);
+        }
+        state
     }
     fn observe(&self, reward: f64, casts: i32, opponent_casts: i32) -> Value {
         let mut state = self.observe_side(self.left(), reward, casts);
@@ -382,6 +405,14 @@ impl Env {
         state
     }
     fn step(&mut self, action: usize, opponent_action: usize) -> Value {
+        self.step_with_static(action, opponent_action, true)
+    }
+    fn step_with_static(
+        &mut self,
+        action: usize,
+        opponent_action: usize,
+        include_static: bool,
+    ) -> Value {
         assert!(
             action <= self.ids.len() * Self::grid_len()
                 && opponent_action <= self.ids.len() * Self::grid_len()
@@ -415,24 +446,44 @@ impl Env {
         if self.ctx.get_result_checker().check_result() {
             reward += self.outcome();
         }
-        self.observe(
-            reward,
-            i32::from(action > 0),
-            i32::from(opponent_action > 0),
-        )
+        if include_static {
+            self.observe(
+                reward,
+                i32::from(action > 0),
+                i32::from(opponent_action > 0),
+            )
+        } else {
+            let mut state =
+                self.observe_side_with_static(self.left(), reward, i32::from(action > 0), false);
+            state["opponent_state"] = self.observe_side_with_static(
+                !self.left(),
+                -reward,
+                i32::from(opponent_action > 0),
+                false,
+            );
+            state
+        }
     }
 }
-// Rc 그래프와 콜백을 얕게 복사하지 않고 동일 seed와 입력으로 분기 상태를 재구성합니다.
+// Linux는 전체 Rc 그래프를 COW로 분기하고, 다른 플랫폼은 검증한 이력을 재실행합니다.
 struct SearchSession<'a> {
+    #[cfg(any(not(target_os = "linux"), test))]
     data: &'a Data,
+    #[cfg(any(not(target_os = "linux"), test))]
     scenario: usize,
+    #[cfg(any(not(target_os = "linux"), test))]
     seed: i64,
     env: Env,
+    #[cfg(any(not(target_os = "linux"), test))]
     initial: Value,
     current: Value,
+    #[cfg(any(not(target_os = "linux"), test))]
     history: Vec<([usize; 2], u64)>,
+    root_token: u64,
+    _data_lifetime: std::marker::PhantomData<&'a Data>,
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn fingerprint(state: &Value) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -441,6 +492,11 @@ fn fingerprint(state: &Value) -> u64 {
 }
 
 fn checked_step(env: &mut Env, state: &Value, actions: [usize; 2]) -> Result<Value, &'static str> {
+    check_actions(state, actions)?;
+    Ok(env.step(actions[0], actions[1]))
+}
+
+fn check_actions(state: &Value, actions: [usize; 2]) -> Result<(), &'static str> {
     if state["terminated"] == true || state["truncated"] == true {
         return Err("episode ended");
     }
@@ -449,7 +505,7 @@ fn checked_step(env: &mut Env, state: &Value, actions: [usize; 2]) -> Result<Val
             return Err("illegal action");
         }
     }
-    Ok(env.step(actions[0], actions[1]))
+    Ok(())
 }
 
 impl<'a> SearchSession<'a> {
@@ -462,23 +518,72 @@ impl<'a> SearchSession<'a> {
         let env = Env::new(data, seed, setup)?;
         let initial = env.observe(0., 0, 0);
         Ok(Self {
+            #[cfg(any(not(target_os = "linux"), test))]
             data,
+            #[cfg(any(not(target_os = "linux"), test))]
             scenario,
+            #[cfg(any(not(target_os = "linux"), test))]
             seed,
             env,
             current: initial.clone(),
+            #[cfg(any(not(target_os = "linux"), test))]
             initial,
+            #[cfg(any(not(target_os = "linux"), test))]
             history: Vec::new(),
+            root_token: NEXT_ROOT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            _data_lifetime: std::marker::PhantomData,
         })
     }
 
-    fn step(&mut self, actions: [usize; 2]) -> Result<Value, &'static str> {
+    fn advance(&mut self, actions: [usize; 2]) -> Result<(), &'static str> {
         let next = checked_step(&mut self.env, &self.current, actions)?;
+        #[cfg(any(not(target_os = "linux"), test))]
         self.history.push((actions, fingerprint(&next)));
         self.current = next;
+        self.root_token = NEXT_ROOT_TOKEN.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn step(&mut self, actions: [usize; 2]) -> Result<Value, &'static str> {
+        self.advance(actions)?;
         Ok(self.current.clone())
     }
 
+    fn observe(&self) -> Value {
+        let mut state = self.current.clone();
+        if cfg!(target_os = "linux") {
+            state["root_token"] = json!(self.root_token);
+        }
+        state
+    }
+
+    #[cfg(target_os = "linux")]
+    fn branch_fork(&mut self, token: u64, actions: &[[usize; 2]]) -> Result<Value, String> {
+        if token != self.root_token {
+            return Err("stale or unknown root_token".into());
+        }
+        if actions.len() > 8 {
+            return Err("branch depth exceeds 8".into());
+        }
+        // fork 함수의 child 경로만 이 mutable Env를 갱신합니다. 부모의 그래프는 COW로 보존됩니다.
+        let root_token = self.root_token;
+        fork_branch::run(|| {
+            let mut states = Vec::with_capacity(actions.len());
+            for joint in actions {
+                let before = states.last().unwrap_or(&self.current);
+                check_actions(before, *joint).map_err(str::to_owned)?;
+                // 고정 후보·지도·덱 정보를 다시 만들거나 IPC로 반복 전송하지 않습니다.
+                states.push(self.env.step_with_static(joint[0], joint[1], false));
+            }
+            let mut response = json!({"root_token": root_token, "replayed_steps": 0,
+                "observation_format": "root-static-delta-v1", "branch_backend": "fork", "search_information": "full-state-oracle-v1"});
+            response["states"] = Value::Array(states);
+            Ok(response)
+        })
+    }
+
+    #[cfg(any(not(target_os = "linux"), test))]
     fn branch(&self, actions: &[[usize; 2]]) -> Result<Value, &'static str> {
         if actions.len() > 8 {
             return Err("branch depth exceeds 8");
@@ -537,22 +642,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         index,
                         request["seed"].as_i64().ok_or("seed required")?,
                     )?);
-                    session.as_ref().ok_or("reset failed")?.current.clone()
+                    session.as_ref().ok_or("reset failed")?.observe()
                 }
-                Some("step") => session.as_mut().ok_or("reset first")?.step([
-                    request["action"].as_u64().ok_or("action required")? as usize,
-                    request["opponent_action"]
-                        .as_u64()
-                        .ok_or("opponent_action required")? as usize,
-                ])?,
-                Some("observe") => session.as_ref().ok_or("reset first")?.current.clone(),
+                Some("step") => {
+                    let session = session.as_mut().ok_or("reset first")?;
+                    session.advance([
+                        request["action"].as_u64().ok_or("action required")? as usize,
+                        request["opponent_action"]
+                            .as_u64()
+                            .ok_or("opponent_action required")? as usize,
+                    ])?;
+                    session.observe()
+                }
+                Some("observe") => session.as_ref().ok_or("reset first")?.observe(),
                 Some("branch") => {
                     let actions: Vec<[usize; 2]> =
                         serde_json::from_value(request["actions"].clone())?;
-                    session.as_ref().ok_or("reset first")?.branch(&actions)?
+                    #[cfg(target_os = "linux")]
+                    {
+                        let token = request["root_token"]
+                            .as_u64()
+                            .ok_or("root_token required")?;
+                        session
+                            .as_mut()
+                            .ok_or("reset first")?
+                            .branch_fork(token, &actions)?
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        session.as_ref().ok_or("reset first")?.branch(&actions)?
+                    }
                 }
                 Some("audit") => {
-                    json!({"environment_version":"server-grid-selfplay-v7","engine_base_revision":"aa929c8079bf09ad62960eb0b07d4628f98d0284","search_protocol":"replay-branch-v1","search_information":"full-state-oracle-v1","automatic_rule_actions":false,"frames_per_step":10,"tick_hz":20,"both_actions_required":true,"max_branch_depth":8})
+                    let (protocol, backend) = if cfg!(target_os = "linux") {
+                        ("fork-branch-v2", "fork")
+                    } else {
+                        ("replay-branch-v1", "replay")
+                    };
+                    json!({"environment_version":"server-grid-selfplay-v7","engine_pid":std::process::id(),"engine_base_revision":"aa929c8079bf09ad62960eb0b07d4628f98d0284","search_protocol":protocol,"branch_backend":backend,"observation_format":if cfg!(target_os="linux"){"root-static-delta-v1"}else{"full"},"search_information":"full-state-oracle-v1","automatic_rule_actions":false,"frames_per_step":10,"tick_hz":20,"both_actions_required":true,"max_branch_depth":8})
                 }
                 _ => return Err("unknown command".into()),
             })

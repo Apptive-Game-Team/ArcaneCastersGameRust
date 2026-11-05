@@ -1,5 +1,6 @@
 /target
 /tools/training/target/
+/tools/training/tests/__pycache__/
 .env
 *.env
 .idea/
