@@ -4,15 +4,14 @@ use std::rc::Rc;
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
-use crate::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
-use crate::game::domain::object::component::mob::detector::detector::{Detector, TargetFilter};
+use crate::game::domain::object::component::mob::detector::air_priority_enemy_detector::AirPriorityEnemyDetector;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
 use crate::game::domain::object::component::mob::statemachine::attacker::effect_provide_projectile_range_attack_mob::EffectProvideProjectileRangeAttackMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
-use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::GameObjectKey;
@@ -53,30 +52,13 @@ impl PrefabInitializer for VineSpiritPrefabInitializer {
             0.5,
         );
         mob.as_behavior_mob()
-            .set_detector(Rc::new(AirFirstDetector {
-                air: ClosestEnemyDetector::new(&context, TargetMask::Air.bit()),
-                ground: ClosestEnemyDetector::new(&context, TargetMask::Ground.bit()),
-            }));
+            .set_detector(Rc::new(AirPriorityEnemyDetector::new(
+                &context,
+                p.float_value(ParameterKey::AttackRange) as f64,
+            )));
         game_object.add_component_immediately(mob);
         game_object.set_element(ElementType::Nature);
         game_object.add_component_immediately(CommonEffectReceiver::new(game_object));
-    }
-}
-
-struct AirFirstDetector {
-    air: ClosestEnemyDetector,
-    ground: ClosestEnemyDetector,
-}
-
-impl Detector for AirFirstDetector {
-    fn detect_with(
-        &self,
-        self_object: &GameObject,
-        filter: TargetFilter<'_>,
-    ) -> Option<GameObjectRef> {
-        self.air
-            .detect_with(self_object, filter)
-            .or_else(|| self.ground.detect_with(self_object, filter))
     }
 }
 
@@ -84,6 +66,7 @@ impl Detector for AirFirstDetector {
 mod tests {
     use super::*;
     use crate::game::config::game_config::AERIAL_MOB_INIT_HEIGHT;
+    use crate::game::domain::object::component::mob::detector::detector::Detector;
     use crate::game::domain::object::component::test_support::{
         TestMob, context_with_parameters, detached,
     };
@@ -132,13 +115,49 @@ mod tests {
     }
 
     #[test]
-    fn selects_nearest_air_enemy_before_closer_ground_enemy() {
+    fn selects_nearest_air_enemy_in_attack_range_before_closer_ground_enemy() {
         let (context, spirit, detector) = fixture();
         enemy(&context, 1.0, false);
-        enemy(&context, 8.0, true);
-        let nearest_air = enemy(&context, 5.0, true);
+        enemy(&context, 4.0, true);
+        let nearest_air = enemy(&context, 3.0, true);
 
         assert!(Rc::ptr_eq(&detector.detect(&spirit).unwrap(), &nearest_air));
+    }
+
+    #[test]
+    fn selects_closer_ground_enemy_when_air_enemy_is_outside_attack_range() {
+        let (context, spirit, detector) = fixture();
+        enemy(&context, 8.0, true);
+        let ground = enemy(&context, 1.0, false);
+
+        assert!(Rc::ptr_eq(&detector.detect(&spirit).unwrap(), &ground));
+    }
+
+    #[test]
+    fn selects_closest_enemy_when_all_enemies_are_outside_attack_range() {
+        let (context, spirit, detector) = fixture();
+        enemy(&context, 8.0, true);
+        let ground = enemy(&context, 6.0, false);
+
+        assert!(Rc::ptr_eq(&detector.detect(&spirit).unwrap(), &ground));
+        ground.set_status(Status::Destroyed);
+        let air = enemy(&context, 5.0, true);
+
+        assert!(Rc::ptr_eq(&detector.detect(&spirit).unwrap(), &air));
+    }
+
+    #[test]
+    fn includes_source_collider_radius_in_air_priority_range() {
+        let (context, spirit, detector) = fixture();
+        enemy(&context, 1.0, false);
+        let air = enemy(&context, 4.2, true);
+
+        assert!(Rc::ptr_eq(&detector.detect(&spirit).unwrap(), &air));
+        air.set_position(Vector3::new(4.4, AERIAL_MOB_INIT_HEIGHT, 0.0));
+        assert_eq!(
+            TargetMask::of(&detector.detect(&spirit).unwrap()),
+            TargetMask::Ground.bit()
+        );
     }
 
     #[test]
@@ -168,7 +187,7 @@ mod tests {
     #[test]
     fn falls_back_to_ground_when_filter_excludes_air() {
         let (context, spirit, detector) = fixture();
-        enemy(&context, 5.0, true);
+        enemy(&context, 3.0, true);
         let ground = enemy(&context, 1.0, false);
 
         let selected = detector.detect_with(&spirit, &|candidate| {
