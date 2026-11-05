@@ -1,27 +1,23 @@
 # Agent Instructions for ArcaneCastersGameRust
 
-This repository is the Rust port of the ArcaneCasters game server
-(`Apptive-Game-Team/ArcaneCastersGame`, Java 21 + Spring Boot). The goal is a
-drop-in replacement: the lobby, the Unity client, the admin server and the
-shared Postgres database must not notice which server they talk to.
+This repository is the active Rust implementation of the ArcaneCasters in-game
+server. The former Java 21 + Spring Boot server is archived. Keep the HTTP,
+STOMP and database contracts compatible with the lobby, Unity client and admin
+server unless the task explicitly requires a cross-module contract change.
 
 The plan lives in the monorepo root at
 `.plan/general/2026-10-19-rust-game-server-migration.md`.
 
-## 1. Source of truth
+## 1. Active implementation and archived reference
 
-The Java server on its `deploy` branch is the specification. Read it, do not
-guess. A read-only checkout pinned to commit `2c191012` is at:
-
-```
-/home/yunseong/dev/arcane-casters/.worktrees/game/java-reference
-```
+The Rust source in this repository is the source of truth for current gameplay.
+Implement all in-game server changes, including bug fixes, here only. The Java
+server in the monorepo's `game/` module is a read-only historical reference for
+inherited behavior and contracts, not the specification for new gameplay. Do
+not modify or mirror changes into Java unless the user explicitly requests it.
 
 Java code lives under `src/main/java/com/wordonline/server/`, abbreviated `J/`
 below. Java tests live under `src/test/java/com/wordonline/server/`.
-
-The Java server is frozen while the port runs: it only takes bug fixes. When a
-Java bug fix lands, port it here too.
 
 ## 2. Crates
 
@@ -118,7 +114,7 @@ component and calls it, a call re-enters the caller) without a rewrite.
   `[Game Result]`, `[Session] Session created; sessionId: ...`,
   `[Watchdog] Loop stalled`.
 
-The one intended behavior difference: when a PVE match ends with the player
+A retained migration behavior: when a PVE match ends with the player
 winning, write `user_scenarios` FINISHED as soon as the result is decided,
 before the statistics save and the lobby notification. Java does it last, and
 on a slow host that left the next stage locked when the client reloaded the
