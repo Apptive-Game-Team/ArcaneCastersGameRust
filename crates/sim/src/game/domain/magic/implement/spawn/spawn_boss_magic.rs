@@ -60,14 +60,15 @@ mod tests {
     }
 
     #[test]
-    fn registers_the_thirty_java_beans() {
+    fn registers_spawn_and_legacy_magic_beans() {
         let mut registry = MagicRegistry::new();
         register(&mut registry);
 
-        assert_eq!(registry.bean_names().count(), 30);
+        assert_eq!(registry.bean_names().count(), 31);
         for bean in [
             "aqua_archer",
             "thunder_bird_swarm",
+            "stone_gargoyle",
             "earth_call",
             "tornado_strike",
         ] {

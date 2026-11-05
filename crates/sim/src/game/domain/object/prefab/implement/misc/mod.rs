@@ -21,6 +21,7 @@ pub mod player_prefab_initializer;
 pub mod rock_golem_prefab_initializer;
 pub mod rock_mage_prefab_initializer;
 pub mod sand_storm_prefab_initializer;
+pub mod stone_gargoyle_prefab_initializer;
 pub mod storm_rider_prefab_initializer;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -39,6 +40,10 @@ use std::sync::Arc;
 use crate::game::domain::object::prefab::prefab_provider::PrefabProvider;
 
 pub fn register(provider: &mut PrefabProvider) {
+    provider.register(
+        "stone_gargoyle_prefab",
+        Arc::new(stone_gargoyle_prefab_initializer::StoneGargoylePrefabInitializer),
+    );
     third::register(provider);
     provider.register(
         "wall_prefab",

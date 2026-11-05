@@ -101,6 +101,7 @@ pub enum GameObjectKey {
     StormRider,
     SpiritBomb,
     ThunderBird,
+    StoneGargoyle,
     ThunderSpirit,
     TitanFist,
     TitanRemnant,
@@ -146,7 +147,7 @@ pub enum GameObjectKey {
 }
 
 impl GameObjectKey {
-    pub const VALUES: [GameObjectKey; 140] = [
+    pub const VALUES: [GameObjectKey; 141] = [
         GameObjectKey::AquaArcher,
         GameObjectKey::BombSprite,
         GameObjectKey::BombSpriteBomb,
@@ -245,6 +246,7 @@ impl GameObjectKey {
         GameObjectKey::StormRider,
         GameObjectKey::SpiritBomb,
         GameObjectKey::ThunderBird,
+        GameObjectKey::StoneGargoyle,
         GameObjectKey::ThunderSpirit,
         GameObjectKey::TitanFist,
         GameObjectKey::TitanRemnant,
@@ -390,6 +392,7 @@ impl GameObjectKey {
             GameObjectKey::StormRider => "storm_rider",
             GameObjectKey::SpiritBomb => "spirit_bomb",
             GameObjectKey::ThunderBird => "thunder_bird",
+            GameObjectKey::StoneGargoyle => "stone_gargoyle",
             GameObjectKey::ThunderSpirit => "thunder_spirit",
             GameObjectKey::TitanFist => "titan_fist",
             GameObjectKey::TitanRemnant => "titan_remnant",
