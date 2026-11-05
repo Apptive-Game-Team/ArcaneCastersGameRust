@@ -140,6 +140,7 @@ pub enum PrefabType {
     RiverWater,
     RiverBridge,
     ArcaneInfantry,
+    ElectricSpearman,
     CraterCarrier,
     CraterShell,
     CraterExplosion,
@@ -147,7 +148,7 @@ pub enum PrefabType {
 }
 
 impl PrefabType {
-    pub const VALUES: [PrefabType; 137] = [
+    pub const VALUES: [PrefabType; 138] = [
         PrefabType::FireShot,
         PrefabType::FireExplode,
         PrefabType::FireField,
@@ -281,6 +282,7 @@ impl PrefabType {
         PrefabType::RiverWater,
         PrefabType::RiverBridge,
         PrefabType::ArcaneInfantry,
+        PrefabType::ElectricSpearman,
         PrefabType::CraterCarrier,
         PrefabType::CraterShell,
         PrefabType::CraterExplosion,
@@ -422,6 +424,7 @@ impl PrefabType {
             PrefabType::RiverWater => "river_water_prefab",
             PrefabType::RiverBridge => "river_bridge_prefab",
             PrefabType::ArcaneInfantry => "arcane_infantry_prefab",
+            PrefabType::ElectricSpearman => "electric_spearman_prefab",
             PrefabType::CraterCarrier => "crater_carrier_prefab",
             PrefabType::CraterShell => "crater_shell_prefab",
             PrefabType::CraterExplosion => "crater_explosion_prefab",
@@ -565,6 +568,7 @@ impl PrefabType {
             PrefabType::RiverWater => "RiverWater",
             PrefabType::RiverBridge => "RiverBridge",
             PrefabType::ArcaneInfantry => "ArcaneInfantry",
+            PrefabType::ElectricSpearman => "ElectricSpearman",
             PrefabType::CraterCarrier => "CraterCarrier",
             PrefabType::CraterShell => "CraterShell",
             PrefabType::CraterExplosion => "CraterExplosion",
@@ -586,8 +590,12 @@ mod tests {
 
     #[test]
     fn has_every_java_entry() {
-        assert_eq!(PrefabType::VALUES.len(), 137);
+        assert_eq!(PrefabType::VALUES.len(), 138);
         assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
+        assert_eq!(
+            PrefabType::value_of("ElectricSpearman"),
+            Some(PrefabType::ElectricSpearman)
+        );
     }
 }

@@ -64,9 +64,10 @@ mod tests {
         let mut registry = MagicRegistry::new();
         register(&mut registry);
 
-        assert_eq!(registry.bean_names().count(), 31);
+        assert_eq!(registry.bean_names().count(), 32);
         for bean in [
             "aqua_archer",
+            "electric_spearman",
             "thunder_bird_swarm",
             "stone_gargoyle",
             "earth_call",
