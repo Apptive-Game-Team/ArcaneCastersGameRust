@@ -55,6 +55,7 @@ fn first_component<T: 'static>(game_object: &GameObject) -> Option<Rc<T>> {
 
 fn electric_eligible() -> Vec<Box<dyn PrefabInitializer>> {
     vec![
+        Box::new(crate::game::domain::object::prefab::implement::misc::electric_spearman_prefab_initializer::ElectricSpearmanPrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::lightning::electric_slime_prefab_initializer::ElectricSlimePrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::lightning::zap_mouse_prefab_initializer::ZapMousePrefabInitializer),
         Box::new(crate::game::domain::object::prefab::implement::misc::lightning_tadpole_prefab_initializer::LightningTadpolePrefabInitializer),
@@ -182,6 +183,7 @@ fn every_misc_prefab_type_has_its_initializer_registered_under_the_java_bean_nam
     for prefab_type in [
         PrefabType::AquaArcher,
         PrefabType::ArcaneInfantry,
+        PrefabType::ElectricSpearman,
         PrefabType::CraterCarrier,
         PrefabType::BubbleSpirit,
         PrefabType::ChainLightning,

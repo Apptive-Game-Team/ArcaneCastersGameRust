@@ -9,6 +9,7 @@ pub mod cloud_dragon_magic;
 pub mod crater_carrier_magic;
 pub mod dimension_toad_magic;
 pub mod earth_call_magic;
+pub mod electric_spearman_magic;
 pub mod ember_spirit_swarm_magic;
 pub mod evil_ent_magic;
 pub mod fire_lord_spirit_magic;
@@ -135,6 +136,10 @@ pub fn register(registry: &mut MagicRegistry) {
     registry.register(
         "arcane_infantry",
         Arc::new(arcane_infantry_magic::ARCANE_INFANTRY_MAGIC),
+    );
+    registry.register(
+        "electric_spearman",
+        Arc::new(electric_spearman_magic::ELECTRIC_SPEARMAN_MAGIC),
     );
     registry.register(
         "crater_carrier",

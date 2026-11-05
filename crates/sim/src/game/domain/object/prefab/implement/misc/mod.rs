@@ -6,6 +6,7 @@ pub mod chain_lightning_prefab_initializer;
 pub mod chicken_commando_prefab_initializer;
 pub mod crater_carrier_prefab_initializer;
 pub mod dimension_toad_prefab_initializer;
+pub mod electric_spearman_prefab_initializer;
 pub mod fire_child_spirit_prefab_initializer;
 pub mod fire_lord_spirit_prefab_initializer;
 pub mod fire_spirit_prefab_initializer;
@@ -56,6 +57,10 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "arcane_infantry_prefab",
         Arc::new(arcane_infantry_prefab_initializer::ArcaneInfantryPrefabInitializer),
+    );
+    provider.register(
+        "electric_spearman_prefab",
+        Arc::new(electric_spearman_prefab_initializer::ElectricSpearmanPrefabInitializer),
     );
     provider.register(
         "crater_carrier_prefab",
