@@ -21,6 +21,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::{Duration, Instant};
 
 use tracing::error;
 
@@ -120,6 +121,7 @@ pub struct GameContext {
     game_timer: RefCell<GameTimer>,
     game_session_data: GameSessionData,
     frame_num: Cell<i32>,
+    card_hover_leases: RefCell<HashMap<i64, Instant>>,
     parameters: Parameters,
     physics: RefCell<Rc<dyn Physics>>,
     // Frames per second this session's loop runs at. The loop factory sets the configured default
@@ -245,6 +247,7 @@ impl GameContext {
                 game_timer: RefCell::new(game_timer),
                 game_session_data,
                 frame_num: Cell::new(0),
+                card_hover_leases: RefCell::new(HashMap::new()),
                 parameters,
                 physics: RefCell::new(physics),
                 tick_rate: Cell::new(DEFAULT_TICK_RATE),
@@ -459,6 +462,37 @@ impl GameContext {
     /// the guard across a call into an object, a component or the context.
     pub fn rng(&self) -> RefMut<'_, Box<dyn RandomGenerator>> {
         self.rng.borrow_mut()
+    }
+
+    pub fn set_card_hover(&self, user_id: i64, hovering: bool) {
+        if user_id <= 0
+            || !self.get_session_object().is_some_and(|session| {
+                session.get_session_type()
+                    == crate::game::domain::session_type::SessionType::Practice
+                    && session.get_user_side(user_id).is_some()
+            })
+        {
+            return;
+        }
+
+        let mut leases = self.card_hover_leases.borrow_mut();
+        if hovering {
+            // 포커스가 끊겨 호버 종료 메시지가 도착하지 않아도 정지를 해제한다.
+            leases.insert(user_id, Instant::now() + Duration::from_secs(2));
+        } else {
+            leases.remove(&user_id);
+        }
+    }
+
+    pub(crate) fn update_practice_pause(&self, now: Instant) -> bool {
+        let mut leases = self.card_hover_leases.borrow_mut();
+        if self.get_result_checker().check_result() {
+            leases.clear();
+        }
+        leases.retain(|_, deadline| *deadline > now);
+        let paused = !leases.is_empty();
+        self.get_game_timer().set_paused(paused);
+        paused
     }
 
     pub fn get_game_timer(&self) -> Ref<'_, GameTimer> {

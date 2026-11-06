@@ -47,7 +47,10 @@ impl FrameDataSystem {
 impl EarlyUpdateSystem for FrameDataSystem {
     fn early_update(&mut self, game_context: &GameContext) {
         let objects_info_dto = game_context.get_objects_info_dto();
-        let remaining_time = game_context.get_game_timer().get_remaining_time_seconds();
+        let timer = game_context.get_game_timer();
+        let remaining_time = timer.get_remaining_time_seconds();
+        let paused = timer.is_paused();
+        drop(timer);
         let events = game_context.drain_events::<GameEventDto>();
 
         let session_data = game_context.get_game_session_data();
@@ -82,6 +85,12 @@ impl EarlyUpdateSystem for FrameDataSystem {
             None
         };
 
+        left_frame_info_dto.practice_paused = paused;
+        right_frame_info_dto.practice_paused = paused;
+        if let Some(broadcast) = &mut self.broadcast_frame_info_dto {
+            broadcast.practice_paused = paused;
+        }
+
         let delta_time = game_context.get_delta_time();
         for (player_data, frame_info_dto) in [
             (&session_data.left_player_data, &mut left_frame_info_dto),
@@ -89,35 +98,38 @@ impl EarlyUpdateSystem for FrameDataSystem {
         ] {
             let mut player_data = player_data.borrow_mut();
             // Charge Mana
-            let mut mana_charger = player_data.mana_charger.clone();
-            mana_charger.charge_mana(&mut player_data, delta_time);
-            player_data.mana_charger = mana_charger;
+            if !paused {
+                let mut mana_charger = player_data.mana_charger.clone();
+                mana_charger.charge_mana(&mut player_data, delta_time);
+                player_data.mana_charger = mana_charger;
+            }
             // Mana
             frame_info_dto.updated_mana = player_data.mana;
         }
 
         // Draw Cards
-        for (deck, player_data, frame_info_dto) in [
-            (
-                &session_data.left_card_deck,
-                &session_data.left_player_data,
-                &mut left_frame_info_dto,
-            ),
-            (
-                &session_data.right_card_deck,
-                &session_data.right_player_data,
-                &mut right_frame_info_dto,
-            ),
-        ] {
-            if let Some(deck) = deck.borrow_mut().as_mut() {
-                deck.draw_card(
-                    &mut player_data.borrow_mut(),
-                    &mut frame_info_dto.cards,
-                    delta_time,
-                );
+        if !paused {
+            for (deck, player_data, frame_info_dto) in [
+                (
+                    &session_data.left_card_deck,
+                    &session_data.left_player_data,
+                    &mut left_frame_info_dto,
+                ),
+                (
+                    &session_data.right_card_deck,
+                    &session_data.right_player_data,
+                    &mut right_frame_info_dto,
+                ),
+            ] {
+                if let Some(deck) = deck.borrow_mut().as_mut() {
+                    deck.draw_card(
+                        &mut player_data.borrow_mut(),
+                        &mut frame_info_dto.cards,
+                        delta_time,
+                    );
+                }
             }
         }
-
         self.left_frame_info_dto = Some(left_frame_info_dto);
         self.right_frame_info_dto = Some(right_frame_info_dto);
     }

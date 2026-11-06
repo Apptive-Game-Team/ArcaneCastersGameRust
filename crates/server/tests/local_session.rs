@@ -265,6 +265,105 @@ async fn practice_session_runs_to_the_end_and_prints_its_result() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn practice_card_hover_pauses_and_resumes_over_stomp() {
+    let local = start().await;
+    shorten(&local.server, 10_000.0);
+    let response = local
+        .post(Some(TOKEN), &local.practice_request("hover", 30))
+        .await;
+    assert_eq!(response.status(), 201);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["supportsCardHoverPause"], true);
+    let url = format!("{}?token={TOKEN}", body["webSocketUrl"].as_str().unwrap());
+    let (mut socket, _) = connect_async(url).await.unwrap();
+    socket
+        .send(Message::Text(
+            format!("CONNECT\naccept-version:1.2\nAuthorization:Bearer {TOKEN}\n\n\0").into(),
+        ))
+        .await
+        .unwrap();
+
+    let mut decoder = StompDecoder::default();
+    assert_eq!(
+        next_stomp(&mut socket, &mut decoder).await.command,
+        Command::Connected
+    );
+    socket
+        .send(Message::Text(
+            "SUBSCRIBE\nid:hover\ndestination:/game/hover/frameInfos/5\n\n\0".into(),
+        ))
+        .await
+        .unwrap();
+
+    let send_hover =
+        |hovering| {
+            Message::Text(format!(
+        "SEND\ndestination:/app/game/input/hover/5\ncontent-type:application/json\n\n{}\0",
+        json!({"type": "cardHover", "hovering": hovering}),
+    ).into())
+        };
+    socket.send(send_hover(true)).await.unwrap();
+    let paused = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = next_stomp(&mut socket, &mut decoder).await;
+            let payload: Value = serde_json::from_slice(&frame.body).unwrap();
+            if payload["practicePaused"] == true {
+                break payload;
+            }
+        }
+    })
+    .await
+    .expect("pause confirmation");
+    let heartbeat = next_stomp(&mut socket, &mut decoder).await;
+    let heartbeat: Value = serde_json::from_slice(&heartbeat.body).unwrap();
+    assert_eq!(heartbeat["type"], "sync");
+    assert_eq!(heartbeat["practicePaused"], true);
+    assert_eq!(heartbeat["remainingTime"], paused["remainingTime"]);
+    assert_eq!(heartbeat["updatedMana"], paused["updatedMana"]);
+
+    socket.send(send_hover(false)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = next_stomp(&mut socket, &mut decoder).await;
+            let payload: Value = serde_json::from_slice(&frame.body).unwrap();
+            if payload["practicePaused"] != true {
+                assert!(matches!(payload["type"].as_str(), Some("frame" | "sync")));
+                break;
+            }
+        }
+    })
+    .await
+    .expect("resume confirmation");
+}
+
+async fn next_stomp(
+    socket: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    decoder: &mut StompDecoder,
+) -> ac_protocol::stomp::Frame {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let data = socket.next().await.unwrap().unwrap().into_data();
+            if let Some(frame) =
+                decoder
+                    .feed(&data)
+                    .unwrap()
+                    .into_iter()
+                    .find_map(|item| match item {
+                        Decoded::Frame(frame) => Some(frame),
+                        _ => None,
+                    })
+            {
+                return frame;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pve_session_runs_its_scenario_to_the_end() {
     let local = start().await;
     // A two second Survive scenario next to the fixture's real ones.

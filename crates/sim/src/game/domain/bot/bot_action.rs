@@ -49,6 +49,9 @@ impl BotAction {
         );
 
         action_sender.submit("botUseMagic", move |game_context: &GameContext| {
+            if game_context.update_practice_pause(std::time::Instant::now()) {
+                return;
+            }
             match game_context.service::<BotInputHandlerService>() {
                 Some(handler) => {
                     handler

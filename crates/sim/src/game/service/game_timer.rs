@@ -1,5 +1,6 @@
 //! Port of `J/game/service/GameTimer.java`.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use thiserror::Error;
@@ -33,7 +34,8 @@ pub struct NonPositiveDuration;
 pub struct GameTimer {
     clock: Rc<dyn Clock>,
     start_time: i64,
-    end_time: i64,
+    end_time: Cell<i64>,
+    paused_at: Cell<Option<i64>>,
     duration: i64,
     fever_time_duration: i64,
 }
@@ -53,14 +55,35 @@ impl GameTimer {
         Self {
             clock,
             start_time,
-            end_time: start_time + duration,
+            end_time: Cell::new(start_time + duration),
+            paused_at: Cell::new(None),
             duration,
             fever_time_duration,
         }
     }
 
     pub fn get_remaining_time_millis(&self) -> i64 {
-        self.end_time - self.clock.current_time_millis()
+        self.end_time.get()
+            - self
+                .paused_at
+                .get()
+                .unwrap_or_else(|| self.clock.current_time_millis())
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused_at.get().is_some()
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        match (self.paused_at.get(), paused) {
+            (None, true) => self.paused_at.set(Some(self.clock.current_time_millis())),
+            (Some(start), false) => {
+                let elapsed = (self.clock.current_time_millis() - start).max(0);
+                self.end_time.set(self.end_time.get() + elapsed);
+                self.paused_at.set(None);
+            }
+            _ => {}
+        }
     }
 
     /// Session initialization only; ordinary matches keep their database duration.
@@ -70,7 +93,8 @@ impl GameTimer {
         }
         self.duration = duration_millis;
         self.start_time = self.clock.current_time_millis();
-        self.end_time = self.start_time + self.duration;
+        self.end_time.set(self.start_time + self.duration);
+        self.paused_at.set(None);
         Ok(())
     }
 
@@ -98,7 +122,6 @@ impl GameTimer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     struct ManualClock(Cell<i64>);
 
@@ -106,6 +129,20 @@ mod tests {
         fn current_time_millis(&self) -> i64 {
             self.0.get()
         }
+    }
+
+    #[test]
+    fn countdown_excludes_paused_wall_time() {
+        let clock = Rc::new(ManualClock(Cell::new(1_000)));
+        let timer = GameTimer::with_durations(5_000, 1_000, clock.clone());
+        clock.0.set(2_000);
+        timer.set_paused(true);
+        clock.0.set(12_000);
+        timer.set_paused(true);
+        assert_eq!(timer.get_remaining_time_millis(), 4_000);
+        timer.set_paused(false);
+        clock.0.set(13_000);
+        assert_eq!(timer.get_remaining_time_millis(), 3_000);
     }
 
     #[test]

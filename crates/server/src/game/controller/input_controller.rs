@@ -134,6 +134,12 @@ impl InputHooks for InputController {
                     session_object.send_frame_info(user_id, FrameMessage::MagicValid(&response));
                 });
             }
+            Some("cardHover") => {
+                let hovering = input_request.hovering;
+                session_object.submit_action("cardHover", move |context: &GameContext| {
+                    context.set_card_hover(user_id, hovering);
+                });
+            }
             Some("ping") => {
                 tracing::trace!("ping arrived {user_id}");
                 session_object.ping(user_id);
