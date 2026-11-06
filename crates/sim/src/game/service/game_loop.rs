@@ -605,8 +605,6 @@ fn run_frames(body: &mut dyn GameLoopBody, handle: &GameLoopHandle) {
     let mut frame_start = Instant::now();
     let mut next_frame_start = frame_start + frame_duration;
     while !handle.is_stop_requested() {
-        game_context.increment_frame_num();
-
         // Every write to game state happens on this thread. update() runs GameActionSystem first,
         // applying the input, bot and ping actions other threads queued since the last frame, and
         // nothing else mutates game state, so no lock is taken here or anywhere below.
@@ -718,6 +716,7 @@ mod tests {
             &mut self.base
         }
         fn update(&mut self) {
+            self.base.get_game_context().increment_frame_num();
             (self.body)(&mut self.base);
         }
     }

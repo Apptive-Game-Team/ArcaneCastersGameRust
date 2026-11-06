@@ -12,6 +12,8 @@ use crate::game::dto::sync::sync_info_dto::SyncInfoDto;
 pub struct FrameInfoDto {
     pub r#type: String,
     pub remaining_time: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub practice_paused: bool,
     pub updated_mana: i32,
     pub left_player_hp: i32,
     pub right_player_hp: i32,
@@ -34,6 +36,7 @@ impl FrameInfoDto {
             r#type: "frame".to_string(),
             // Java narrows the long with a cast.
             remaining_time: remaining_time as i32,
+            practice_paused: false,
             updated_mana: 0,
             left_player_hp,
             right_player_hp,

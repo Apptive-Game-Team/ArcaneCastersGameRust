@@ -134,6 +134,7 @@ pub struct WordOnlineLoop {
     hooks: Box<dyn WordOnlineLoopHooks>,
     end_detected_frame: Option<i32>,
     game_end_handled: bool,
+    next_paused_sync: Option<std::time::Instant>,
 }
 
 impl WordOnlineLoop {
@@ -148,6 +149,7 @@ impl WordOnlineLoop {
             hooks,
             end_detected_frame: None,
             game_end_handled: false,
+            next_paused_sync: None,
         }
     }
 
@@ -350,8 +352,26 @@ impl WordOnlineLoop {
         // loop thread before any system reads or mutates the frame's game state.
         systems.game_action_system.update(&game_context);
 
+        let now = std::time::Instant::now();
+        let paused = game_context.update_practice_pause(now);
+        if paused {
+            // 정지 중에는 프레임 번호가 고정되므로 실제 시간으로 동기화 주기를 정한다.
+            if self.next_paused_sync.is_some_and(|deadline| now < deadline) {
+                return;
+            }
+            self.next_paused_sync = Some(now + std::time::Duration::from_millis(500));
+        } else {
+            self.next_paused_sync = None;
+            game_context.increment_frame_num();
+        }
+
         // Initial DTOs
         systems.frame_data_system.early_update(&game_context);
+        if paused {
+            self.base.build_snapshot();
+            systems.frame_data_system.late_update(&game_context);
+            return;
+        }
 
         systems.fever_time_system.update(&game_context);
 
@@ -542,7 +562,7 @@ mod tests {
 
     impl Fixture {
         fn update(&mut self, frame_num: i32) {
-            self.context.set_frame_num(frame_num);
+            self.context.set_frame_num(frame_num - 1);
             self.word_online_loop.update();
         }
     }
@@ -641,7 +661,7 @@ mod tests {
         let mut built = 0;
         let mut last_frame = snapshot.get_last_snapshot_frame_num();
         for frame_num in frames {
-            f.context.set_frame_num(frame_num);
+            f.context.set_frame_num(frame_num - 1);
             word_online_loop.update();
             if snapshot.get_last_snapshot_frame_num() != last_frame {
                 built += 1;
@@ -797,6 +817,62 @@ mod tests {
     }
 
     #[test]
+    fn practice_hover_freezes_frames_and_sends_a_fresh_sync() {
+        let context = GameContext::for_test();
+        let sink = Arc::new(RecordingSink::default());
+        let mut config = SessionConfig::new("hover", 5, -9);
+        config.session_type = SessionType::Practice;
+        let session = SessionObject::new(config, sink.clone());
+        let mut game_loop = WordOnlineLoop::standard(
+            GameLoop::new(
+                GameLoopHandle::new(),
+                context.clone(),
+                Rc::new(RecordingHooks::default()),
+            ),
+            Box::new(NoBotSystem),
+            Box::new(PvpLoopHooks),
+        );
+        game_loop.init(session.clone(), None);
+        game_loop.update();
+        let frame = context.get_frame_num();
+        let mana = context
+            .get_game_session_data()
+            .left_player_data
+            .borrow()
+            .mana;
+
+        session.submit_action("cardHover", |context| context.set_card_hover(5, true));
+        game_loop.update();
+        game_loop.update();
+        assert_eq!(context.get_frame_num(), frame);
+        assert_eq!(
+            context
+                .get_game_session_data()
+                .left_player_data
+                .borrow()
+                .mana,
+            mana
+        );
+        let messages = sink.sent_to("/game/hover/frameInfos/5");
+        let paused = messages.last().unwrap();
+        assert_eq!(paused["type"], "sync");
+        assert_eq!(paused["practicePaused"], true);
+
+        session.submit_action("cardHover", |context| context.set_card_hover(5, false));
+        game_loop.update();
+        assert_eq!(context.get_frame_num(), frame + 1);
+        assert!(!context.get_game_timer().is_paused());
+
+        context.set_card_hover(5, true);
+        assert!(context.update_practice_pause(std::time::Instant::now()));
+        assert!(
+            !context.update_practice_pause(
+                std::time::Instant::now() + std::time::Duration::from_secs(2)
+            )
+        );
+    }
+
+    #[test]
     fn a_full_frame_runs_with_the_production_systems() {
         let (context, _) = practice(5, -9);
         let mut word_online_loop = WordOnlineLoop::standard(
@@ -808,7 +884,6 @@ mod tests {
             Box::new(NoBotSystem),
             Box::new(PvpLoopHooks),
         );
-        context.increment_frame_num();
         word_online_loop.update();
         // the players, the wall and the terrain entered the field
         assert!(context.get_game_objects().len() >= 3);

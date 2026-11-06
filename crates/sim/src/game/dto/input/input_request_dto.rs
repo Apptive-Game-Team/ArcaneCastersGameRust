@@ -39,6 +39,12 @@ pub struct InputRequestDto {
     pub position: Option<Vector3>,
     /// The raw emote name; `Emote::from_name` validates it.
     pub emote: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub hovering: bool,
     /// pveSync: the highest script event seq the client has received, 0 when none.
     #[serde(default, deserialize_with = "null_default")]
     pub last_event_seq: i32,

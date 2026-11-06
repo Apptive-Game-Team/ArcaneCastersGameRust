@@ -49,6 +49,9 @@ impl BotAction {
         );
 
         action_sender.submit("botUseMagic", move |game_context: &GameContext| {
+            if game_context.has_active_card_hover(std::time::Instant::now()) {
+                return;
+            }
             match game_context.service::<BotInputHandlerService>() {
                 Some(handler) => {
                     handler

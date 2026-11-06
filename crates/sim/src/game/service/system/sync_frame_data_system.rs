@@ -40,7 +40,9 @@ impl EarlyUpdateSystem for SyncFrameDataSystem {
 
 impl LateUpdateSystem for SyncFrameDataSystem {
     fn late_update(&mut self, game_context: &GameContext) {
-        if !game_loop::is_sync_frame(game_context.get_frame_num(), game_context.get_tick_rate()) {
+        if !game_context.get_game_timer().is_paused()
+            && !game_loop::is_sync_frame(game_context.get_frame_num(), game_context.get_tick_rate())
+        {
             self.base.late_update(game_context);
             return;
         }
