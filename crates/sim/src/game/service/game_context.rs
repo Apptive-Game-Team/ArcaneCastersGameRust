@@ -484,6 +484,13 @@ impl GameContext {
         }
     }
 
+    pub(crate) fn has_active_card_hover(&self, now: Instant) -> bool {
+        self.card_hover_leases
+            .borrow()
+            .values()
+            .any(|deadline| *deadline > now)
+    }
+
     pub(crate) fn update_practice_pause(&self, now: Instant) -> bool {
         let mut leases = self.card_hover_leases.borrow_mut();
         if self.get_result_checker().check_result() {
