@@ -100,12 +100,14 @@ fn both_factions_clear_every_stage_with_production_combat() {
                 if step == 4 {
                     if elapsed == 0 {
                         cast(&mut battle, name, 6.0, 5.0).unwrap();
-                    } else if name.ends_with("swarm") && elapsed % 60 == 0 {
+                    } else if name == battle.starters()[1]
+                        && elapsed % 60 == 0
+                        && state.mana >= battle.parameters.get_value(name, "mana_cost") as i32
+                    {
                         cast(&mut battle, name, 5.0, 5.0).unwrap();
                     }
                 } else if step == 6 {
                     if state.wave != last_wave {
-                        last_wave = state.wave;
                         let name = battle.starters()[if state.wave == 1 {
                             2
                         } else if state.wave == 2 {
@@ -113,21 +115,32 @@ fn both_factions_clear_every_stage_with_production_combat() {
                         } else {
                             3
                         }];
-                        cast(
-                            &mut battle,
-                            name,
-                            if state.wave == 2 { 8.0 } else { 6.0 },
-                            5.0,
-                        )
-                        .unwrap();
+                        if state.mana >= battle.parameters.get_value(name, "mana_cost") as i32 {
+                            last_wave = state.wave;
+                            cast(&mut battle, name, 6.0, 5.0).unwrap();
+                        }
                     }
-                    if state.wave == 0 && elapsed % 80 == 0 {
+                    if state.wave == 0
+                        && elapsed % 80 == 0
+                        && state.mana
+                            >= battle
+                                .parameters
+                                .get_value(battle.starters()[1], "mana_cost")
+                                as i32
+                    {
                         let name = battle.starters()[1];
                         cast(&mut battle, name, 5.0, 5.0).unwrap();
                     }
-                    if state.wave == 2 && elapsed % 80 == 0 {
+                    if state.wave == 2
+                        && elapsed % 80 == 0
+                        && state.mana
+                            >= battle
+                                .parameters
+                                .get_value(battle.starters()[4], "mana_cost")
+                                as i32
+                    {
                         let name = battle.starters()[4];
-                        cast(&mut battle, name, 8.0, 5.0).unwrap();
+                        cast(&mut battle, name, 6.0, 5.0).unwrap();
                     }
                 } else if elapsed % (if step == 1 { 10 } else { 80 }) == 0
                     && state.mana >= battle.parameters.get_value(name, "mana_cost") as i32
@@ -135,7 +148,7 @@ fn both_factions_clear_every_stage_with_production_combat() {
                     let mut x = match step {
                         1 => 5.8,
                         2 => 7.0,
-                        3 => 6.0,
+                        3 | 5 => 6.0,
                         _ => 8.0,
                     };
                     let mut z = 5.0;
@@ -199,7 +212,7 @@ fn empty_shots_illegal_spells_positions_and_mana() {
     battle.stage = 3;
     battle.reset();
     assert_eq!(
-        cast(&mut battle, "towerback", 18.0, 5.0)
+        cast(&mut battle, "rock_mage", 18.0, 5.0)
             .unwrap_err()
             .message,
         "Target is out of range"

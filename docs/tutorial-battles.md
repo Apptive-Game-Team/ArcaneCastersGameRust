@@ -14,9 +14,22 @@ Java `game`의 `199ba1fb`, `1c37c3a5`, `7d42cac1`에 추가된 튜토리얼을
 - `DELETE /api/tutorial/battles/{id}`: 소유자의 전투와 객체를 정리한다.
 
 `HELL`, `NATURE` 모두 `shot → meteor → tornado → anti_air → formation → explosion → final`
-순서로 진행한다. 적 구성, 허용 마법, 골렘 피격 후 무리 해금, 마지막 세 차례의 적 무리,
-120초 제한과 재시도 조건은 Java와 같다. 전투 수치와 피해·사망·소환 처리는 production
-마법과 prefab, component, physics 시스템을 사용한다.
+순서로 진행한다. `explosion`은 호환용 식별자이며 현재는 공중 유닛 실습이다.
+실습용 마법은 역할 순서 `[슛, 근접, 원거리, 탱커, 공중]`로 구성한다.
+
+| 역할 | HELL | NATURE |
+|---|---|---|
+| 슛 | fire_shot | chain_lightning |
+| 근접 | rock_golem | electric_spearman |
+| 원거리·대공 | rock_mage | aqua_archer |
+| 탱커 | wall_golem | tree_golem |
+| 공중 | stone_gargoyle | thunder_spirit |
+
+메테오와 토네이도는 별도 체험 마법이다. 조합 실습에서는 탱커가 피격된 뒤 근접 유닛을
+허용한다. 소환 실습의 안내 지점은 플레이어 사거리 안의 `(6,0,5)`다.
+이 목록은 전투 권한에만 쓰며 로비·DB의 시작 카드 지급표나 보유 카드를 바꾸지 않는다.
+마지막 세 차례의 적 무리, 120초 제한과 재시도 조건을 유지한다. 전투 수치와
+피해·사망·소환 처리는 production 마법과 prefab, component, physics 시스템을 사용한다.
 
 ## 스레드와 시간
 
@@ -52,7 +65,9 @@ Java `game`의 `199ba1fb`, `1c37c3a5`, `7d42cac1`에 추가된 튜토리얼을
 ## 검증
 
 `tutorial_battle/tests.rs`는 Java의 `src/test/resources/tutorial-parameters.json`을
-그대로 복사한 fixture와 production 마법·prefab으로 두 세력의 전체 구간을 진행한다.
+기반의 fixture와 production 마법·prefab으로 두 세력의 전체 구간을 진행한다.
+새 실습 유닛과 돌 골렘 수치는 Database V122·V123으로 갱신했다. 마나가 충분할 때만
+시전하고 공중 소환도 유효 사거리 안에서 수행해 실제 플레이 조건으로 완료를 검증한다.
 허공 시전, 금지 마법·좌표·사거리, 마나 소모, 중복 명령, 단계 건너뛰기, 시계와 프레임,
 늦은 시전, 실패 후 재시도를 검사한다.
 
