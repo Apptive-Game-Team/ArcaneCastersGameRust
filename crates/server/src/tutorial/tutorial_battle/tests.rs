@@ -88,8 +88,14 @@ fn tick(battle: &mut TutorialBattle, clock: &Cell<Duration>) -> State {
 fn both_factions_clear_every_stage_with_production_combat() {
     for faction in ["HELL", "NATURE"] {
         let (mut battle, clock) = create(faction);
-        for (step, stage) in STAGES.iter().enumerate() {
+        let mut visited = Vec::new();
+        for (step, stage) in STAGES
+            .iter()
+            .enumerate()
+            .filter(|(step, _)| *step != if faction == "HELL" { 2 } else { 1 })
+        {
             assert_eq!(&battle.state(0).unwrap().stage, stage);
+            visited.push(*stage);
             let mut last_wave = -1;
             for elapsed in 0..2200 {
                 let state = battle.state(i32::MAX).unwrap();
@@ -188,6 +194,47 @@ fn both_factions_clear_every_stage_with_production_combat() {
                     .unwrap();
             }
         }
+        assert_eq!(visited.len(), 6);
+        assert!(!visited.contains(&if faction == "HELL" {
+            "tornado"
+        } else {
+            "meteor"
+        }));
+    }
+}
+
+#[test]
+fn faction_trial_progression_permissions_and_retry_keep_stage_identifiers() {
+    for (faction, trial, spell, forbidden) in [
+        ("HELL", 1, "meteor_shower", "tornado_strike"),
+        ("NATURE", 2, "tornado_strike", "meteor_shower"),
+    ] {
+        let (mut battle, _) = create(faction);
+        battle.status = "CLEARED";
+        let next = |battle: &mut TutorialBattle, action: &str| {
+            battle
+                .command(Command {
+                    command_id: Some(uuid::Uuid::new_v4().to_string()),
+                    revision: battle.revision,
+                    action: Some(action.into()),
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        next(&mut battle, "NEXT");
+        assert_eq!(battle.stage, trial);
+        assert_eq!(battle.allowed(), vec![spell]);
+        assert_eq!(
+            cast(&mut battle, forbidden, 7.0, 5.0).unwrap_err().status,
+            StatusCode::BAD_REQUEST
+        );
+        battle.fail();
+        next(&mut battle, "RETRY");
+        assert_eq!(battle.state(0).unwrap().stage, STAGES[trial]);
+        assert_eq!(battle.allowed(), vec![spell]);
+        battle.status = "CLEARED";
+        next(&mut battle, "NEXT");
+        assert_eq!(battle.state(0).unwrap().stage, "anti_air");
     }
 }
 

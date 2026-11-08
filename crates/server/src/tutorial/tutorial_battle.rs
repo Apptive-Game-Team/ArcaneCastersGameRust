@@ -383,7 +383,12 @@ impl TutorialBattle {
                 if self.status != "CLEARED" {
                     return Err(error(StatusCode::CONFLICT, "Step is not cleared"));
                 }
-                self.stage += 1;
+                // 단계 식별자는 유지하고 각 진영의 지원 마법 실습만 거친다.
+                self.stage = match self.stage {
+                    0 if self.faction == "NATURE" => 2,
+                    1 => 3,
+                    _ => self.stage + 1,
+                };
                 self.revision += 1;
                 self.reset();
             }
