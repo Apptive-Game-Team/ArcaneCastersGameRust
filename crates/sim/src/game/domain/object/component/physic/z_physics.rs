@@ -41,6 +41,17 @@ impl ZPhysics {
         Rc::new(Self::build(game_object, hover_y, true))
     }
 
+    /// 강하 후 복귀가 공격 주기를 늦추는 유닛은 상승속도를 별도로 지정한다.
+    pub fn with_hover_velocity(
+        game_object: &GameObject,
+        hover_y: f32,
+        floating_velocity: f32,
+    ) -> Rc<Self> {
+        let mut physics = Self::build(game_object, hover_y, true);
+        physics.floating_velocity = floating_velocity;
+        Rc::new(physics)
+    }
+
     fn build(game_object: &GameObject, hover_y: f32, is_hover: bool) -> Self {
         Self {
             base: ComponentBase::new(game_object),

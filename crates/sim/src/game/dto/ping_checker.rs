@@ -68,6 +68,10 @@ impl PingChecker {
     }
 
     /// Cancels every pending timeout so none outlives the match.
+    pub fn is_disconnected(&self, user_id: i64) -> bool {
+        self.non_ping_users.contains(&user_id)
+    }
+
     pub fn close(&mut self) {
         self.deadlines.clear();
         self.non_ping_users.clear();
@@ -99,6 +103,7 @@ mod tests {
             checker.poll_timeouts(t0 + Duration::from_secs(31)),
             vec![PingEvent::NonPing(2)]
         );
+        assert!(checker.is_disconnected(2));
         assert!(
             checker
                 .poll_timeouts(t0 + Duration::from_secs(32))
@@ -109,6 +114,7 @@ mod tests {
             Some(PingEvent::Recovered(2))
         );
         assert_eq!(checker.ping(2, t0 + Duration::from_secs(34)), None);
+        assert!(!checker.is_disconnected(2));
     }
 
     #[test]

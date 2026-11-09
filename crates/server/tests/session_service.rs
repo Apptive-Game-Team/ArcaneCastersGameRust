@@ -20,6 +20,36 @@ use support::sessions::{
 
 const ENDED: Duration = Duration::from_secs(5);
 
+#[test]
+fn surrender_input_is_recorded_with_the_losing_player() {
+    use ac_game_server::auth::domain::principal_details::PrincipalDetails;
+    use ac_game_server::game::controller::input_controller::{InputController, InputHooks};
+    let fixture = fixture();
+    fixture
+        .service
+        .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
+        .unwrap();
+    // 입력 인증은 라우터에서 검사하며 이 테스트는 참가자 검사부터 실제 종료 기록까지 실행한다.
+    let controller = InputController::new(fixture.service.clone());
+    controller
+        .handle_input(
+            "session-1",
+            1,
+            &PrincipalDetails::new(Some(1), vec![]),
+            br#"{"type":"surrender"}"#,
+        )
+        .unwrap();
+    assert!(recorded(&fixture, "record_end session-1"));
+    assert_eq!(
+        fixture.store.record_ends()[0].end_reason.as_deref(),
+        Some("SURRENDER")
+    );
+    assert_eq!(
+        fixture.store.saved_results.lock().unwrap()[0].win_user_id,
+        Some(2)
+    );
+}
+
 fn end_with_loser(fixture: &Fixture, session_id: &str, loser: Master) {
     let session_object = fixture.service.get_session_object(session_id).unwrap();
     assert!(
@@ -208,7 +238,9 @@ fn teardown_publishes_decreased_session_count_records_a_draw_and_notifies_the_lo
         .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
         .unwrap();
     let session_object = fixture.service.get_session_object("session-1").unwrap();
-    fixture.service.on_loop_terminated(&session_object, None, 1);
+    fixture
+        .service
+        .on_loop_terminated(&session_object, None, 1, None);
 
     assert_eq!(*published.lock().unwrap(), [1, 0]);
     assert!(!fixture.service.is_session_active("session-1"));
@@ -236,7 +268,7 @@ fn teardown_publishes_decreased_session_count_even_when_statistics_save_fails() 
 
     fixture
         .service
-        .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1);
+        .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1, None);
 
     assert!(fixture.service.get_session_entries().is_empty());
     assert!(recorded(&fixture, "increment_total_wins 1"));
@@ -368,7 +400,9 @@ fn reaped_session_skips_second_teardown_when_zombie_loop_later_terminates() {
 
     // The loop thread wakes, ends and runs its own teardown: nothing is recorded twice.
     assert!(wait_until(ENDED, || handle.is_terminated()));
-    fixture.service.on_loop_terminated(&session_object, None, 1);
+    fixture
+        .service
+        .on_loop_terminated(&session_object, None, 1, None);
     assert_eq!(fixture.store.saved_results.lock().unwrap().len(), 1);
     assert_eq!(fixture.lobby.notified().len(), 1);
 }
@@ -381,7 +415,9 @@ fn reap_returns_false_when_session_already_ended_normally() {
         .create_session_for_attempt(Some("attempt-1"), &pvp("session-1"))
         .unwrap();
     let session_object = fixture.service.get_session_object("session-1").unwrap();
-    fixture.service.on_loop_terminated(&session_object, None, 1);
+    fixture
+        .service
+        .on_loop_terminated(&session_object, None, 1, None);
 
     assert!(
         !fixture
@@ -424,7 +460,7 @@ fn beating_the_hospitality_bot_advances_novice_progress() {
 
     fixture
         .service
-        .on_loop_terminated(&practice, Some(Master::RightPlayer), 5);
+        .on_loop_terminated(&practice, Some(Master::RightPlayer), 5, None);
 
     assert!(recorded(&fixture, "advance_novice_progress 5"));
     assert_eq!(*fixture.store.novice_advanced.lock().unwrap(), [5]);
@@ -437,7 +473,7 @@ fn debug_sessions_are_not_recorded_and_do_not_notify_the_lobby() {
     let debug = fixture.service.create_session(&pvp("debug-1")).unwrap();
     fixture
         .service
-        .on_loop_terminated(&debug, Some(Master::RightPlayer), 1);
+        .on_loop_terminated(&debug, Some(Master::RightPlayer), 1, None);
 
     assert!(fixture.store.record_starts.lock().unwrap().is_empty());
     assert!(fixture.store.saved_results.lock().unwrap().is_empty());
@@ -463,7 +499,7 @@ fn on_loop_terminated_returns_with_the_session_removed_and_the_writes_still_queu
 
     fixture
         .service
-        .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1);
+        .on_loop_terminated(&session_object, Some(Master::RightPlayer), 1, None);
 
     assert!(fixture.service.get_session_object("session-1").is_none());
     for call in [

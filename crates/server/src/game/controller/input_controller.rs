@@ -116,11 +116,8 @@ impl InputHooks for InputController {
 
         match input_request.r#type.as_deref() {
             Some("surrender") => {
-                session_object.submit_action("surrender", move |game_context: &GameContext| {
-                    let result_checker = game_context.get_result_checker();
-                    if !result_checker.check_result() {
-                        result_checker.set_loser(side);
-                    }
+                session_object.submit_action("surrender", move |context: &GameContext| {
+                    context.get_result_checker().surrender(side);
                 });
             }
             Some("useMagic") => {
@@ -135,6 +132,12 @@ impl InputHooks for InputController {
                     };
                     let response = handler.handle_input(game_context, user_id, &magic_use);
                     session_object.send_frame_info(user_id, FrameMessage::MagicValid(&response));
+                });
+            }
+            Some("cardHover") => {
+                let hovering = input_request.hovering;
+                session_object.submit_action("cardHover", move |context: &GameContext| {
+                    context.set_card_hover(user_id, hovering);
                 });
             }
             Some("ping") => {

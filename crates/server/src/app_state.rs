@@ -44,6 +44,7 @@ pub struct AppHooks {
     pub debug: Arc<dyn DebugHooks>,
     pub playground: Arc<dyn PlaygroundHooks>,
     pub magic_preview: Arc<dyn MagicPreviewHooks>,
+    pub tutorial: Arc<dyn crate::tutorial::tutorial_controller::TutorialHooks>,
     pub input: Arc<dyn InputHooks>,
     pub health: Arc<dyn HealthHooks>,
 }
@@ -59,6 +60,7 @@ impl Default for AppHooks {
             debug: unimplemented.clone(),
             playground: unimplemented.clone(),
             magic_preview: unimplemented.clone(),
+            tutorial: unimplemented.clone(),
             input: unimplemented.clone(),
             health: unimplemented,
         }
@@ -83,6 +85,8 @@ impl DebugHooks for Unimplemented {}
 impl PlaygroundHooks for Unimplemented {}
 #[async_trait]
 impl MagicPreviewHooks for Unimplemented {}
+#[async_trait]
+impl crate::tutorial::tutorial_controller::TutorialHooks for Unimplemented {}
 impl InputHooks for Unimplemented {}
 #[async_trait]
 impl HealthHooks for Unimplemented {}

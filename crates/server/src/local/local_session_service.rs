@@ -25,6 +25,7 @@ const STOP_POLL_INTERVAL: Duration = Duration::from_millis(10);
 pub struct LocalSessionResponse {
     pub session_id: String,
     pub web_socket_url: String,
+    pub supports_card_hover_pause: bool,
 }
 
 /// Creates the one session a locally hosted server runs, from the session the lobby issued to
@@ -183,6 +184,7 @@ impl LocalSessionService {
     fn response(&self, session_id: &str) -> LocalSessionResponse {
         LocalSessionResponse {
             session_id: session_id.to_string(),
+            supports_card_hover_pause: true,
             web_socket_url: format!("ws://127.0.0.1:{}/ws", self.port.load(Ordering::Acquire)),
         }
     }

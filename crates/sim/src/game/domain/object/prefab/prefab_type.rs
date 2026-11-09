@@ -72,6 +72,7 @@ pub enum PrefabType {
     TreeGolem,
     VineSpirit,
     ThunderBird,
+    StoneGargoyle,
     CloudDragon,
     EvilEnt,
     RockMage,
@@ -139,6 +140,7 @@ pub enum PrefabType {
     RiverWater,
     RiverBridge,
     ArcaneInfantry,
+    ElectricSpearman,
     CraterCarrier,
     CraterShell,
     CraterExplosion,
@@ -146,7 +148,7 @@ pub enum PrefabType {
 }
 
 impl PrefabType {
-    pub const VALUES: [PrefabType; 136] = [
+    pub const VALUES: [PrefabType; 138] = [
         PrefabType::FireShot,
         PrefabType::FireExplode,
         PrefabType::FireField,
@@ -212,6 +214,7 @@ impl PrefabType {
         PrefabType::TreeGolem,
         PrefabType::VineSpirit,
         PrefabType::ThunderBird,
+        PrefabType::StoneGargoyle,
         PrefabType::CloudDragon,
         PrefabType::EvilEnt,
         PrefabType::RockMage,
@@ -279,6 +282,7 @@ impl PrefabType {
         PrefabType::RiverWater,
         PrefabType::RiverBridge,
         PrefabType::ArcaneInfantry,
+        PrefabType::ElectricSpearman,
         PrefabType::CraterCarrier,
         PrefabType::CraterShell,
         PrefabType::CraterExplosion,
@@ -352,6 +356,7 @@ impl PrefabType {
             PrefabType::TreeGolem => "tree_golem_prefab",
             PrefabType::VineSpirit => "vine_spirit_prefab",
             PrefabType::ThunderBird => "thunder_bird_prefab",
+            PrefabType::StoneGargoyle => "stone_gargoyle_prefab",
             PrefabType::CloudDragon => "cloud_dragon_prefab",
             PrefabType::EvilEnt => "evil_ent_prefab",
             PrefabType::RockMage => "rock_mage_prefab",
@@ -419,6 +424,7 @@ impl PrefabType {
             PrefabType::RiverWater => "river_water_prefab",
             PrefabType::RiverBridge => "river_bridge_prefab",
             PrefabType::ArcaneInfantry => "arcane_infantry_prefab",
+            PrefabType::ElectricSpearman => "electric_spearman_prefab",
             PrefabType::CraterCarrier => "crater_carrier_prefab",
             PrefabType::CraterShell => "crater_shell_prefab",
             PrefabType::CraterExplosion => "crater_explosion_prefab",
@@ -494,6 +500,7 @@ impl PrefabType {
             PrefabType::TreeGolem => "TreeGolem",
             PrefabType::VineSpirit => "VineSpirit",
             PrefabType::ThunderBird => "ThunderBird",
+            PrefabType::StoneGargoyle => "StoneGargoyle",
             PrefabType::CloudDragon => "CloudDragon",
             PrefabType::EvilEnt => "EvilEnt",
             PrefabType::RockMage => "RockMage",
@@ -561,6 +568,7 @@ impl PrefabType {
             PrefabType::RiverWater => "RiverWater",
             PrefabType::RiverBridge => "RiverBridge",
             PrefabType::ArcaneInfantry => "ArcaneInfantry",
+            PrefabType::ElectricSpearman => "ElectricSpearman",
             PrefabType::CraterCarrier => "CraterCarrier",
             PrefabType::CraterShell => "CraterShell",
             PrefabType::CraterExplosion => "CraterExplosion",
@@ -582,8 +590,12 @@ mod tests {
 
     #[test]
     fn has_every_java_entry() {
-        assert_eq!(PrefabType::VALUES.len(), 136);
+        assert_eq!(PrefabType::VALUES.len(), 138);
         assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
+        assert_eq!(
+            PrefabType::value_of("ElectricSpearman"),
+            Some(PrefabType::ElectricSpearman)
+        );
     }
 }

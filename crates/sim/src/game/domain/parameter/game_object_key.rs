@@ -101,6 +101,7 @@ pub enum GameObjectKey {
     StormRider,
     SpiritBomb,
     ThunderBird,
+    StoneGargoyle,
     ThunderSpirit,
     TitanFist,
     TitanRemnant,
@@ -141,12 +142,13 @@ pub enum GameObjectKey {
     PveCorruptedVineSpirit,
     PveCorruptedWindSpirit,
     ArcaneInfantry,
+    ElectricSpearman,
     CraterCarrier,
     CraterShell,
 }
 
 impl GameObjectKey {
-    pub const VALUES: [GameObjectKey; 140] = [
+    pub const VALUES: [GameObjectKey; 142] = [
         GameObjectKey::AquaArcher,
         GameObjectKey::BombSprite,
         GameObjectKey::BombSpriteBomb,
@@ -245,6 +247,7 @@ impl GameObjectKey {
         GameObjectKey::StormRider,
         GameObjectKey::SpiritBomb,
         GameObjectKey::ThunderBird,
+        GameObjectKey::StoneGargoyle,
         GameObjectKey::ThunderSpirit,
         GameObjectKey::TitanFist,
         GameObjectKey::TitanRemnant,
@@ -285,6 +288,7 @@ impl GameObjectKey {
         GameObjectKey::PveCorruptedVineSpirit,
         GameObjectKey::PveCorruptedWindSpirit,
         GameObjectKey::ArcaneInfantry,
+        GameObjectKey::ElectricSpearman,
         GameObjectKey::CraterCarrier,
         GameObjectKey::CraterShell,
     ];
@@ -390,6 +394,7 @@ impl GameObjectKey {
             GameObjectKey::StormRider => "storm_rider",
             GameObjectKey::SpiritBomb => "spirit_bomb",
             GameObjectKey::ThunderBird => "thunder_bird",
+            GameObjectKey::StoneGargoyle => "stone_gargoyle",
             GameObjectKey::ThunderSpirit => "thunder_spirit",
             GameObjectKey::TitanFist => "titan_fist",
             GameObjectKey::TitanRemnant => "titan_remnant",
@@ -430,6 +435,7 @@ impl GameObjectKey {
             GameObjectKey::PveCorruptedVineSpirit => "pve_corrupted_vine_spirit",
             GameObjectKey::PveCorruptedWindSpirit => "pve_corrupted_wind_spirit",
             GameObjectKey::ArcaneInfantry => "arcane_infantry",
+            GameObjectKey::ElectricSpearman => "electric_spearman",
             GameObjectKey::CraterCarrier => "crater_carrier",
             GameObjectKey::CraterShell => "crater_shell",
         }

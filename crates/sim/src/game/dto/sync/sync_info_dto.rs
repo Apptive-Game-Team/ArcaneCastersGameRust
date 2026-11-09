@@ -10,6 +10,8 @@ use crate::game::dto::frame::snapshot_response_dto::SnapshotResponseDto;
 pub struct SyncInfoDto {
     pub r#type: String,
     pub remaining_time: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub practice_paused: bool,
     pub updated_mana: i32,
     pub left_player_hp: i32,
     pub right_player_hp: i32,
@@ -31,6 +33,7 @@ impl SyncInfoDto {
         Self {
             r#type: "sync".to_string(),
             remaining_time: frame.remaining_time,
+            practice_paused: frame.practice_paused,
             updated_mana: frame.updated_mana,
             left_player_hp: frame.left_player_hp,
             right_player_hp: frame.right_player_hp,

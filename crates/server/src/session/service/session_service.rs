@@ -407,6 +407,7 @@ impl SessionService {
         session_object: &Arc<SessionObject>,
         loser: Option<Master>,
         winner_id: i64,
+        end_reason: Option<&'static str>,
     ) {
         let session_id = session_object.get_session_id();
         // The watchdog reaps stuck sessions through the same removal; whichever caller wins the
@@ -431,7 +432,7 @@ impl SessionService {
         let service = self.clone();
         let session_object = session_object.clone();
         entry.end_persistence.clone().then_run(Box::new(move || {
-            service.persist_session_end(&session_object, &entry, loser, winner_id);
+            service.persist_session_end(&session_object, &entry, loser, winner_id, end_reason);
         }));
     }
 
@@ -441,6 +442,7 @@ impl SessionService {
         entry: &SessionEntry,
         loser: Option<Master>,
         winner_id: i64,
+        end_reason: Option<&str>,
     ) {
         let session_id = session_object.get_session_id();
         let session_type = session_object.get_session_type();
@@ -467,7 +469,7 @@ impl SessionService {
             } else {
                 GameSessionStatus::Completed
             },
-            None,
+            end_reason,
             None,
             statistic_game_id,
         );
@@ -774,12 +776,18 @@ impl LoopBuilder {
         let game_context = Rc::downgrade(body.game_loop().get_game_context());
         let terminated_session = session_object.clone();
         let on_terminated = Box::new(move || {
-            let (loser, winner_id) = game_context
+            let (loser, winner_id, end_reason) = game_context
                 .upgrade()
                 .and_then(|game_context| game_context.try_get_result_checker())
-                .map(|result_checker| (result_checker.get_loser(), result_checker.get_winner_id()))
-                .unwrap_or((None, terminated_session.get_left_user_id()));
-            service.on_loop_terminated(&terminated_session, loser, winner_id);
+                .map(|result_checker| {
+                    (
+                        result_checker.get_loser(),
+                        result_checker.get_winner_id(),
+                        result_checker.get_end_reason(),
+                    )
+                })
+                .unwrap_or((None, terminated_session.get_left_user_id(), None));
+            service.on_loop_terminated(&terminated_session, loser, winner_id, end_reason);
         });
         body.init(session_object, Some(on_terminated));
         // `Box<dyn SessionLoop>` to `Box<dyn GameLoopBody>`.

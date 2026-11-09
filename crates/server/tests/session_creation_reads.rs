@@ -101,6 +101,47 @@ fn a_practice_session_carries_the_rating_and_takeover_information_of_both_sides(
 }
 
 #[test]
+fn a_practice_session_uses_the_lobby_deck_snapshot_and_keeps_the_bot_selected_deck() {
+    let store = FakeGameStore::new();
+    store.set_deck(7, vec![1, 2]);
+    store.set_deck(-1, vec![3, 4]);
+    let factory = factory(store);
+    let mut dto = session_dto(-1, SessionType::Practice);
+    dto.left_deck_card_ids = Some(vec![5; 15]);
+
+    let session = factory.create_session_object(&dto).unwrap();
+
+    assert_eq!(session.get_left_deck_card_ids(), vec![5; 15]);
+    assert_eq!(session.get_right_deck_card_ids(), vec![3, 4]);
+}
+
+#[test]
+fn a_legacy_practice_session_keeps_both_selected_decks() {
+    let store = FakeGameStore::new();
+    store.set_deck(7, vec![1, 2]);
+    store.set_deck(-1, vec![3, 4]);
+    let factory = factory(store);
+
+    let session = factory
+        .create_session_object(&session_dto(-1, SessionType::Practice))
+        .unwrap();
+
+    assert_eq!(session.get_left_deck_card_ids(), vec![1, 2]);
+    assert_eq!(session.get_right_deck_card_ids(), vec![3, 4]);
+}
+
+#[test]
+fn a_practice_session_rejects_an_invalid_snapshot_instead_of_using_the_selected_deck() {
+    let store = FakeGameStore::new();
+    store.set_deck(7, vec![1; 15]);
+    let factory = factory(store);
+    let mut dto = session_dto(-1, SessionType::Practice);
+    dto.left_deck_card_ids = Some(Vec::new());
+
+    assert!(factory.create_session_object(&dto).is_err());
+}
+
+#[test]
 fn a_pve_session_reads_no_rating() {
     let store = FakeGameStore::new();
     let factory = factory(store.clone());

@@ -6,6 +6,7 @@ pub mod chain_lightning_prefab_initializer;
 pub mod chicken_commando_prefab_initializer;
 pub mod crater_carrier_prefab_initializer;
 pub mod dimension_toad_prefab_initializer;
+pub mod electric_spearman_prefab_initializer;
 pub mod fire_child_spirit_prefab_initializer;
 pub mod fire_lord_spirit_prefab_initializer;
 pub mod fire_spirit_prefab_initializer;
@@ -21,6 +22,7 @@ pub mod player_prefab_initializer;
 pub mod rock_golem_prefab_initializer;
 pub mod rock_mage_prefab_initializer;
 pub mod sand_storm_prefab_initializer;
+pub mod stone_gargoyle_prefab_initializer;
 pub mod storm_rider_prefab_initializer;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -39,6 +41,10 @@ use std::sync::Arc;
 use crate::game::domain::object::prefab::prefab_provider::PrefabProvider;
 
 pub fn register(provider: &mut PrefabProvider) {
+    provider.register(
+        "stone_gargoyle_prefab",
+        Arc::new(stone_gargoyle_prefab_initializer::StoneGargoylePrefabInitializer),
+    );
     third::register(provider);
     provider.register(
         "wall_prefab",
@@ -51,6 +57,10 @@ pub fn register(provider: &mut PrefabProvider) {
     provider.register(
         "arcane_infantry_prefab",
         Arc::new(arcane_infantry_prefab_initializer::ArcaneInfantryPrefabInitializer),
+    );
+    provider.register(
+        "electric_spearman_prefab",
+        Arc::new(electric_spearman_prefab_initializer::ElectricSpearmanPrefabInitializer),
     );
     provider.register(
         "crater_carrier_prefab",

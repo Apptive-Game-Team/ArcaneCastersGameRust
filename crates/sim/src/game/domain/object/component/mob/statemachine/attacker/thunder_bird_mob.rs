@@ -158,7 +158,7 @@ impl State for AttackingState {
         };
         let game_object = bird.parent.game_object();
         let target_object = self.target.mob_base().game_object();
-        if target_object.is_destroyed() {
+        if !bird.parent.is_valid_target(Some(&target_object)) {
             bird.parent.set_state(bird.floating_state());
             return;
         }

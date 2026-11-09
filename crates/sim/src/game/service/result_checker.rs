@@ -24,6 +24,7 @@ pub struct ResultCheckerBase {
     session_object: Arc<SessionObject>,
     loser: Cell<Option<Master>>,
     is_end: Cell<bool>,
+    end_reason: Cell<Option<&'static str>>,
 }
 
 impl ResultCheckerBase {
@@ -32,6 +33,7 @@ impl ResultCheckerBase {
             session_object,
             loser: Cell::new(None),
             is_end: Cell::new(false),
+            end_reason: Cell::new(None),
         }
     }
 }
@@ -65,6 +67,27 @@ pub trait ResultChecker: Any {
             return;
         }
         base.loser.set(Some(loser));
+        let session = self.get_session_object();
+        let loser_id = if loser == Master::LeftPlayer {
+            session.get_left_user_id()
+        } else {
+            session.get_right_user_id()
+        };
+        if session.is_disconnected(loser_id) {
+            base.end_reason.set(Some("DISCONNECT"));
+        }
+    }
+
+    fn surrender(&self, loser: Master) {
+        if self.check_result() {
+            return;
+        }
+        self.set_loser(loser);
+        self.base().end_reason.set(Some("SURRENDER"));
+    }
+
+    fn get_end_reason(&self) -> Option<&'static str> {
+        self.base().end_reason.get()
     }
 
     fn get_winner_id(&self) -> i64 {
@@ -173,6 +196,29 @@ mod tests {
         assert_eq!(sent[0].0, "/game/s/frameInfos/2");
         assert_eq!(sent[0].1["leftPlayer"], "Lose");
         assert_eq!(sent[0].1["rightPlayer"], "Win");
+    }
+
+    #[test]
+    fn surrender_preserves_the_first_result_and_reason() {
+        let session = SessionObject::new(
+            SessionConfig::new("s", 1, 2),
+            Arc::new(RecordingSink::default()),
+        );
+        let checker = StandardResultChecker::new(session.clone());
+        checker.surrender(Master::LeftPlayer);
+        checker.surrender(Master::RightPlayer);
+        assert_eq!(checker.get_loser(), Some(Master::LeftPlayer));
+        assert_eq!(checker.get_end_reason(), Some("SURRENDER"));
+        let normal = StandardResultChecker::new(session.clone());
+        normal.set_loser(Master::RightPlayer);
+        normal.surrender(Master::LeftPlayer);
+        assert_eq!(normal.get_loser(), Some(Master::RightPlayer));
+        assert_eq!(normal.get_end_reason(), None);
+        let draw = StandardResultChecker::new(session);
+        draw.set_end();
+        draw.surrender(Master::LeftPlayer);
+        assert_eq!(draw.get_loser(), None);
+        assert_eq!(draw.get_end_reason(), None);
     }
 
     #[test]
