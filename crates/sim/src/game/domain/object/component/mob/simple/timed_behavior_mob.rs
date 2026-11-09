@@ -18,6 +18,7 @@ pub struct TimedBehaviorMob {
     attack_interval: RefCell<Stat>,
     behavior: RefCell<Option<Behavior>>,
     timer: Cell<f32>,
+    attack_ready: Cell<bool>,
 }
 
 impl TimedBehaviorMob {
@@ -35,6 +36,7 @@ impl TimedBehaviorMob {
             attack_interval: RefCell::new(Stat::new(interval)),
             behavior: RefCell::new(behavior),
             timer: Cell::new(0.0),
+            attack_ready: Cell::new(false),
         }
     }
 
@@ -44,6 +46,10 @@ impl TimedBehaviorMob {
 
     pub fn get_attack_interval(&self) -> &RefCell<Stat> {
         &self.attack_interval
+    }
+
+    pub fn ready_attack(&self) {
+        self.attack_ready.set(true);
     }
 
     /// `setBehavior`.
@@ -57,7 +63,7 @@ impl TimedBehaviorMob {
         let delta_time = self.mob.component_base().game_context().get_delta_time();
         self.timer.set(self.timer.get() + delta_time);
         let attack_interval = self.attack_interval.borrow().total();
-        if self.timer.get() >= attack_interval {
+        if self.attack_ready.get() || self.timer.get() >= attack_interval {
             // Java calls behavior.behave() and throws when it is still null.
             let behavior = self
                 .behavior
@@ -65,11 +71,12 @@ impl TimedBehaviorMob {
                 .clone()
                 .expect("timed behavior mob has no behavior");
             if behavior() {
-                self.timer.set(IntervalTimer::carry_over(
-                    self.timer.get(),
-                    attack_interval,
-                    delta_time,
-                ));
+                self.timer.set(if self.attack_ready.get() {
+                    0.0
+                } else {
+                    IntervalTimer::carry_over(self.timer.get(), attack_interval, delta_time)
+                });
+                self.attack_ready.set(false);
             }
         }
     }

@@ -34,6 +34,7 @@ pub struct Tower {
     attack_range: f32,
     detector: RefCell<Option<Rc<dyn Detector>>>,
     timer: Cell<f32>,
+    attack_ready: Cell<bool>,
 }
 
 impl Tower {
@@ -113,6 +114,7 @@ impl Tower {
             attack_range,
             detector: RefCell::new(None),
             timer: Cell::new(0.0),
+            attack_ready: Cell::new(true),
         })
     }
 
@@ -187,16 +189,17 @@ impl Component for Tower {
         let delta_time = self.game_context().get_delta_time();
         self.timer.set(self.timer.get() + delta_time);
         let attack_interval = self.attack_interval.borrow().total();
-        if self.timer.get() < attack_interval {
+        if !self.attack_ready.get() && self.timer.get() < attack_interval {
             return;
         }
 
         if self.attack() {
-            self.timer.set(IntervalTimer::carry_over(
-                self.timer.get(),
-                attack_interval,
-                delta_time,
-            ));
+            self.timer.set(if self.attack_ready.get() {
+                0.0
+            } else {
+                IntervalTimer::carry_over(self.timer.get(), attack_interval, delta_time)
+            });
+            self.attack_ready.set(false);
         }
     }
 

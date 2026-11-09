@@ -34,6 +34,134 @@ fn object_in(
     GameObject::new_detached(master, prefab_type, position, context)
 }
 
+mod attack_timing {
+    use super::*;
+
+    struct Fixture {
+        context: Rc<GameContext>,
+        _self_object: GameObjectRef,
+        target: GameObjectRef,
+        mob: Rc<BehaviorMob>,
+        attacks: Rc<Cell<usize>>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let context = GameContext::for_test();
+            context.set_delta_time(0.25);
+            let self_object = object_in(
+                &context,
+                Master::LeftPlayer,
+                PrefabType::RockSlime,
+                Vector3::ZERO,
+            );
+            let target = object_in(
+                &context,
+                Master::RightPlayer,
+                PrefabType::RockSlime,
+                Vector3::new(0.5, 0.0, 0.0),
+            );
+            target.set_status(Status::Idle);
+            target.add_collider(CircleCollider::new(&target, 0.25, false));
+            let attacks = Rc::new(Cell::new(0));
+            let counter = attacks.clone();
+            let mob = BehaviorMob::new(
+                &self_object,
+                10,
+                1.0,
+                TargetMask::Any.bit(),
+                1.0,
+                1.0,
+                Some(Rc::new(move |_| {
+                    counter.set(counter.get() + 1);
+                    true
+                })),
+            );
+            mob.take_target(target.clone());
+            mob.set_attack();
+            Self {
+                context,
+                _self_object: self_object,
+                target,
+                mob,
+                attacks,
+            }
+        }
+
+        fn tick(&self, count: usize) {
+            for _ in 0..count {
+                self.mob.update();
+            }
+        }
+    }
+
+    #[test]
+    fn first_attack_fires_immediately_and_next_attack_waits_one_interval() {
+        let fixture = Fixture::new();
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 1);
+        fixture.tick(3);
+        assert_eq!(fixture.attacks.get(), 1);
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+    }
+
+    #[test]
+    fn changing_target_does_not_reset_cooldown() {
+        let fixture = Fixture::new();
+        fixture.tick(1);
+        let next_target = object_in(
+            &fixture.context,
+            Master::RightPlayer,
+            PrefabType::RockSlime,
+            Vector3::new(0.5, 0.0, 0.0),
+        );
+        next_target.set_status(Status::Idle);
+        next_target.add_collider(CircleCollider::new(&next_target, 0.25, false));
+        fixture.mob.take_target(next_target);
+        fixture.mob.set_attack();
+        fixture.tick(3);
+        assert_eq!(fixture.attacks.get(), 1);
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+    }
+
+    #[test]
+    fn cooldown_continues_while_idle_without_banking_extra_attacks() {
+        let fixture = Fixture::new();
+        fixture.tick(1);
+        fixture.mob.set_idle();
+        fixture.tick(8);
+        fixture.mob.take_target(fixture.target.clone());
+        fixture.mob.set_attack();
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+    }
+
+    #[test]
+    fn attack_speed_change_uses_time_already_waited() {
+        let fixture = Fixture::new();
+        fixture.tick(2);
+        fixture
+            .mob
+            .get_attack_interval()
+            .borrow_mut()
+            .add_percent(-0.5);
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+    }
+
+    #[test]
+    fn destroyed_target_cannot_receive_an_immediate_attack() {
+        let fixture = Fixture::new();
+        fixture.target.destroy();
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 0);
+    }
+}
+
 mod target_validity {
     use super::*;
 

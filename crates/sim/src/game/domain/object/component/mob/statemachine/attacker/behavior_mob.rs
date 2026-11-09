@@ -94,6 +94,9 @@ pub struct BehaviorMob {
     target_radius: Cell<f32>,
     rigid_body: RefCell<Option<Rc<RigidBody>>>,
     attack_interval: RefCell<Stat>,
+    // 대상을 바꾸거나 추격해도 직전 공격의 쿨다운을 유지한다.
+    attack_timer: Cell<f32>,
+    attack_ready: Cell<bool>,
     attack_range: Cell<f32>,
     target_mask: i32,
     /// Whether engagement ignores the vertical gap to the target. A mob that dives from a hover
@@ -192,6 +195,8 @@ impl BehaviorMob {
             target_radius: Cell::new(0.0),
             rigid_body: RefCell::new(None),
             attack_interval: RefCell::new(Stat::new(attack_interval)),
+            attack_timer: Cell::new(0.0),
+            attack_ready: Cell::new(true),
             attack_range: Cell::new(attack_range),
             target_mask,
             vertical_range_ignored,
@@ -292,6 +297,27 @@ impl BehaviorMob {
 
     pub fn get_behavior(&self) -> Option<Behavior> {
         self.behavior.borrow().clone()
+    }
+
+    pub fn reset_attack_cooldown(&self) {
+        self.attack_timer.set(0.0);
+        self.attack_ready.set(false);
+    }
+
+    // 쿨다운 중에는 현재 공격 상태를 유지하도록 true를 반환한다.
+    pub fn try_attack_target(&self, target: &GameObjectRef) -> bool {
+        let attack_interval = self.attack_interval.borrow().total();
+        if !self.attack_ready.get() && self.attack_timer.get() < attack_interval {
+            return true;
+        }
+        self.attack_timer.set(if self.attack_ready.get() {
+            0.0
+        } else {
+            IntervalTimer::carry_over(self.attack_timer.get(), attack_interval, delta_time_of(self))
+        });
+        self.attack_ready.set(false);
+        let behavior = self.get_behavior().expect("behavior mob has no behavior");
+        behavior(target)
     }
 
     /// `setState(next)`, dispatched to the outermost component as Java's virtual call is.
@@ -450,6 +476,8 @@ impl BehaviorMob {
 
     /// `update()`.
     pub fn update(&self) {
+        self.attack_timer
+            .set(self.attack_timer.get() + delta_time_of(self));
         let game_object = self.game_object();
         match self.observed_master.get() {
             None => self.observed_master.set(Some(game_object.get_master())),
@@ -846,15 +874,11 @@ impl State for DirectiveMoveState {
 
 pub struct AttackState {
     owner: Weak<dyn AsBehaviorMob>,
-    timer: Cell<f32>,
 }
 
 impl AttackState {
     pub fn new(owner: Weak<dyn AsBehaviorMob>) -> Self {
-        Self {
-            owner,
-            timer: Cell::new(0.0),
-        }
+        Self { owner }
     }
 }
 
@@ -873,28 +897,17 @@ impl State for AttackState {
             mob.set_idle();
             return;
         }
-        let delta_time = delta_time_of(mob);
-        self.timer.set(self.timer.get() + delta_time);
-        let attack_interval = mob.get_attack_interval().borrow().total();
         let attack_range = mob.get_target().map_or_else(
             || mob.get_attack_range(),
             |target| owner.attack_range_for(&target),
         );
         if !mob.within_attack_range(attack_range) {
             mob.set_move();
-        } else if self.timer.get() > attack_interval {
-            self.timer.set(IntervalTimer::carry_over(
-                self.timer.get(),
-                attack_interval,
-                delta_time,
-            ));
-
+        } else {
             let Some(target) = mob.get_target() else {
                 return;
             };
-            // Java calls behavior.test(target) and throws when the behavior is still null.
-            let behavior = mob.get_behavior().expect("behavior mob has no behavior");
-            if !behavior(&target) {
+            if !mob.try_attack_target(&target) {
                 mob.set_idle();
             }
         }
