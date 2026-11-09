@@ -44,17 +44,17 @@ use super::{TutorialError, error};
 
 pub const HELL: [&str; 5] = [
     "fire_shot",
-    "ember_spirit_swarm",
-    "towerback",
     "rock_golem",
-    "magma_explosion",
+    "rock_mage",
+    "wall_golem",
+    "stone_gargoyle",
 ];
 pub const NATURE: [&str; 5] = [
     "chain_lightning",
-    "water_slime_swarm",
-    "vine_spirit",
+    "electric_spearman",
+    "aqua_archer",
     "tree_golem",
-    "water_explosion",
+    "thunder_spirit",
 ];
 pub const STAGES: [&str; 7] = [
     "shot",
@@ -62,7 +62,7 @@ pub const STAGES: [&str; 7] = [
     "tornado",
     "anti_air",
     "formation",
-    "explosion",
+    "explosion", // 기존 클라이언트와 stage 식별자를 유지한다. 현재 내용은 공중 유닛 소환 실습이다.
     "final",
 ];
 const DT: f32 = 1.0 / 20.0;
@@ -383,7 +383,12 @@ impl TutorialBattle {
                 if self.status != "CLEARED" {
                     return Err(error(StatusCode::CONFLICT, "Step is not cleared"));
                 }
-                self.stage += 1;
+                // 단계 식별자는 유지하고 각 진영의 지원 마법 실습만 거친다.
+                self.stage = match self.stage {
+                    0 if self.faction == "NATURE" => 2,
+                    1 => 3,
+                    _ => self.stage + 1,
+                };
                 self.revision += 1;
                 self.reset();
             }
@@ -522,7 +527,7 @@ impl TutorialBattle {
         };
         if self.stage == 4 && !self.formation_ready {
             let tank = if self.faction == "HELL" {
-                PrefabType::RockGolem
+                PrefabType::WallGolem
             } else {
                 PrefabType::TreeGolem
             };
