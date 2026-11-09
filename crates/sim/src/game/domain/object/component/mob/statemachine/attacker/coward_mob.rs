@@ -27,7 +27,6 @@ use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::util::combat_range;
-use crate::game::util::interval_timer::IntervalTimer;
 
 const DEFAULT_ATTACK_RANGE: f32 = 0.5;
 const PANIC_COOLDOWN: f32 = 10.0;
@@ -478,15 +477,11 @@ impl State for CowardMoveState {
 
 pub struct CowardAttackState {
     owner: Weak<dyn AsCowardMob>,
-    timer: Cell<f32>,
 }
 
 impl CowardAttackState {
     pub fn new(owner: Weak<dyn AsCowardMob>) -> Self {
-        Self {
-            owner,
-            timer: Cell::new(0.0),
-        }
+        Self { owner }
     }
 }
 
@@ -513,23 +508,10 @@ impl State for CowardAttackState {
             return;
         };
 
-        let delta_time = coward.delta_time();
-        self.timer.set(self.timer.get() + delta_time);
-        let attack_interval = mob.get_attack_interval().borrow().total();
         if !combat_range::contains(&mob.game_object(), &target, mob.get_attack_range() as f64) {
             coward.set_coward_move();
-        } else if self.timer.get() > attack_interval {
-            self.timer.set(IntervalTimer::carry_over(
-                self.timer.get(),
-                attack_interval,
-                delta_time,
-            ));
-
-            // Java calls behavior.test(target) and throws when the behavior is still null.
-            let behavior = mob.get_behavior().expect("coward mob has no behavior");
-            if !behavior(&target) {
-                coward.set_coward_idle();
-            }
+        } else if !mob.try_attack_target(&target) {
+            coward.set_coward_idle();
         }
     }
 }
