@@ -313,7 +313,11 @@ impl BehaviorMob {
         self.attack_timer.set(if self.attack_ready.get() {
             0.0
         } else {
-            IntervalTimer::carry_over(self.attack_timer.get(), attack_interval, delta_time_of(self))
+            IntervalTimer::carry_over(
+                self.attack_timer.get(),
+                attack_interval,
+                delta_time_of(self),
+            )
         });
         self.attack_ready.set(false);
         let behavior = self.get_behavior().expect("behavior mob has no behavior");
