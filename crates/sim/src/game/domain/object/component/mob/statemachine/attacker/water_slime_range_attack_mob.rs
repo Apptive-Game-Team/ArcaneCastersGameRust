@@ -135,24 +135,33 @@ mod tests {
         mob.as_behavior_mob().set_target(Some(target.clone()));
         mob.as_behavior_mob().set_attack();
 
-        context.set_delta_time(0.9);
-        mob.update();
-
-        assert!(context.drain_events::<ProjectileDto>().is_empty());
-        assert!(damageable.hits.borrow().is_empty());
-
-        context.set_delta_time(0.2);
+        context.set_delta_time(0.25);
         mob.update();
 
         assert_eq!(
             context.drain_events::<ProjectileDto>(),
             vec![water_shot(&water_slime, &target)]
         );
-        let hits = damageable.hits.borrow();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].0.get_damage(), 4);
-        assert!(hits[0].0.get_element().contains(&ElementType::Water));
+        {
+            let hits = damageable.hits.borrow();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].0.get_damage(), 4);
+            assert!(hits[0].0.get_element().contains(&ElementType::Water));
+        }
         assert_eq!(water_slime.get_status(), Status::Attack);
+
+        for _ in 0..3 {
+            mob.update();
+        }
+        assert!(context.drain_events::<ProjectileDto>().is_empty());
+        assert_eq!(damageable.hits.borrow().len(), 1);
+
+        mob.update();
+        assert_eq!(
+            context.drain_events::<ProjectileDto>(),
+            vec![water_shot(&water_slime, &target)]
+        );
+        assert_eq!(damageable.hits.borrow().len(), 2);
     }
 
     #[test]
@@ -161,7 +170,7 @@ mod tests {
         let first = water_slime_at_origin(&context);
         let second = water_slime_at_origin(&context);
         let (target, damageable) = target_with_damageable(&context);
-        context.set_delta_time(1.1);
+        context.set_delta_time(0.05);
 
         let first_mob = WaterSlimeRangeAttackMob::new(&first, 10, 1.0, 1, 4, 1.0, 6.0);
         let second_mob = WaterSlimeRangeAttackMob::new(&second, 10, 1.0, 1, 4, 1.0, 6.0);

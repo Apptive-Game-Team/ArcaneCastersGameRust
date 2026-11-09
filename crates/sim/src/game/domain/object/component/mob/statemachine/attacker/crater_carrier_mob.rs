@@ -224,8 +224,8 @@ impl State for DeploymentState {
         self.elapsed.set(self.elapsed.get() + owner.delta_time());
         if self.elapsed.get() >= owner.setup_duration {
             mob.super_set_state(Rc::new(SiegeAttackState::new(owner.this.clone())));
-            if let Some(target) = target {
-                owner.fire(&target);
+            if target.is_some_and(|target| owner.fire(&target)) {
+                mob.reset_attack_cooldown();
             }
         }
     }
@@ -436,12 +436,7 @@ mod tests {
     impl Fixture {
         fn tick(&self, count: i32) {
             for _ in 0..count {
-                self.mob
-                    .parent
-                    .state_machine()
-                    .current_state()
-                    .expect("a current state")
-                    .on_update();
+                self.mob.parent.update();
             }
         }
 

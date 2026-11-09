@@ -52,6 +52,7 @@ impl LightningTowerMob {
         Rc::new_cyclic(|this: &Weak<Self>| {
             let parent =
                 TimedBehaviorMob::build(game_object, this, max_hp, 0.0, attack_interval, None);
+            parent.ready_attack();
             let weak = this.clone();
             parent.set_behavior(Some(Rc::new(move || {
                 weak.upgrade().is_some_and(|tower| tower.attack())
