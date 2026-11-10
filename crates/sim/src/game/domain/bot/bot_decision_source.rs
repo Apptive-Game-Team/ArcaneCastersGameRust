@@ -11,6 +11,14 @@ use crate::game::dto::Master;
 /// thread, so an implementation must return quickly and never wait on the network. `None` means
 /// the bot does nothing this tick.
 pub trait BotDecisionSource: Send + Sync {
+    /// 게임 루프에서 공개 관측을 복사합니다. 네트워크 대기는 허용하지 않습니다.
+    fn observe(&self, _context: &crate::game::service::game_context::GameContext, _side: Master) {}
+
+    /// 비동기 응답이 생각 시간 동안 만료되었으면 실행하지 않습니다.
+    fn decision_is_current(&self, _decision: &InputDecision) -> bool {
+        true
+    }
+
     fn think(
         &self,
         bot_eye: &BotEye,

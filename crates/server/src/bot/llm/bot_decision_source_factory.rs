@@ -38,6 +38,7 @@ use super::{MillisClock, system_clock};
 /// one is small, bounded, and drops a request it has no room for; the bot then plays that tick
 /// with the rule brain.
 pub struct BotDecisionSourceFactory {
+    learned: Option<Arc<crate::bot::learned::runtime::Runtime>>,
     properties: LlmBotProperties,
     key_provider: Option<Arc<LlmApiKeyProvider>>,
     http_client: Arc<dyn LlmHttpClient>,
@@ -128,6 +129,7 @@ impl BotDecisionSourceFactory {
             );
         }
         Self {
+            learned: None,
             properties,
             key_provider,
             http_client,
@@ -155,6 +157,18 @@ impl BotDecisionSourceFactory {
         )
     }
 
+    pub fn with_learned(
+        mut self,
+        learned: Option<Arc<crate::bot::learned::runtime::Runtime>>,
+    ) -> Self {
+        self.learned = learned;
+        self
+    }
+
+    pub fn learned_runtime(&self) -> Option<Arc<crate::bot::learned::runtime::Runtime>> {
+        self.learned.clone()
+    }
+
     /// `rule` is the rule brain built for this persona; it is returned as is for a `RULE`
     /// persona and whenever no provider can be called, and is the fallback of an LLM source.
     pub fn create(
@@ -164,6 +178,11 @@ impl BotDecisionSourceFactory {
         counter_evaluator: Arc<dyn BotCounterScorer>,
         rule: Box<dyn BotDecisionSource>,
     ) -> Box<dyn BotDecisionSource> {
+        if let Some(learned) = &self.learned {
+            if learned.assigned(persona) {
+                return learned.wrap(persona, rule);
+            }
+        }
         let brain_type = persona.normalized_brain_type();
         if !brain_type.uses_llm() {
             return rule;
@@ -249,6 +268,9 @@ impl BotDecisionSourceFactory {
 
     /// `@PreDestroy shutdown`: stops the request pool.
     pub fn shutdown(&self) {
+        if let Some(learned) = &self.learned {
+            learned.shutdown();
+        }
         if let Some(executor) = &self.executor {
             executor.shutdown();
         }

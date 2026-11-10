@@ -326,6 +326,9 @@ impl BotAgent {
         let Some(decision) = decision else {
             return false;
         };
+        if !self.decision_source.decision_is_current(&decision) {
+            return false;
+        }
         *lock(&self.last_decision) = Some(decision.clone());
 
         debug!(

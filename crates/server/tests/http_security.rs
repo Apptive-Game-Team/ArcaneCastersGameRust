@@ -66,6 +66,25 @@ async fn korean_is_the_default_locale() {
 }
 
 #[tokio::test]
+async fn learned_bot_availability_requires_server_authority() {
+    let app = start_app(AppHooks::default(), &[]).await;
+    for token in [None, Some(player_token(7))] {
+        let (status, _, _) = call(
+            &app.router,
+            get("/api/server/learned-bots", token.as_deref()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _, _) = call(
+        &app.router,
+        get("/api/server/learned-bots", Some(&server_token())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
 async fn an_invalid_token_is_rejected_before_any_route() {
     let app = start_app(AppHooks::default(), &[]).await;
     for token in ["not-a-jwt".to_string(), expired_token()] {
