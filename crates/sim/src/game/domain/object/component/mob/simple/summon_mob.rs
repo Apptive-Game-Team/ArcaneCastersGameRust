@@ -13,6 +13,7 @@ use crate::game::domain::object::component::mob::detector::closest_enemy_detecto
 use crate::game::domain::object::component::mob::detector::detector::Detector;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -68,12 +69,14 @@ impl SummonMob {
         };
 
         let position = target.get_position();
+        let context = self.game_context();
         GameObject::new(
             game_object.get_master(),
             self.prefab_type,
             position,
-            &self.game_context(),
+            &context,
         );
+        projection::summon_release(&context, &game_object, position);
         true
     }
 }

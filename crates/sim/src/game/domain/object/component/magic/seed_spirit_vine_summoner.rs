@@ -14,6 +14,7 @@
 use std::rc::Rc;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 
@@ -63,6 +64,13 @@ impl Component for SeedSpiritVineSummoner {
                 PrefabType::Vine,
                 target.get_position(),
                 &context,
+            );
+            projection::create_projection_from_object(
+                &context,
+                &game_object,
+                target.get_position(),
+                "GrassGeneratorBloom",
+                0.5,
             );
         }
     }

@@ -9,6 +9,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -73,9 +74,11 @@ impl Spawner {
 
     fn spawn_prefabs(&self) {
         let game_object = self.game_object();
+        let context = self.game_context();
         let base_position = game_object.get_position();
         if self.spawn_count == 1 {
             GameObject::new_with_parent(&game_object, self.prefab_type);
+            projection::summon_release(&context, &game_object, base_position);
             return;
         }
 
@@ -91,8 +94,9 @@ impl Spawner {
                 game_object.get_master(),
                 self.prefab_type,
                 spawn_position,
-                &self.game_context(),
+                &context,
             );
+            projection::summon_release(&context, &game_object, spawn_position);
         }
     }
 }
@@ -273,6 +277,9 @@ mod tests {
 
     #[test]
     fn a_burst_spreads_around_the_nest_in_half_unit_steps() {
+        use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
+        use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
         let context = context();
         context.set_delta_time(1.0);
         let nest = detached(
@@ -292,5 +299,17 @@ mod tests {
             .map(|spawned| spawned.get_position().x)
             .collect();
         assert_eq!(xs, vec![4.5, 5.0, 5.5]);
+        let cues = context.drain_events::<ProjectileDto>();
+        assert_eq!(cues.len(), xs.len());
+        for (cue, x) in cues.iter().zip(xs) {
+            assert_eq!(cue.r#type, "SummonRelease");
+            assert!(
+                matches!(&cue.start, ProjectileTarget::Reference(source) if source.id == nest.get_id())
+            );
+            assert!(matches!(
+                &cue.end,
+                ProjectileTarget::Position(position) if position.x == x && position.y == 0.0 && position.z == 5.0
+            ));
+        }
     }
 }

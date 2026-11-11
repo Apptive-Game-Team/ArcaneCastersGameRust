@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
@@ -94,12 +95,10 @@ impl Component for LimitedSequenceSpawner {
         let prefab_type =
             self.prefab_types[self.spawned_count.get() as usize % self.prefab_types.len()];
         let spawn_position = self.next_spawn_position();
-        GameObject::new(
-            self.game_object().get_master(),
-            prefab_type,
-            spawn_position,
-            &self.game_context(),
-        );
+        let owner = self.game_object();
+        let context = self.game_context();
+        GameObject::new(owner.get_master(), prefab_type, spawn_position, &context);
+        projection::summon_release(&context, &owner, spawn_position);
         self.spawned_count.set(self.spawned_count.get() + 1);
     }
 }

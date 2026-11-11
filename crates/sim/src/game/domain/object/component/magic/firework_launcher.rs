@@ -6,8 +6,8 @@
 //! same left/right convention `WindPushComponent` uses (there is no facing vector on
 //! `GameObject`).
 //!
-//! A launch tick only sends a `ProjectileDto` so the client can render the flight from the tower
-//! to the impact point; the `FireworkShell` object, and the explosion its `OnStartAttacker` fires
+//! A launch tick sends the tower's `Attack` status and a `ProjectileDto` for the flight.
+//! The `FireworkShell` object, and the explosion its `OnStartAttacker` fires
 //! on start, are created only once that flight duration has passed, so the shot lands instead of
 //! teleporting. A shot still in flight is dropped without creating a shell if the tower is
 //! destroyed first, since this component is destroyed along with it.
@@ -20,6 +20,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::Status;
 
 struct InFlightShot {
     impact_position: Vector3,
@@ -95,6 +96,7 @@ impl FireworkLauncher {
             Self::PROJECTILE_TYPE,
             flight_duration,
         );
+        game_object.set_status(Status::Attack);
         self.in_flight_shots.borrow_mut().push(InFlightShot {
             impact_position,
             remaining_time: flight_duration,
@@ -169,10 +171,11 @@ mod tests {
     fn launch_tick_sends_a_projectile_but_no_shell_yet(master: Master, impact: Vector3) {
         let context = context();
         context.set_delta_time(ATTACK_INTERVAL_SEC);
-        let (_tower, launcher) = tower_for(&context, master);
+        let (tower, launcher) = tower_for(&context, master);
 
         launcher.update();
 
+        assert_eq!(tower.get_status(), Status::Attack);
         let projectiles = context.drain_events::<ProjectileDto>();
         assert_eq!(projectiles.len(), 1);
         assert_eq!(position(&projectiles[0].start), TOWER_POSITION);

@@ -9,6 +9,7 @@ use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
@@ -125,6 +126,13 @@ impl Component for OvergrowthExplosion {
         if transformed_count == 0 {
             self.summon_seed_spirits(owner);
         }
+        projection::create_projection_from_object(
+            &self.game_context(),
+            &game_object,
+            game_object.get_position(),
+            "OvergrowthRelease",
+            0.25,
+        );
         self.is_running.set(false);
         game_object.destroy();
     }

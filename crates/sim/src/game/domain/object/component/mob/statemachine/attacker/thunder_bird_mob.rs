@@ -12,6 +12,7 @@ use crate::game::domain::object::component::physic::circle_collider::CircleColli
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::Status;
 use crate::game::util::source_key::SourceKey;
 
 const ATTACKABLE_HEIGHT: i32 = 3;
@@ -141,6 +142,7 @@ impl State for AttackingState {
         self.start_pos.set(game_object.get_position());
         self.target_radius
             .set(first_circle_radius(&self.target.mob_base().game_object()));
+        game_object.set_status(Status::Attack);
     }
 
     fn on_exit(&self) {
@@ -158,6 +160,9 @@ impl State for AttackingState {
         };
         let game_object = bird.parent.game_object();
         let target_object = self.target.mob_base().game_object();
+        if game_object.get_status() == Status::Attack {
+            game_object.set_status(Status::Move);
+        }
         if !bird.parent.is_valid_target(Some(&target_object)) {
             bird.parent.set_state(bird.floating_state());
             return;
@@ -308,6 +313,7 @@ mod tests {
         mob.start();
         mob.as_behavior_mob()
             .set_state(mob.attacking_state(target_mob.clone()));
+        assert_eq!(bird.get_status(), Status::Attack);
         let position_before_update = bird.get_position();
         target_object.destroy();
 
@@ -315,5 +321,6 @@ mod tests {
 
         assert_eq!(target_mob.get_hp(), 100);
         assert_eq!(bird.get_position(), position_before_update);
+        assert_ne!(bird.get_status(), Status::Attack);
     }
 }

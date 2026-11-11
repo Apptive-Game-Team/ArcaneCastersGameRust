@@ -138,6 +138,13 @@ pub fn fire_hydro_pump(
         HYDRO_PUMP_PROJECTILE,
         HYDRO_PUMP_DURATION,
     );
+    projection::create_projection_from_object(
+        &game_context,
+        sea_serpent,
+        visual_end,
+        "SprayRelease",
+        HYDRO_PUMP_DURATION,
+    );
     sea_serpent.set_status(Status::Attack);
     true
 }
@@ -174,6 +181,7 @@ mod tests {
     use crate::game::dto::frame::projectile::position_projectile_target::PositionProjectileTarget;
     use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
     use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+    use crate::game::dto::frame::projectile::reference_projectile_target::ReferenceProjectileTarget;
     use crate::game::service::game_context::GameContext;
 
     fn enemy_at(
@@ -230,13 +238,24 @@ mod tests {
         let position = |x, y, z| ProjectileTarget::Position(PositionProjectileTarget { x, y, z });
         assert_eq!(
             context.drain_events::<ProjectileDto>(),
-            vec![ProjectileDto {
-                r#type: HYDRO_PUMP_PROJECTILE.to_string(),
-                start: position(0.0, 1.6, 0.0),
-                end: position(8.2, 0.0, 0.0),
-                duration: HYDRO_PUMP_DURATION,
-                width: 0.0,
-            }]
+            vec![
+                ProjectileDto {
+                    r#type: HYDRO_PUMP_PROJECTILE.to_string(),
+                    start: position(0.0, 1.6, 0.0),
+                    end: position(8.2, 0.0, 0.0),
+                    duration: HYDRO_PUMP_DURATION,
+                    width: 0.0,
+                },
+                ProjectileDto {
+                    r#type: "SprayRelease".to_string(),
+                    start: ProjectileTarget::Reference(ReferenceProjectileTarget {
+                        id: sea_serpent.get_id(),
+                    }),
+                    end: position(8.2, 0.0, 0.0),
+                    duration: HYDRO_PUMP_DURATION,
+                    width: 0.0,
+                }
+            ]
         );
         assert_eq!(sea_serpent.get_status(), Status::Attack);
     }

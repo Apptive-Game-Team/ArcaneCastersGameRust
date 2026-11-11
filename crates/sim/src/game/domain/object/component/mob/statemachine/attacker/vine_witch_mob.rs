@@ -14,6 +14,7 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::mob::mob::{self, Mob, MobBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob_status_hooks::FrenzyImmune;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
@@ -121,6 +122,25 @@ impl VineWitchMob {
             cast_origin,
             rage_target.get_position(),
         );
+        self.announce_pose("VineWitchFan", rage_target.get_position(), 5.0 / 12.0);
+    }
+
+    fn cast_regular_magic(&self, target: &GameObjectRef) -> bool {
+        if !self.parent.cast_magic(target) {
+            return false;
+        }
+        self.announce_pose("VineWitchCast", target.get_position(), 0.5);
+        true
+    }
+
+    fn announce_pose(&self, projection_type: &str, target: Vector3, duration: f32) {
+        projection::create_projection_from_object(
+            &self.game_context(),
+            &self.game_object(),
+            target,
+            projection_type,
+            duration,
+        );
     }
 
     fn resolve_rage_target(&self) -> Option<GameObjectRef> {
@@ -172,11 +192,11 @@ impl AsPveBossMob for VineWitchMob {
         if self.remaining_rage_cast_count.get() > 0 {
             if self.vine_fan_magic.is_none() {
                 self.remaining_rage_cast_count.set(0);
-                return self.parent.cast_magic(target);
+                return self.cast_regular_magic(target);
             }
             return true;
         }
-        self.parent.cast_magic(target)
+        self.cast_regular_magic(target)
     }
 }
 
@@ -229,6 +249,13 @@ impl Damageable for VineWitchMob {
             self.remaining_rage_cast_count.set(RAGE_WAVE_COUNT);
             // Trigger first cast immediately on next update tick.
             self.rage_cast_timer.set(RAGE_CAST_INTERVAL_SEC);
+            if self.vine_fan_magic.is_some() {
+                self.announce_pose(
+                    "VineWitchRage",
+                    self.game_object().get_position(),
+                    8.0 / 12.0,
+                );
+            }
         }
     }
 

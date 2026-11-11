@@ -108,6 +108,13 @@ fn spray(
         projectile,
         0.5,
     );
+    projection::create_projection_from_object(
+        &sprayer.get_game_context(),
+        sprayer,
+        projectile_start,
+        "SprayRelease",
+        0.5,
+    );
     let attack_info =
         AttackInfo::with_elements(damage, sprayer.element_total()).with_attacker(sprayer);
     let mobs = collided_mobs(sprayer, radius, direction);
@@ -173,3 +180,48 @@ impl AsBehaviorMob for SprayingAttacker {
 }
 
 crate::impl_behavior_mob_component!(SprayingAttacker);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::domain::object::component::test_support::{context, detached};
+    use crate::game::domain::object::prefab::prefab_type::PrefabType;
+    use crate::game::dto::Master;
+    use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
+    use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
+    #[test]
+    fn emitted_spray_keeps_its_pose_when_no_mob_is_hit() {
+        let context = context();
+        let sprayer = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::FireSpirit,
+            Vector3::ZERO,
+        );
+        let target = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::Wall,
+            Vector3::RIGHT,
+        );
+
+        assert!(!spray(
+            &sprayer,
+            &target,
+            2.0,
+            10,
+            Effect::Burn,
+            "SprayedFlame"
+        ));
+        let cues = context.drain_events::<ProjectileDto>();
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0].r#type, "SprayedFlame");
+        assert_eq!(cues[1].r#type, "SprayRelease");
+        assert_eq!(cues[1].end, cues[0].start);
+        assert_eq!(cues[1].duration, cues[0].duration);
+        assert!(
+            matches!(&cues[1].start, ProjectileTarget::Reference(source) if source.id == sprayer.get_id())
+        );
+    }
+}

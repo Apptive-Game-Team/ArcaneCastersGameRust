@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 
@@ -29,6 +30,13 @@ impl CraterSpawner {
             PrefabType::CraterEmber,
             game_object.get_position(),
             &self.game_context(),
+        );
+        projection::create_projection_from_object(
+            &self.game_context(),
+            &game_object,
+            game_object.get_position(),
+            "CraterEruption",
+            0.5,
         );
     }
 }

@@ -64,6 +64,45 @@ pub fn create_projection(
     );
 }
 
+pub fn create_projection_from_object(
+    game_context: &GameContext,
+    source: &GameObject,
+    destination: Vector3,
+    projectile_type: &str,
+    duration: f32,
+) {
+    create_projection_from_object_with_width(
+        game_context,
+        source,
+        destination,
+        projectile_type,
+        duration,
+        NO_WIDTH,
+    );
+}
+
+pub fn create_projection_from_object_with_width(
+    game_context: &GameContext,
+    source: &GameObject,
+    destination: Vector3,
+    projectile_type: &str,
+    duration: f32,
+    width: f32,
+) {
+    create_projection_targets(
+        game_context,
+        reference(source),
+        position(destination),
+        projectile_type,
+        duration,
+        width,
+    );
+}
+
+pub fn summon_release(game_context: &GameContext, source: &GameObject, destination: Vector3) {
+    create_projection_from_object(game_context, source, destination, "SummonRelease", 0.5);
+}
+
 /// `createProjection(GameObject start, GameObject end, type, duration, width)`.
 pub fn create_projection_with_width(
     game_context: &GameContext,

@@ -6,6 +6,7 @@ use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob};
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::Status;
 use crate::game::util::combat_range;
 
 pub struct SummonerMob {
@@ -70,6 +71,7 @@ impl SummonerMob {
                 summon_position,
                 &summoner.get_game_context(),
             );
+            summoner.set_status(Status::Attack);
             true
         });
         Self {
@@ -144,6 +146,7 @@ mod tests {
 
         summoner_mob.update();
 
+        assert_eq!(summoner_object.get_status(), Status::Attack);
         let created = observer.created.borrow();
         assert_eq!(created.len(), 1);
         created[0].clone()

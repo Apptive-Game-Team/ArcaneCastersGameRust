@@ -37,6 +37,7 @@ use std::rc::Rc;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::effect_provider::EffectProvider;
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -109,6 +110,13 @@ impl GrassSpread {
                 field,
                 self_destroyer,
             });
+            projection::create_projection_from_object(
+                &self.game_context(),
+                &game_object,
+                position,
+                "GrassGeneratorBloom",
+                0.5,
+            );
             return;
         }
     }

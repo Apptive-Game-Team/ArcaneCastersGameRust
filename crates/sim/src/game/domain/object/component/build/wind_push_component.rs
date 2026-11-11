@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::mob::mob::Mob;
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::physic::timed_mass_push::TimedMassPush;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::vector3::Vector3;
@@ -84,6 +85,13 @@ impl Component for WindPushComponent {
             .get_position()
             .grounded()
             .plus(self.center_offset(direction));
+        projection::create_projection_from_object(
+            &context,
+            &game_object,
+            center,
+            "WindTotemPulse",
+            PUSH_INTERVAL,
+        );
         let targets = context.get_physics().overlap_box_all(center, self.box_size);
         for target in targets {
             if Rc::ptr_eq(&target, &game_object) {

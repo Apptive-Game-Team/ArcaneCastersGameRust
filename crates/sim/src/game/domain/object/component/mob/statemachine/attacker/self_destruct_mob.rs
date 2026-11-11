@@ -9,6 +9,7 @@ use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::mob::detector::target_relation;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob::statemachine::state_machine_mob::State;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::collidable::Collidable;
@@ -18,6 +19,8 @@ use crate::game::domain::object::vector3::Vector3;
 use crate::game::util::source_key::SourceKey;
 
 const ATTACK_THRESHOLD: f32 = 0.3;
+const BURST_PROJECTION: &str = "WindSpiritBurst";
+const BURST_DURATION: f32 = 0.5;
 
 pub struct SelfDestructMob {
     parent: BehaviorMob,
@@ -158,6 +161,14 @@ impl SelfDestructMob {
         }
         self.is_exploded.set(true);
         let game_object = self.parent.game_object();
+        let position = game_object.get_position();
+        projection::create_projection_from_object(
+            &game_object.get_game_context(),
+            &game_object,
+            position,
+            BURST_PROJECTION,
+            BURST_DURATION,
+        );
         let attack_info = AttackInfo::with_elements(self.damage, game_object.element_total())
             .with_attacker(&game_object);
         let targets = game_object
@@ -434,6 +445,9 @@ mod tests {
 
     #[test]
     fn explodes_when_altitude_drops_to_configured_threshold() {
+        use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
+        use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
         let (context, physics) = context_with_physics();
 
         let wind_spirit = detached(
@@ -465,11 +479,24 @@ mod tests {
 
         assert!(!wind_spirit.is_destroyed());
         assert_eq!(damage_of(&enemy), 0);
+        assert!(context.drain_events::<ProjectileDto>().is_empty());
 
         wind_spirit.set_position(Vector3::new(0.0, 1.0, 0.0));
         wind_spirit_mob.update();
 
         assert!(wind_spirit.is_destroyed());
         assert_eq!(damage_of(&enemy), 7);
+        let bursts = context.drain_events::<ProjectileDto>();
+        assert_eq!(bursts.len(), 1);
+        assert_eq!(bursts[0].r#type, BURST_PROJECTION);
+        assert_eq!(bursts[0].duration, BURST_DURATION);
+        assert!(matches!(
+            &bursts[0].start,
+            ProjectileTarget::Reference(source) if source.id == wind_spirit.get_id()
+        ));
+        assert!(matches!(
+            &bursts[0].end,
+            ProjectileTarget::Position(position) if position.y == 1.0
+        ));
     }
 }

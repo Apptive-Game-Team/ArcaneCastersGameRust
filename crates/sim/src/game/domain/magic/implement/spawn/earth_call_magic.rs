@@ -5,6 +5,7 @@
 
 use crate::game::domain::magic::magic::Magic;
 use crate::game::domain::object::component::effect::rock_remnant_size::RockRemnantSize;
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
@@ -33,6 +34,13 @@ impl Magic for EarthCallMagic {
             let size = RockRemnantSize::from_prefab(remnant.get_type())
                 .expect("filtered to remnant prefabs above");
             let summon_position = remnant.get_position();
+            projection::create_projection_from_object(
+                game_context,
+                &remnant,
+                summon_position,
+                "RockRemnantConsumed",
+                0.0,
+            );
             remnant.destroy();
             GameObject::new(
                 master,

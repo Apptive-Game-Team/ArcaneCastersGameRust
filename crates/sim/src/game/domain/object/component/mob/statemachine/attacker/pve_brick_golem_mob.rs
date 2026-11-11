@@ -31,6 +31,9 @@ use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::pve::pve_objective_target::PveObjectiveTarget;
+use crate::game::dto::frame::projectile::position_projectile_target::PositionProjectileTarget;
+use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+use crate::game::dto::frame::projectile::reference_projectile_target::ReferenceProjectileTarget;
 use crate::game::dto::{Effect, Status};
 use crate::game::util::combat_range;
 use crate::game::util::interval_timer::IntervalTimer;
@@ -40,6 +43,7 @@ const STATIONARY_SPEED: f32 = 0.0;
 pub const SLAM_WARNING_PROJECTILE: &str = "BrickGolemSlamWarning";
 pub const SLAM_PROJECTILE: &str = "BrickGolemSlam";
 pub const SWEEP_PROJECTILE: &str = "BrickGolemSweep";
+const SWEEP_POSE: &str = "BrickGolemSweepPose";
 
 pub const SLAM_WARNING_DURATION: f32 = 1.0;
 pub const SLAM_DURATION: f32 = 0.3;
@@ -185,12 +189,19 @@ impl PveBrickGolemMob {
 
     fn start_slam(&self, slam_target: &GameObject) {
         let spot = slam_target.get_position().grounded();
-        projection::create_projection_between_positions(
+        projection::create_projection_targets(
             &self.game_context_rc(),
-            spot,
-            spot,
+            ProjectileTarget::Reference(ReferenceProjectileTarget {
+                id: self.game_object().get_id(),
+            }),
+            ProjectileTarget::Position(PositionProjectileTarget {
+                x: spot.x,
+                y: spot.y,
+                z: spot.z,
+            }),
             SLAM_WARNING_PROJECTILE,
             SLAM_WARNING_DURATION,
+            projection::NO_WIDTH,
         );
         self.game_object().set_status(Status::Attack);
         self.pending_slams.borrow_mut().push(PendingSlam {
@@ -256,6 +267,13 @@ impl PveBrickGolemMob {
             game_object.get_position(),
             end,
             SWEEP_PROJECTILE,
+            SWEEP_DURATION,
+        );
+        projection::create_projection_from_object(
+            &self.game_context_rc(),
+            &game_object,
+            end,
+            SWEEP_POSE,
             SWEEP_DURATION,
         );
         game_object.set_status(Status::Attack);
@@ -561,7 +579,10 @@ mod tests {
 
         let warning = f.projectile("BrickGolemSlamWarning");
         assert_eq!(warning.duration, 1.0);
-        assert_eq!(x_of(&warning.start), 4.0);
+        assert!(
+            matches!(&warning.start, ProjectileTarget::Reference(source) if source.id == golem.game_object().get_id())
+        );
+        assert_eq!(x_of(&warning.end), 4.0);
         assert_eq!(z_of(&warning.end), 5.0);
         assert_eq!(golem.game_object().get_status(), Status::Attack);
         assert_eq!(hp(&target), 1000);
@@ -605,6 +626,13 @@ mod tests {
         let sweep = f.projectile("BrickGolemSweep");
         assert_eq!(sweep.duration, 0.4);
         assert_eq!(x_of(&sweep.end), GOLEM_POSITION.x - SUB_ATTACK_RANGE);
+        let pose = f.projectile(SWEEP_POSE);
+        assert!(matches!(
+            pose.start,
+            ProjectileTarget::Reference(source) if source.id == golem.game_object().get_id()
+        ));
+        assert_eq!(pose.duration, sweep.duration);
+        assert_eq!(x_of(&pose.end), x_of(&sweep.end));
         assert_eq!(hp(&near), 1000 - SUB_DAMAGE);
         assert_eq!(*receiver.effect.borrow(), Some(Effect::Knockback));
         assert!(receiver.direction.get().x < 0.0);

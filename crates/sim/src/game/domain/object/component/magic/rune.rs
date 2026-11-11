@@ -6,6 +6,7 @@ use super::mob_damageables;
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
@@ -32,6 +33,14 @@ impl Rune {
                 rune_parameters.int_value(ParameterKey::Damage),
             )
         };
+        projection::create_projection_from_object_with_width(
+            &context,
+            &game_object,
+            game_object.get_position(),
+            &format!("{}Burst", game_object.get_type().name()),
+            0.42,
+            radius * 2.0,
+        );
         let attack_info = AttackInfo::with_elements(damage, game_object.element_total())
             .with_attacker(&game_object);
         for target in context
@@ -71,6 +80,8 @@ mod tests {
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::object::vector3::Vector3;
     use crate::game::dto::Master;
+    use crate::game::dto::frame::projectile::projectile_dto::ProjectileDto;
+    use crate::game::dto::frame::projectile::projectile_target::ProjectileTarget;
 
     #[test]
     fn damages_every_mob_in_range_once_and_disappears() {
@@ -103,5 +114,15 @@ mod tests {
 
         assert_eq!(mob.get_hp(), 13);
         assert!(rune_object.is_destroyed());
+        let cues = context.drain_events::<ProjectileDto>();
+        assert_eq!(cues.len(), 1);
+        let cue = &cues[0];
+        assert_eq!(cue.r#type, "FireRuneBurst");
+        assert_eq!(cue.width, 4.0);
+        assert!(
+            matches!(&cue.start, ProjectileTarget::Reference(source) if source.id == rune_object.get_id())
+        );
+        assert!(matches!(&cue.end, ProjectileTarget::Position(position)
+                if position.x == 0.0 && position.y == 0.0 && position.z == 0.0));
     }
 }

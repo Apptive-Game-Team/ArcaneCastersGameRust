@@ -161,6 +161,9 @@ impl VineFan for RecordingFan {
 
 #[test]
 fn a_vine_witch_starts_its_rage_fans_when_it_drops_to_half_hp() {
+    use ac_sim::game::dto::frame::projectile::projectile_dto::ProjectileDto;
+    use ac_sim::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
     let context = GameContext::for_test();
     context.set_delta_time(0.05);
     let witch_object = object(
@@ -195,6 +198,7 @@ fn a_vine_witch_starts_its_rage_fans_when_it_drops_to_half_hp() {
     assert_eq!(witch.get_hp(), 60);
     witch.update();
     assert_eq!(fan.count.get(), 0, "above half hp");
+    assert!(context.drain_events::<ProjectileDto>().is_empty());
 
     witch.on_damaged(AttackInfo::new(10, ElementType::None));
     assert_eq!(witch.get_hp(), 50);
@@ -205,6 +209,25 @@ fn a_vine_witch_starts_its_rage_fans_when_it_drops_to_half_hp() {
         fan.casts.borrow()[0],
         (Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0))
     );
+    let cues = context.drain_events::<ProjectileDto>();
+    assert_eq!(
+        cues.iter()
+            .map(|cue| cue.r#type.as_str())
+            .collect::<Vec<_>>(),
+        vec!["VineWitchRage", "VineWitchFan"]
+    );
+    assert!(
+        matches!(&cues[1].start, ProjectileTarget::Reference(source) if source.id == witch_object.get_id())
+    );
+    assert!(matches!(&cues[1].end, ProjectileTarget::Position(position) if position.x == 2.0));
     // while fans remain, the behavior reports a cast without casting a magic
     assert!(witch.cast_magic_virtual(&victim));
+
+    for _ in 0..36 {
+        witch.update();
+    }
+    assert_eq!(fan.count.get(), 4);
+    let cues = context.drain_events::<ProjectileDto>();
+    assert_eq!(cues.len(), 3);
+    assert!(cues.iter().all(|cue| cue.r#type == "VineWitchFan"));
 }

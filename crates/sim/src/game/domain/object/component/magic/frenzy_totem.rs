@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
+use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::dto::{Effect, Status};
@@ -42,6 +43,14 @@ impl FrenzyTotem {
         self.triggered.set(true);
         let game_object = self.game_object();
         game_object.set_status(Status::Attack);
+        projection::create_projection_from_object_with_width(
+            &self.game_context(),
+            &game_object,
+            game_object.get_position().grounded(),
+            "FrenzyTotemBurst",
+            0.42,
+            self.attack_range * 2.0,
+        );
         for target in self
             .game_context()
             .get_game_session_data()
