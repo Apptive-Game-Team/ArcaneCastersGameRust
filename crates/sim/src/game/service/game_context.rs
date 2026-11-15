@@ -630,10 +630,18 @@ impl GameContext {
     /// missing parameter row, a bad prefab) must not end the whole match: drop that object, tell
     /// the client nothing about it, and go on.
     pub fn create_game_object(&self, game_object: &GameObjectRef) {
+        self.create_game_object_with_start(game_object, |object| object.start());
+    }
+
+    pub(crate) fn create_game_object_with_start(
+        &self,
+        game_object: &GameObjectRef,
+        start: impl FnOnce(&GameObjectRef),
+    ) {
         self.hooks().before_create_game_object(self);
         self.add_game_object(game_object.clone());
         let started = catch_unwind(AssertUnwindSafe(|| {
-            game_object.start();
+            start(game_object);
             self.initialize_created_object(game_object);
         }));
         if let Err(payload) = started {

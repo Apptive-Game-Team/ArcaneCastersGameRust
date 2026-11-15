@@ -3,6 +3,7 @@
 use crate::game::domain::magic::magic::Magic;
 use crate::game::domain::object::component::effect::rock_remnant_size::RockRemnantSize;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::object::prefab::implement::explode::rock_explode_prefab_initializer::RockExplodePrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::parameter::{GameObjectKey, ParameterKey};
@@ -32,12 +33,21 @@ impl Magic for RockBlastMagic {
             let explosion_position = remnant.get_position();
             let remnant_master = remnant.get_master();
             remnant.destroy();
-            GameObject::new(
-                master,
-                PrefabType::RockExplode,
-                explosion_position,
-                game_context,
-            );
+            match size {
+                RockRemnantSize::Small => GameObject::new(
+                    master,
+                    PrefabType::RockExplode,
+                    explosion_position,
+                    game_context,
+                ),
+                RockRemnantSize::Medium => GameObject::new_with_prefab_initializer(
+                    master,
+                    PrefabType::RockExplode,
+                    explosion_position,
+                    game_context,
+                    RockExplodePrefabInitializer::initialize_medium_blast,
+                ),
+            };
             if let Some(prefab_type) = size.blast_remainder_prefab() {
                 GameObject::new(
                     remnant_master,
@@ -55,6 +65,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::game::domain::object::component::magic::explode::Explode;
     use crate::game::domain::object::component::test_support::{
         FixedPhysics, RecordingObserver, detached,
     };
@@ -64,10 +75,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    /// `rock_explode` comes from Java's `component_prefab_parameters.sql`, so the explosion the
-    /// blast creates initializes with its real values. `rock_blast` has no fixture row (Java
-    /// mocks it).
-    fn context() -> Rc<GameContext> {
+    /// Java fixture의 기존 피해량에 이번 마이그레이션의 크기별 반경을 적용한다.
+    fn context(medium_blast_radius: Option<f64>) -> Rc<GameContext> {
         let reference = std::env::var("AC_JAVA_REFERENCE").unwrap_or_else(|_| {
             "/home/yunseong/dev/arcane-casters/.worktrees/game/java-reference".into()
         });
@@ -79,11 +88,14 @@ mod tests {
                 source.load_fixture_sql(&sql).expect("fixture parses");
             }
             Err(_) => {
-                source.insert("rock_explode", "radius", 3.0);
                 source.insert("rock_explode", "damage", 20.0);
             }
         }
+        source.insert("rock_explode", "radius", 1.5);
         source.insert("rock_blast", "radius", 3.0);
+        if let Some(radius) = medium_blast_radius {
+            source.insert("rock_explode", "medium_blast_radius", radius);
+        }
         // The small remnant a medium remnant leaves behind is a mini rock; Java mocked its
         // initializer, the port runs the real one, so it needs rows.
         for (parameter, value) in [
@@ -110,8 +122,17 @@ mod tests {
 
     // J/.../magic/implement/explode/RockBlastMagicTest.java
     #[test]
-    fn consumes_every_remnant_and_leaves_small_remnant_after_medium_remnant_explodes() {
-        let context = context();
+    fn consumes_every_remnant_and_uses_the_radius_for_each_size() {
+        assert_blast_radii(Some(2.0));
+    }
+
+    #[test]
+    fn uses_the_base_radius_until_the_medium_parameter_is_available() {
+        assert_blast_radii(None);
+    }
+
+    fn assert_blast_radii(medium_blast_radius: Option<f64>) {
+        let context = context(medium_blast_radius);
         let observer = Rc::new(RecordingObserver::default());
         context.set_observer(Some(observer.clone()));
 
@@ -151,6 +172,20 @@ mod tests {
             positions,
             vec![Vector3::new(2.0, 0.0, 3.0), Vector3::new(4.0, 0.0, 5.0)]
         );
+        let base_radius = context
+            .get_parameters()
+            .object(GameObjectKey::RockExplode)
+            .float_value(ParameterKey::Radius);
+        for (explosion, radius) in explosions.into_iter().zip([
+            base_radius,
+            medium_blast_radius.map_or(base_radius, |r| r as f32),
+        ]) {
+            assert_eq!(
+                explosion.get_component::<Explode>().unwrap().get_radius(),
+                radius
+            );
+            assert_eq!(explosion.first_circle_radius(true), Some(radius));
+        }
         let remainders: Vec<_> = created
             .iter()
             .filter(|object| object.get_type() == PrefabType::RockRemnant)
