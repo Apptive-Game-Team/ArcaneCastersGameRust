@@ -25,6 +25,7 @@
 - 전체 `cargo test`의 기존 실패 2개: `bot::llm::llm_http_client::tests::a_closed_port_is_an_io_failure`, `session::util::instant_format::tests::matches_java_instant_to_string`. 수정 전 `f0be9c1` worktree에서도 같은 실패를 재현했다. 각각 닫힌 포트의 Timeout/ConnectException 분류와 Windows 시간 정밀도 차이다.
 - archived Java SQL fixture를 실제 경로로 지정한 `parameter_fixture` 테스트 통과. Java 코드는 수정하지 않았다.
 - Unity 2022.3.34f1에서 로그인 없는 Play Mode, 실제 prefab 표시, 전장 클릭 시전, 마나 표시, 서버 일시정지, 수정안 재시작, 기록 저장·재생 검증 통과.
+- 일반 `BuildScript.BuildWebGL`, 개발 `BuildScript.BuildDevWebGL` 모두 성공했다. 두 빌드의 dependency·packed asset guard가 Editor 전용 테스트 기능의 player 유입을 검사했다.
 - `graphify update .`는 root에서 시도했으나 실행 파일이 설치되어 있지 않아 실행하지 못했다.
 
 ## 후보와 사전 평가 질문
