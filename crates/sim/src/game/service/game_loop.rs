@@ -650,7 +650,7 @@ fn finalize_after_failure(
         return;
     }
     let finalized = catch_unwind(AssertUnwindSafe(|| {
-        game_context.get_result_checker().set_end();
+        game_context.get_result_checker().end_after_failure();
         body.handle_game_end();
     }));
     if let Err(payload) = finalized {
@@ -877,6 +877,25 @@ mod tests {
         assert_eq!(sink.count_of_type("result"), 2);
         assert_eq!(hooks.marked_online(), [1, 2]);
         assert_eq!(hooks.rated_matches().len(), 1);
+        assert_eq!(
+            body.base.game_context.get_result_checker().get_end_reason(),
+            Some("LOOP_FAILURE")
+        );
+    }
+
+    #[test]
+    fn keeps_a_decided_result_when_a_later_update_panics() {
+        let mut body = failing_loop(
+            Rc::new(RecordingHooks::default()),
+            Arc::new(RecordingSink::default()),
+            |game_loop| game_loop.game_context.set_loser(Master::RightPlayer),
+        );
+
+        run_loop(&mut body);
+
+        let checker = body.base.game_context.get_result_checker();
+        assert_eq!(checker.get_loser(), Some(Master::RightPlayer));
+        assert_eq!(checker.get_end_reason(), None);
     }
 
     #[test]

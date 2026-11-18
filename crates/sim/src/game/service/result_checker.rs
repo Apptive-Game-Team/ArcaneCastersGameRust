@@ -59,6 +59,14 @@ pub trait ResultChecker: Any {
         self.base().is_end.set(true);
     }
 
+    fn end_after_failure(&self) {
+        // 이미 결정된 승패와 항복 사유는 종료 처리 중 오류가 나도 보존한다.
+        if !self.check_result() {
+            self.base().end_reason.set(Some("LOOP_FAILURE"));
+            self.set_end();
+        }
+    }
+
     /// Ends the match; the first loser named stays the loser.
     fn set_loser(&self, loser: Master) {
         let base = self.base();
