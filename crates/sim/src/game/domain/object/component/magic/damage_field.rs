@@ -1,0 +1,239 @@
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::{Rc, Weak};
+
+use crate::component_interfaces;
+use crate::game::domain::attack_info::AttackInfo;
+use crate::game::domain::debug::gizmo_category::GizmoCategory;
+use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::gauge_component::GaugeComponent;
+use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
+use crate::game::domain::object::game_object::GameObject;
+use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::Status;
+use crate::game::dto::frame::gauge_category::GaugeCategory;
+use crate::game::dto::frame::gauge_dto::GaugeDto;
+use crate::game::util::source_key::SourceKey;
+
+pub struct DamageField {
+    base: ComponentBase,
+    radius: f32,
+    damage_per_second: i32,
+    duration: f32,
+    slow_percent: f32,
+    friendly_fire: bool,
+    elapsed: Cell<f64>,
+    targets: RefCell<BTreeMap<i32, (Weak<GameObject>, f64)>>,
+}
+
+impl DamageField {
+    pub fn new(
+        object: &GameObject,
+        radius: f32,
+        damage_per_second: i32,
+        duration: f32,
+        slow_percent: f32,
+        friendly_fire: bool,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            base: ComponentBase::new(object),
+            radius,
+            damage_per_second,
+            duration,
+            slow_percent,
+            friendly_fire,
+            elapsed: Cell::new(0.0),
+            targets: RefCell::new(BTreeMap::new()),
+        })
+    }
+
+    fn clear_slow(&self, target: &GameObject) {
+        if let Some(speed) = target.get_component::<dyn SpeedHolder>() {
+            speed
+                .get_speed()
+                .borrow_mut()
+                .remove_multiplier(SourceKey::of(self));
+        }
+    }
+
+    fn clear_targets(&self) {
+        let targets = std::mem::take(&mut *self.targets.borrow_mut());
+        for (_, (target, _)) in targets {
+            if let Some(target) = target.upgrade() {
+                self.clear_slow(&target);
+            }
+        }
+    }
+}
+
+impl GaugeComponent for DamageField {
+    fn get_gauge(&self) -> GaugeDto {
+        GaugeDto {
+            value: (self.duration as f64 - self.elapsed.get()).max(0.0) as f32,
+            max_value: self.duration,
+            category: GaugeCategory::Ttl,
+        }
+    }
+}
+
+impl Component for DamageField {
+    fn base(&self) -> &ComponentBase {
+        &self.base
+    }
+
+    fn start(&self) {
+        self.game_object()
+            .draw_circle(Vector3::ZERO, self.radius, GizmoCategory::AreaOfEffect);
+    }
+
+    fn update(&self) {
+        let object = self.game_object();
+        if self.elapsed.get() >= self.duration as f64 {
+            return;
+        }
+        let dt = (self.game_context().get_delta_time() as f64)
+            .min((self.duration as f64 - self.elapsed.get()).max(0.0));
+        let mut previous = std::mem::take(&mut *self.targets.borrow_mut());
+        let mut current = BTreeMap::new();
+        for target in self
+            .game_context()
+            .overlap_sphere_all_of(&object, self.radius)
+        {
+            if Rc::ptr_eq(&target, &object)
+                || target.is_destroyed()
+                || target.is_dying()
+                || (!self.friendly_fire && target.get_master() == object.get_master())
+            {
+                continue;
+            }
+            let damageables = target.get_components::<dyn Damageable>();
+            if damageables.is_empty() {
+                continue;
+            }
+            let remainder = previous
+                .remove(&target.get_id())
+                .map_or(0.0, |(_, amount)| amount);
+            // 1초 단위로 타격한다. 작은 피해를 매 프레임 보내면 원소 상성의 정수 반올림이 누적된다.
+            let amount = remainder + self.damage_per_second as f64 * dt;
+            let tick_damage = self.damage_per_second.max(1);
+            let damage = ((amount + 0.00001) / tick_damage as f64).floor() as i32 * tick_damage;
+            if self.slow_percent > 0.0 {
+                if let Some(speed) = target.get_component::<dyn SpeedHolder>() {
+                    speed
+                        .get_speed()
+                        .borrow_mut()
+                        .set_multiplier(SourceKey::of(self), 1.0 - self.slow_percent);
+                }
+            }
+            current.insert(
+                target.get_id(),
+                (Rc::downgrade(&target), (amount - damage as f64).max(0.0)),
+            );
+            if damage > 0 {
+                target.set_status(Status::Damaged);
+                let attack = AttackInfo::with_elements(damage, object.element_total())
+                    .with_attacker(&object);
+                for damageable in damageables {
+                    damageable.on_damaged(attack.clone());
+                }
+            }
+        }
+        for (_, (target, _)) in previous {
+            if let Some(target) = target.upgrade() {
+                self.clear_slow(&target);
+            }
+        }
+        *self.targets.borrow_mut() = current;
+        self.elapsed.set(self.elapsed.get() + dt);
+        if self.elapsed.get() + 0.00000001 >= self.duration as f64 {
+            self.clear_targets();
+            object.destroy();
+        }
+    }
+
+    fn on_destroy(&self) {
+        self.clear_targets();
+    }
+    component_interfaces!(GaugeComponent);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::domain::object::component::test_support::{
+        FixedPhysics, RecordingDamageable, TestMob, context, detached,
+    };
+    use crate::game::domain::object::prefab::prefab_type::PrefabType;
+    use crate::game::dto::Master;
+
+    #[test]
+    fn one_second_ticks_reach_exact_totals_and_stop_at_lifetime() {
+        for (dps, duration, total) in [(30, 5.0, 150), (35, 10.0, 350)] {
+            let context = context();
+            context.set_delta_time(0.05);
+            let object = detached(
+                &context,
+                Master::LeftPlayer,
+                PrefabType::RazorGale,
+                Vector3::ZERO,
+            );
+            let victim = detached(
+                &context,
+                Master::RightPlayer,
+                PrefabType::FireSlime,
+                Vector3::RIGHT,
+            );
+            let damageable = RecordingDamageable::new(&victim);
+            victim.add_component_immediately(damageable.clone());
+            let physics = Rc::new(FixedPhysics::default());
+            physics.objects.borrow_mut().push(victim.clone());
+            context.set_physics(physics);
+            let field = DamageField::new(&object, 2.0, dps, duration, 0.0, true);
+            for _ in 0..(duration * 20.0) as usize {
+                field.update();
+            }
+            assert_eq!(
+                damageable
+                    .hits
+                    .borrow()
+                    .iter()
+                    .map(|hit| hit.0.damage)
+                    .sum::<i32>(),
+                total
+            );
+            assert_eq!(damageable.hits.borrow().len(), duration as usize);
+            assert!(object.is_destroyed());
+        }
+    }
+
+    #[test]
+    fn slow_ends_on_exit_and_preserves_other_speed_modifiers() {
+        let context = context();
+        context.set_delta_time(0.05);
+        let object = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::SandStorm,
+            Vector3::ZERO,
+        );
+        let victim = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::FireSlime,
+            Vector3::RIGHT,
+        );
+        let mob = TestMob::new(&victim, 1000, 10.0);
+        victim.add_component_immediately(mob.clone());
+        let physics = Rc::new(FixedPhysics::default());
+        physics.objects.borrow_mut().push(victim.clone());
+        context.set_physics(physics.clone());
+        let field = DamageField::new(&object, 2.0, 35, 10.0, 0.5, false);
+        mob.get_speed().borrow_mut().set_modifier_percent(-0.2);
+        field.update();
+        assert_eq!(mob.get_speed().borrow().total(), 4.0);
+        physics.objects.borrow_mut().clear();
+        field.update();
+        assert_eq!(mob.get_speed().borrow().total(), 8.0);
+    }
+}

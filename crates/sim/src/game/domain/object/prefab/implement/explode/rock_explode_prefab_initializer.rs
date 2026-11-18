@@ -25,9 +25,14 @@ impl RockExplodePrefabInitializer {
             "medium_blast_radius",
             base_radius,
         );
+        let damage = parameters.get_value_or_default(
+            GameObjectKey::RockExplode,
+            "medium_blast_damage",
+            parameters.get_value(GameObjectKey::RockExplode, ParameterKey::Damage),
+        );
         Self::new()
             .0
-            .initialize_with_radius(game_object, radius as f32);
+            .initialize_with_radius_and_damage(game_object, radius as f32, damage as i32);
     }
 }
 

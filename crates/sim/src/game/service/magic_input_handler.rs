@@ -295,6 +295,16 @@ impl MagicInputHandler {
     ) -> InputResponseDto {
         let player_data = player_data(game_context, master);
         let magic_id = card_id;
+        if magic.name == "shock_overload" {
+            return self.fail(
+                master,
+                InputResultCode::FailInvalidMagic,
+                "Invalid magic.",
+                false,
+                mana_of(player_data),
+                request_id,
+            );
+        }
         let Some(cast_origin) = game_context
             .find_player_game_object(master)
             .map(|game_object| game_object.get_position())
@@ -397,6 +407,17 @@ impl MagicInputHandler {
                 -1,
             );
         };
+
+        if magic.name == "shock_overload" {
+            return self.fail(
+                master,
+                InputResultCode::FailInvalidMagic,
+                "Invalid magic.",
+                false,
+                mana_of(player_data),
+                -1,
+            );
+        }
 
         let range_origin = cast_origin.or_else(|| {
             game_context
@@ -543,6 +564,38 @@ mod tests {
 
     const LEAFAIR_ID: i64 = 34;
     const LEAFAIR: &str = "leafair";
+
+    #[test]
+    fn disabled_overload_is_rejected_for_cards_and_cardless_casts_without_spending_mana() {
+        let f = fixture();
+        let implementation = Arc::new(RecordingMagic::default());
+        let magic = BoundMagic::new(
+            67,
+            "shock_overload",
+            ElementType::Lightning,
+            implementation.clone(),
+        );
+        let card = f.handler.cast_card(
+            &f.context,
+            Master::LeftPlayer,
+            &magic,
+            LEAFAIR_ID,
+            Vector3::ZERO,
+            1,
+        );
+        let cardless = f.handler.handle_bot_magic_input(
+            &f.context,
+            Master::LeftPlayer,
+            Some(&magic),
+            Vector3::ZERO,
+            None,
+        );
+        assert_eq!(card.result_code, InputResultCode::FailInvalidMagic);
+        assert_eq!(cardless.result_code, InputResultCode::FailInvalidMagic);
+        assert_eq!(f.mana(), 50);
+        assert_eq!(f.cards(), [LEAFAIR_ID]);
+        assert!(implementation.runs.lock().unwrap().is_empty());
+    }
 
     #[derive(Default)]
     struct RecordingMagic {

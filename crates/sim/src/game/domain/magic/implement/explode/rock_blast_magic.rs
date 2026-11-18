@@ -131,6 +131,48 @@ mod tests {
         assert_blast_radii(None);
     }
 
+    #[test]
+    fn small_and_medium_blasts_use_their_own_damage_values() {
+        use crate::game::domain::object::component::test_support::{
+            RecordingDamageable, context_with_parameters,
+        };
+        let context = context_with_parameters(&[
+            ("rock_explode", "radius", 1.0),
+            ("rock_explode", "damage", 150.0),
+            ("rock_explode", "medium_blast_radius", 1.5),
+            ("rock_explode", "medium_blast_damage", 350.0),
+        ]);
+        context.set_delta_time(0.5);
+        for (medium, expected) in [(false, 150), (true, 350)] {
+            let object = detached(
+                &context,
+                Master::LeftPlayer,
+                PrefabType::RockExplode,
+                Vector3::ZERO,
+            );
+            if medium {
+                RockExplodePrefabInitializer::initialize_medium_blast(&object);
+            } else {
+                use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
+                RockExplodePrefabInitializer::new().initialize(&object);
+            }
+            let victim = detached(
+                &context,
+                Master::RightPlayer,
+                PrefabType::FireSlime,
+                Vector3::RIGHT,
+            );
+            let damageable = RecordingDamageable::new(&victim);
+            victim.add_component_immediately(damageable.clone());
+            let physics = Rc::new(FixedPhysics::default());
+            physics.objects.borrow_mut().push(victim.clone());
+            context.set_physics(physics);
+            object.update();
+            object.update();
+            assert_eq!(damageable.hits.borrow()[0].0.damage, expected);
+        }
+    }
+
     fn assert_blast_radii(medium_blast_radius: Option<f64>) {
         let context = context(medium_blast_radius);
         let observer = Rc::new(RecordingObserver::default());

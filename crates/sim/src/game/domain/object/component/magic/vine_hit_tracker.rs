@@ -23,6 +23,13 @@ impl VineHitTracker {
     pub fn hit_count(&self) -> usize {
         self.damaged_object_ids.borrow().len()
     }
+
+    pub fn unique_hit_count_with(&self, other: &Self) -> usize {
+        self.damaged_object_ids
+            .borrow()
+            .union(&other.damaged_object_ids.borrow())
+            .count()
+    }
 }
 
 impl HitTracker for VineHitTracker {
@@ -44,5 +51,15 @@ mod tests {
         assert!(!tracker.mark_if_first_hit(10));
         assert!(tracker.mark_if_first_hit(20));
         assert_eq!(tracker.hit_count(), 2);
+    }
+
+    #[test]
+    fn giant_and_small_vines_count_the_same_enemy_once() {
+        let giant = VineHitTracker::new();
+        let small = VineHitTracker::new();
+        giant.mark_if_first_hit(10);
+        small.mark_if_first_hit(10);
+        small.mark_if_first_hit(20);
+        assert_eq!(giant.unique_hit_count_with(&small), 2);
     }
 }
