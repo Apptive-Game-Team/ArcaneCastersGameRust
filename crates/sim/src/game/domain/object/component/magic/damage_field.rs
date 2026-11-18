@@ -67,6 +67,13 @@ impl DamageField {
     }
 }
 
+impl Drop for DamageField {
+    fn drop(&mut self) {
+        // discard는 on_destroy를 호출하지 않으므로 컴포넌트 해제 시에도 감속을 정리한다.
+        self.clear_targets();
+    }
+}
+
 impl GaugeComponent for DamageField {
     fn get_gauge(&self) -> GaugeDto {
         GaugeDto {
@@ -235,5 +242,45 @@ mod tests {
         physics.objects.borrow_mut().clear();
         field.update();
         assert_eq!(mob.get_speed().borrow().total(), 8.0);
+    }
+
+    #[test]
+    fn discard_removes_field_slow_without_removing_other_speed_modifiers() {
+        for destroy_first in [false, true] {
+            let context = context();
+            context.set_delta_time(0.05);
+            let object = detached(
+                &context,
+                Master::LeftPlayer,
+                PrefabType::SandStorm,
+                Vector3::ZERO,
+            );
+            let victim = detached(
+                &context,
+                Master::RightPlayer,
+                PrefabType::FireSlime,
+                Vector3::RIGHT,
+            );
+            let mob = TestMob::new(&victim, 1000, 10.0);
+            victim.add_component_immediately(mob.clone());
+            mob.get_speed().borrow_mut().set_modifier_percent(-0.2);
+            mob.get_speed()
+                .borrow_mut()
+                .set_multiplier(SourceKey::from_raw(123), 0.75);
+            let physics = Rc::new(FixedPhysics::default());
+            physics.objects.borrow_mut().push(victim.clone());
+            context.set_physics(physics);
+            object.add_component_immediately(DamageField::new(&object, 2.0, 35, 10.0, 0.5, false));
+
+            object.update();
+            assert_eq!(mob.get_speed().borrow().total(), 3.0);
+            if destroy_first {
+                object.destroy();
+            }
+            object.discard();
+
+            assert!(!victim.is_destroyed());
+            assert_eq!(mob.get_speed().borrow().total(), 6.0);
+        }
     }
 }
