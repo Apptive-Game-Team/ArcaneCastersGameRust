@@ -9,6 +9,13 @@ use crate::service::localization_service::{Locale, get_message};
 
 /// Filled in by the session track.
 pub trait InputHooks: Send + Sync {
+    fn start_gate(
+        &self,
+        _session_id: &str,
+    ) -> Option<std::sync::Arc<crate::session::start_gate::StartGate>> {
+        None
+    }
+
     /// One `SEND` to `/app/game/input/{session_id}/{user_id}` whose `user_id` is the caller's
     /// own member id. Runs on the connection's WebSocket task, so it must not block: queue
     /// anything that touches game state for the loop thread. `payload` is the raw JSON body
@@ -85,6 +92,15 @@ impl InputController {
 }
 
 impl InputHooks for InputController {
+    fn start_gate(
+        &self,
+        session_id: &str,
+    ) -> Option<std::sync::Arc<crate::session::start_gate::StartGate>> {
+        self.session_service
+            .get_session_entry(session_id)
+            .and_then(|entry| entry.start_gate)
+    }
+
     fn handle_input(
         &self,
         session_id: &str,
@@ -104,6 +120,13 @@ impl InputHooks for InputController {
         let Some(entry) = self.session_service.get_session_entry(session_id) else {
             return Ok(());
         };
+        if entry
+            .start_gate
+            .as_ref()
+            .is_some_and(|gate| !gate.is_running())
+        {
+            return Ok(());
+        }
         let session_object = entry.session_object.clone();
         let Some(side) = session_object.get_user_side(user_id) else {
             anyhow::bail!(

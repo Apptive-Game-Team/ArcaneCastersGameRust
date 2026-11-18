@@ -18,11 +18,13 @@ pub struct CreateSessionRequest {
     pub right_deck_card_ids: Option<Vec<i64>>,
     /// Optional; absent runs the session at `game.tick-rate`.
     pub tick_rate: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_protocol_version: Option<i32>,
 }
 
 impl CreateSessionRequest {
     pub fn to_session_dto(&self) -> Result<SessionDto, InvalidTickRate> {
-        SessionDto::new(
+        let mut dto = SessionDto::new(
             self.session_id.clone(),
             self.uid1,
             self.uid2,
@@ -31,6 +33,8 @@ impl CreateSessionRequest {
             self.left_deck_card_ids.clone(),
             self.right_deck_card_ids.clone(),
             self.tick_rate,
-        )
+        )?;
+        dto.start_protocol_version = self.start_protocol_version;
+        Ok(dto)
     }
 }

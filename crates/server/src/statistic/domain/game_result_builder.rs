@@ -32,6 +32,11 @@ pub struct GameResultBuilder {
 }
 
 impl GameResultBuilder {
+    pub fn begin_play(&mut self, now: Instant) {
+        self.start_time = now;
+        self.last_frame_start = None;
+    }
+
     pub fn new(left_user_id: i64, right_user_id: i64) -> Self {
         Self {
             left_user_id,
@@ -193,6 +198,15 @@ mod tests {
             id,
             name: format!("magic-{id}"),
         }
+    }
+
+    #[test]
+    fn preparation_wait_does_not_count_toward_match_duration() {
+        let mut builder = GameResultBuilder::new(1, 2);
+        builder.start_time = Instant::now() - Duration::from_secs(180);
+        builder.begin_play(Instant::now());
+        let result = builder.build(None, SessionType::Pvp);
+        assert!(result.duration_seconds < 1);
     }
 
     #[test]

@@ -180,6 +180,7 @@ impl BotGameScheduler {
             left_deck_card_ids: None,
             right_deck_card_ids: None,
             tick_rate: None,
+            start_protocol_version: None,
         };
 
         // Java lets the exception out of the sweep; Spring logs it and runs the next sweep.

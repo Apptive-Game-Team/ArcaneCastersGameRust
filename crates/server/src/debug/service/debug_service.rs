@@ -242,6 +242,7 @@ impl DebugService {
             left_deck_card_ids: None,
             right_deck_card_ids: None,
             tick_rate: None,
+            start_protocol_version: None,
         };
         let created = self.session_service.create_session(&session_dto)?;
         *lock(&self.debug_session) = Some(created.clone());

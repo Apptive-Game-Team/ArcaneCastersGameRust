@@ -15,6 +15,9 @@
 //! [`jwt_channel_interceptor`]: crate::websocket::jwt_channel_interceptor
 //! [`SpectatorSubscriptionRegistry`]: crate::websocket::spectator_subscription_registry::SpectatorSubscriptionRegistry
 
+use crate::session::start_gate::StartGate;
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ac_protocol::stomp::{Command, Decoded, Frame, StompDecoder, encode};
@@ -52,6 +55,7 @@ struct StompSession {
     user: Option<PrincipalDetails>,
     state: AppState,
     connection: ConnectionHandle,
+    start_subscriptions: HashMap<String, (Arc<StartGate>, i64, bool)>,
 }
 
 pub async fn run(socket: WebSocket, state: AppState) {
@@ -94,6 +98,7 @@ pub async fn run(socket: WebSocket, state: AppState) {
         user: None,
         state: state.clone(),
         connection: connection.clone(),
+        start_subscriptions: HashMap::new(),
     };
     let mut decoder = StompDecoder::default();
     let stopping = stopped(state.shutdown.clone());
@@ -239,7 +244,7 @@ impl StompSession {
         self.connection.send(encode(&connected));
     }
 
-    fn on_subscribe(&self, frame: &Frame) {
+    fn on_subscribe(&mut self, frame: &Frame) {
         self.state.spectator_registry.handle_subscribe(
             Some(&self.id),
             frame.subscription_id(),
@@ -254,6 +259,54 @@ impl StompSession {
             );
             return;
         };
+        if let Some((gate, user, control)) = self.start_subscriptions.remove(subscription_id) {
+            if control {
+                gate.disconnect(&self.id);
+            } else {
+                gate.frame_subscription(user, &self.id, false);
+            }
+        }
+        if let Some((session_id, kind, user)) = start_destination(destination) {
+            let gate = self.state.hooks.input.start_gate(session_id);
+            if kind == "start" || (gate.is_some() && user != 0) {
+                if self.user.as_ref().and_then(PrincipalDetails::get_uid) != Some(user)
+                    || gate.as_ref().is_none_or(|gate| !gate.contains(user))
+                {
+                    self.send_error(INBOUND_CHANNEL_FAILURE);
+                    return;
+                }
+                let Some(gate) = gate else {
+                    return;
+                };
+                if kind == "start" {
+                    let target = self.connection.clone();
+                    let destination = destination.to_string();
+                    let subscription = subscription_id.to_string();
+                    gate.register(
+                        user,
+                        &self.id,
+                        Arc::new(move |value| {
+                            if let Ok(body) = serde_json::to_vec(value) {
+                                let frame = Frame::new(Command::Message)
+                                    .with_header("destination", destination.clone())
+                                    .with_header("subscription", subscription.clone())
+                                    .with_header("content-type", "application/json")
+                                    .with_header("message-id", uuid::Uuid::new_v4().to_string())
+                                    .with_body(body);
+                                target.send(encode(&frame));
+                            }
+                        }),
+                    );
+                } else {
+                    gate.frame_subscription(user, &self.id, true);
+                }
+                self.start_subscriptions
+                    .insert(subscription_id.to_string(), (gate, user, kind == "start"));
+                if kind == "start" {
+                    return;
+                }
+            }
+        }
         if is_broker_destination(destination) {
             self.state
                 .broker
@@ -261,7 +314,17 @@ impl StompSession {
         }
     }
 
-    fn on_unsubscribe(&self, frame: &Frame) {
+    fn on_unsubscribe(&mut self, frame: &Frame) {
+        if let Some((gate, user, control)) = frame
+            .subscription_id()
+            .and_then(|id| self.start_subscriptions.remove(id))
+        {
+            if control {
+                gate.disconnect(&self.id);
+            } else {
+                gate.frame_subscription(user, &self.id, false);
+            }
+        }
         self.state
             .spectator_registry
             .handle_unsubscribe(Some(&self.id), frame.subscription_id());
@@ -278,6 +341,38 @@ impl StompSession {
             .strip_prefix(APPLICATION_DESTINATION_PREFIX)
             .filter(|rest| rest.starts_with('/'))
         {
+            if let Some(rest) = application_destination.strip_prefix("/game/start/") {
+                if let Some((session_id, raw_user)) = rest.split_once('/') {
+                    if let Ok(user) = raw_user.parse::<i64>() {
+                        if self.user.as_ref().and_then(PrincipalDetails::get_uid) == Some(user) {
+                            if let Some(gate) = self.state.hooks.input.start_gate(session_id) {
+                                if let Ok(message) = serde_json::from_slice(&frame.body) {
+                                    gate.receive(
+                                        user,
+                                        &self.id,
+                                        &message,
+                                        std::time::Instant::now(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            if let Some((session_id, raw_user)) =
+                input_controller::match_input_destination(application_destination)
+            {
+                if let Some(gate) = self.state.hooks.input.start_gate(session_id) {
+                    if !raw_user
+                        .parse::<i64>()
+                        .ok()
+                        .is_some_and(|user| gate.is_running() && gate.current(user, &self.id))
+                    {
+                        return;
+                    }
+                }
+            }
             let handled = input_controller::handle_input(
                 application_destination,
                 self.user.as_ref(),
@@ -303,4 +398,23 @@ impl StompSession {
         let error = Frame::new(Command::Error).with_header("message", message);
         self.connection.send(encode(&error));
     }
+}
+
+impl Drop for StompSession {
+    fn drop(&mut self) {
+        for (gate, _, _) in self.start_subscriptions.values() {
+            gate.disconnect(&self.id);
+        }
+    }
+}
+
+fn start_destination(destination: &str) -> Option<(&str, &str, i64)> {
+    let mut parts = destination.strip_prefix("/game/")?.split('/');
+    let session = parts.next()?;
+    let kind = parts.next()?;
+    let user = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !matches!(kind, "start" | "frameInfos") {
+        return None;
+    }
+    Some((session, kind, user))
 }

@@ -16,6 +16,8 @@ pub struct SessionReadyResponse {
     pub attempt_id: Option<String>,
     pub session_id: Option<String>,
     pub ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_protocol_version: Option<i32>,
     pub server_url: Option<String>,
     pub web_socket_url: Option<String>,
     pub instance_id: Option<String>,

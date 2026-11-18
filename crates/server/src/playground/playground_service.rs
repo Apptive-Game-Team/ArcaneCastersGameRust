@@ -110,6 +110,7 @@ impl PlaygroundService {
             left_deck_card_ids: Some(Vec::new()),
             right_deck_card_ids: Some(Vec::new()),
             tick_rate: None,
+            start_protocol_version: None,
         })?;
         let state = self.owned_loop(&id, owner_id)?;
         if !state.handle().await_start(START_TIMEOUT) {

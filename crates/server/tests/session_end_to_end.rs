@@ -32,6 +32,101 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+async fn start_message(client: &mut Client, phase: &str) -> Value {
+    loop {
+        let frame = client.next().await;
+        if frame.command == Command::Message {
+            let value: Value = serde_json::from_slice(&frame.body).unwrap();
+            if value["type"] == "sessionStart" && value["phase"] == phase {
+                return value;
+            }
+        }
+    }
+}
+
+async fn send_start(client: &mut Client, user: i64, kind: &str, message: &Value) {
+    let payload =
+        json!({"type":kind,"epoch":message["epoch"],"snapshotToken":message["snapshotToken"]});
+    client.send_raw(&format!("SEND\ndestination:/app/game/start/prepared-e2e/{user}\ncontent-type:application/json\n\n{payload}\0")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn both_authenticated_clients_must_subscribe_load_and_apply_before_combat() {
+    let (_, lobby_url) = start_fake_lobby().await;
+    let server = start_server(&lobby_url).await;
+    let http = reqwest::Client::new();
+    let support: Value = http
+        .get(format!(
+            "http://{}/api/server/game-sessions/start-protocol",
+            server.address
+        ))
+        .bearer_auth(server_token())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(support["startProtocolVersion"], 1);
+    let created: Value = http
+        .post(format!(
+            "http://{}/api/server/game-sessions",
+            server.address
+        ))
+        .bearer_auth(server_token())
+        .json(
+            &json!({"attemptId":"prepare-e2e","sessionId":"prepared-e2e",
+            "uid1":1,"uid2":2,"sessionType":"PVP","startProtocolVersion":1}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(created["ready"], true);
+    assert_eq!(created["startProtocolVersion"], 1);
+    let mut left = Client::connect(server.address, 1).await;
+    left.send_raw("SUBSCRIBE\ndestination:/game/prepared-e2e/start/1\nid:start\n\n\0")
+        .await;
+    let waiting = start_message(&mut left, "waiting").await;
+    send_start(&mut left, 1, "connectionReady", &waiting).await;
+    // 테스트 경기의 총 길이(1.5초)보다 오래 기다려도 전투는 시작되지 않는다.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let entry = server
+        .game_server
+        .session_service
+        .get_session_entry("prepared-e2e")
+        .unwrap();
+    assert_eq!(entry.handle.get_frame_num(), 0);
+    assert!(server.store.record_ends().is_empty());
+    let mut right = Client::connect(server.address, 2).await;
+    right
+        .send_raw("SUBSCRIBE\ndestination:/game/prepared-e2e/start/2\nid:start\n\n\0")
+        .await;
+    let waiting = start_message(&mut right, "waiting").await;
+    send_start(&mut right, 2, "connectionReady", &waiting).await;
+    let loading_left = start_message(&mut left, "loadGame").await;
+    let loading_right = start_message(&mut right, "loadGame").await;
+    left.subscribe("/game/prepared-e2e/frameInfos/1").await;
+    right.subscribe("/game/prepared-e2e/frameInfos/2").await;
+    send_start(&mut left, 1, "sceneReady", &loading_left).await;
+    send_start(&mut right, 2, "sceneReady", &loading_right).await;
+    let snapshot_left = start_message(&mut left, "snapshot").await;
+    let snapshot_right = start_message(&mut right, "snapshot").await;
+    assert_eq!(snapshot_left["snapshot"]["snapshotResponseDto"]["frame"], 0);
+    send_start(&mut left, 1, "startReady", &snapshot_left).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!entry.start_gate.as_ref().unwrap().is_running());
+    send_start(&mut right, 2, "startReady", &snapshot_right).await;
+    start_message(&mut left, "running").await;
+    start_message(&mut right, "running").await;
+    let (sync, _) = left.until_type("sync").await;
+    assert!(sync["remainingTime"].as_i64().unwrap() >= 1);
+    assert!(entry.start_gate.as_ref().unwrap().is_running());
+    entry.handle.close();
+}
+
 struct Client {
     socket: Socket,
     decoder: StompDecoder,

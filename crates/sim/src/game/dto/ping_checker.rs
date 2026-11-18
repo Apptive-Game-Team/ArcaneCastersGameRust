@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 const FIRST_PING_TIMEOUT_THRESHOLD: Duration = Duration::from_secs(30);
-const PING_TIMEOUT_THRESHOLD: Duration = Duration::from_secs(10);
+const PING_TIMEOUT_THRESHOLD: Duration = Duration::from_secs(30);
 
 /// What the checker observed about a user. Java reports these through `onNonPing` and `onPing`
 /// callbacks fired from a scheduler thread; the session thread polls them here instead.
