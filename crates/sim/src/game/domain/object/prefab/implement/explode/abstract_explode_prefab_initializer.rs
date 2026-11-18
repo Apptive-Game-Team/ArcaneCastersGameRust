@@ -56,20 +56,26 @@ impl AbstractExplodePrefabInitializer {
         }
     }
     pub(super) fn initialize_with_radius(&self, game_object: &GameObjectRef, radius: f32) {
-        let context = game_object.get_game_context();
-        let explode_parameters = context
+        let damage = game_object
+            .get_game_context()
             .get_parameters()
-            .object(Self::get_game_object_key(self.element_type));
+            .object(Self::get_game_object_key(self.element_type))
+            .int_value(ParameterKey::Damage);
+        self.initialize_with_radius_and_damage(game_object, radius, damage);
+    }
+
+    pub(super) fn initialize_with_radius_and_damage(
+        &self,
+        game_object: &GameObjectRef,
+        radius: f32,
+        damage: i32,
+    ) {
         game_object.add_collider(CircleCollider::new(game_object, radius, true));
         game_object.set_element(self.element_type);
         if let Some(effect) = Self::get_effect(self.element_type) {
             game_object.add_component_immediately(EffectProvider::new(game_object, effect));
         }
-        game_object.add_component_immediately(Explode::with_radius(
-            game_object,
-            explode_parameters.int_value(ParameterKey::Damage),
-            radius,
-        ));
+        game_object.add_component_immediately(Explode::with_radius(game_object, damage, radius));
     }
 }
 

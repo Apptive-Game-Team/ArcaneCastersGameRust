@@ -64,8 +64,8 @@ impl VineWorldGrowth {
             let angle = index as f32 * Self::GOLDEN_ANGLE;
             let position = center.plus_xyz(
                 (angle as f64).cos() as f32 * radius,
-                (angle as f64).sin() as f32 * radius,
                 0.0,
+                (angle as f64).sin() as f32 * radius,
             );
             GameObject::new(
                 master,
@@ -99,8 +99,10 @@ impl Component for VineWorldGrowth {
             std::f32::consts::PI / Self::OUTER_RING_VINE_COUNT as f32,
         );
         self.summon_seed_spirits(
-            (self.giant_vine_hit_tracker.hit_count() * 2 + self.small_vine_hit_tracker.hit_count())
-                as i32,
+            (self
+                .giant_vine_hit_tracker
+                .unique_hit_count_with(&self.small_vine_hit_tracker)
+                * 2) as i32,
         );
         self.has_grown.set(true);
         self.game_object().remove_component(self);
