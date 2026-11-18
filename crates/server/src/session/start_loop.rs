@@ -45,19 +45,25 @@ impl StartLoop {
         base.build_snapshot();
         let context = base.get_game_context();
         let data = context.get_game_session_data();
-        let left = data.left_player_data.borrow();
-        let right = data.right_player_data.borrow();
+        let (left_mana, left_hp) = {
+            let left = data.left_player_data.borrow();
+            (left.mana, left.hp)
+        };
+        let (right_mana, right_hp) = {
+            let right = data.right_player_data.borrow();
+            (right.mana, right.hp)
+        };
         let sync = SyncInfoDto {
             r#type: "sync".to_string(),
             remaining_time: context.get_game_timer().get_remaining_time_seconds() as i32,
             practice_paused: self.started && context.get_game_timer().is_paused(),
             updated_mana: if user == self.session.get_left_user_id() {
-                left.mana
+                left_mana
             } else {
-                right.mana
+                right_mana
             },
-            left_player_hp: left.hp,
-            right_player_hp: right.hp,
+            left_player_hp: left_hp,
+            right_player_hp: right_hp,
             snapshot_response_dto: base.get_last_snapshot(user),
             projectile_dtos: Vec::new(),
             events: Vec::new(),
