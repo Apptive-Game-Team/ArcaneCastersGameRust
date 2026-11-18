@@ -42,6 +42,10 @@ pub trait SessionServerHooks: Send + Sync {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/server/game-sessions/start-protocol",
+            get(start_protocol),
+        )
+        .route(
             "/api/server/game-sessions",
             post(create_game_session).get(get_game_sessions),
         )
@@ -50,6 +54,16 @@ pub fn routes() -> Router<AppState> {
             "/api/server/game-sessions/{session_id}/active",
             get(is_game_session_active),
         )
+}
+
+async fn start_protocol(context: RequestContext) -> Response {
+    let result = pre_authorize(&context, &[WORDONLINE_SERVER]).map(|()| {
+        json(
+            axum::http::StatusCode::OK,
+            &serde_json::json!({"startProtocolVersion": 1}),
+        )
+    });
+    respond(&context, result)
 }
 
 async fn create_game_session(
@@ -145,6 +159,10 @@ impl SessionServerController {
     ) -> ac_protocol::session::dto::session_ready_response::SessionReadyResponse {
         ac_protocol::session::dto::session_ready_response::SessionReadyResponse {
             attempt_id,
+            start_protocol_version: session_id
+                .as_deref()
+                .and_then(|id| self.session_service.get_session_entry(id))
+                .and_then(|entry| entry.start_gate.map(|_| 1)),
             session_id,
             ready,
             server_url: Some(self.server_url.clone()),

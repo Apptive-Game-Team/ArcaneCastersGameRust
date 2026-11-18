@@ -41,6 +41,13 @@ pub struct GameTimer {
 }
 
 impl GameTimer {
+    /// 준비에 소비한 실제 시간을 제외하고 경기 시작 시 전체 시간을 부여한다.
+    pub fn restart_countdown(&self) {
+        self.end_time
+            .set(self.clock.current_time_millis() + self.duration);
+        self.paused_at.set(None);
+    }
+
     /// Reads `game.duration` and `game.fever_duration` (milliseconds). Panics when a row is
     /// missing, as Java's constructor throws.
     pub fn new(parameters: &Parameters, clock: Rc<dyn Clock>) -> Self {

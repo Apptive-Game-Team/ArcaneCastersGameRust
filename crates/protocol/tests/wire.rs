@@ -78,6 +78,7 @@ fn session_ready_response_fixture() {
     let response = SessionReadyResponse {
         attempt_id: Some("attempt-1".into()),
         session_id: Some("session-1".into()),
+        start_protocol_version: None,
         ready: true,
         server_url: Some("http://localhost:7777".into()),
         web_socket_url: Some("http://localhost:7777/ws".into()),
@@ -104,6 +105,7 @@ fn session_ready_response_without_session_has_null_map() {
     let response = SessionReadyResponse {
         attempt_id: Some("a".into()),
         session_id: Some("s".into()),
+        start_protocol_version: None,
         ready: false,
         server_url: None,
         web_socket_url: None,

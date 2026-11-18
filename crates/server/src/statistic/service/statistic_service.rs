@@ -58,6 +58,13 @@ impl StatisticRecorder {
         self.lock().is_some()
     }
 
+    /// 연결과 로딩에 쓴 시간을 경기 시간과 보상 판정에 포함하지 않는다.
+    pub fn begin_play(&self) {
+        if let Some(builder) = self.lock().as_mut() {
+            builder.begin_play(Instant::now());
+        }
+    }
+
     /// `saveMagic`.
     pub fn record_magic(&self, user_id: i64, magic_id: i64) {
         if let Some(builder) = self.lock().as_mut() {

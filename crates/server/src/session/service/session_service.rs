@@ -54,6 +54,7 @@ pub struct SessionEntry {
     /// The writes `handle_game_end` started; the session end waits for them.
     pub end_persistence: Arc<EndPersistence>,
     pub tick_rate: i32,
+    pub start_gate: Option<Arc<crate::session::start_gate::StartGate>>,
 }
 
 impl SessionEntry {
@@ -272,6 +273,14 @@ impl SessionService {
         self: &Arc<Self>,
         session_dto: &SessionDto,
     ) -> Result<Arc<SessionObject>, SessionError> {
+        if session_dto
+            .start_protocol_version
+            .is_some_and(|v| v != 0 && v != 1)
+        {
+            return Err(SessionError::IllegalArgument(
+                "Unsupported startProtocolVersion".to_string(),
+            ));
+        }
         let session_object = self
             .session_object_factory
             .create_session_object(session_dto)?;
@@ -282,6 +291,15 @@ impl SessionService {
             .tick_rate
             .unwrap_or_else(|| self.game_loop_factory.default_tick_rate());
 
+        let start_gate = (session_dto.start_protocol_version == Some(1)).then(|| {
+            crate::session::start_gate::StartGate::new(
+                [
+                    session_object.get_left_user_id(),
+                    session_object.get_right_user_id(),
+                ],
+                std::time::Instant::now(),
+            )
+        });
         let entry = SessionEntry {
             session_object: session_object.clone(),
             handle: GameLoopHandle::new(),
@@ -289,6 +307,7 @@ impl SessionService {
             bot_presence: BotPresence::new(),
             end_persistence: EndPersistence::new(self.teardown_executor.clone(), &session_id),
             tick_rate,
+            start_gate,
         };
 
         let (setup_sender, setup_receiver) = mpsc::channel::<Result<(), String>>();
@@ -447,6 +466,31 @@ impl SessionService {
         let session_id = session_object.get_session_id();
         let session_type = session_object.get_session_type();
 
+        if let Some(gate) = &entry.start_gate {
+            if !gate.is_running() {
+                gate.fail();
+                self.store.record_end(
+                    session_id,
+                    GameSessionStatus::Abandoned,
+                    gate.cancellation(),
+                    None,
+                    None,
+                );
+                self.notify_lobby_session_ended(session_object);
+                for user in [
+                    session_object.get_left_user_id(),
+                    session_object.get_right_user_id(),
+                ]
+                .into_iter()
+                .filter(|id| *id > 0)
+                {
+                    if let Err(error) = self.store.mark_online(user) {
+                        warn!("[SessionStart] 사용자 상태 복구 실패; userId: {user}: {error}");
+                    }
+                }
+                return;
+            }
+        }
         let statistic_game_id =
             match self
                 .statistic_service
@@ -701,7 +745,13 @@ impl SessionService {
     /// timeout on its own scheduler; the server sweeps them instead.
     pub fn poll_ping_timeouts(&self) {
         for entry in self.get_session_entries() {
-            entry.session_object.poll_ping_timeouts();
+            if entry
+                .start_gate
+                .as_ref()
+                .is_none_or(|gate| gate.is_running())
+            {
+                entry.session_object.poll_ping_timeouts();
+            }
         }
     }
 
@@ -789,7 +839,15 @@ impl LoopBuilder {
                 .unwrap_or((None, terminated_session.get_left_user_id(), None));
             service.on_loop_terminated(&terminated_session, loser, winner_id, end_reason);
         });
-        body.init(session_object, Some(on_terminated));
+        body.init(session_object.clone(), Some(on_terminated));
+        if let Some(gate) = entry.start_gate {
+            return Box::new(crate::session::start_loop::StartLoop::new(
+                body,
+                gate,
+                session_object,
+                entry.statistics,
+            ));
+        }
         // `Box<dyn SessionLoop>` to `Box<dyn GameLoopBody>`.
         Box::new(StartedLoop(body))
     }

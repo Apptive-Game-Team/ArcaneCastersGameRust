@@ -26,6 +26,8 @@ pub struct SessionDto {
     pub right_deck_card_ids: Option<Vec<i64>>,
     /// Frames per second for this session's loop; `None` runs at `game.tick-rate`.
     pub tick_rate: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_protocol_version: Option<i32>,
 }
 
 impl SessionDto {
@@ -54,6 +56,7 @@ impl SessionDto {
             left_deck_card_ids,
             right_deck_card_ids,
             tick_rate,
+            start_protocol_version: None,
         })
     }
 }
