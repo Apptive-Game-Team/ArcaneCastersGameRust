@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn lethal_damage_creates_exactly_one_owned_water_field_at_death_position() {
+    fn lethal_damage_destroys_the_slime_without_a_water_field() {
         let context = context();
         let death_position = Vector3::new(2.0, 0.0, 3.0);
         let water_slime = GameObject::new(
@@ -216,11 +216,7 @@ mod tests {
         mob.on_damaged(AttackInfo::new(5, ElementType::Water));
         mob.on_damaged(AttackInfo::new(5, ElementType::Water));
 
-        let created = observer.created.borrow();
-        assert_eq!(created.len(), 1);
-        assert_eq!(created[0].get_type(), PrefabType::WaterField);
-        assert_eq!(created[0].get_master(), Master::LeftPlayer);
-        assert_eq!(created[0].get_position(), death_position);
+        assert!(observer.created.borrow().is_empty());
         assert!(water_slime.is_destroyed());
     }
 

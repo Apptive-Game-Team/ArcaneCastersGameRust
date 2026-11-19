@@ -64,7 +64,6 @@ impl CombatDeathListener for ElectricDeathEnergy {
         self.consumed.set(true);
         let context = self.game_context();
         let death_position = self.game_object().get_position();
-        // 전기 필드 자체는 Mob 이 죽을 때 DeathField 가 원소에 따라 깐다.
         let (radius, duration) = {
             let field_parameters = context
                 .get_parameters()

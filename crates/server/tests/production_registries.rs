@@ -43,6 +43,8 @@ fn every_magic_row_has_a_registered_bean() {
         .collect();
 
     let mut expected: Vec<&str> = MAGICS_WITHOUT_A_JAVA_BEAN.to_vec();
+    // 통계를 위해 DB에 남겨 둔 풀 생성기는 시전할 수 없다.
+    expected.push("grass_generator");
     expected.sort_unstable();
     // Equal, not a subset: a bean ported later must leave the known-gap lists too.
     assert_eq!(missing, expected, "magics rows with no bean");

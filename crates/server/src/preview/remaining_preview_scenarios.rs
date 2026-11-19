@@ -341,26 +341,6 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 },
             );
         }
-        if selected == "grass_generator" {
-            let c = self.capture();
-            let enemy = c.target(Master::RightPlayer, 5.75, 0.0, 5.0);
-            let ally = c.target(Master::LeftPlayer, 6.0, 0.0, 5.0);
-            mob(&ally).on_damaged(AttackInfo::new(500, ElementType::None));
-            mob(&enemy).on_damaged(AttackInfo::new(500, ElementType::None));
-            c.record(
-                clips,
-                "grass_generator",
-                "grass",
-                "잎 필드 확장·속박·현재 서버 회복 대상",
-                "Leaf carpet, snare and current server healing recipients",
-                10.0,
-                |tick| {
-                    if tick == 12 {
-                        c.cast(&*c.magic("grass_generator"), v(4.0, 0.0, 5.0));
-                    }
-                },
-            );
-        }
         if selected == "will_o_wisp" {
             let c = self.capture();
             GameObject::new(
@@ -500,23 +480,6 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                     },
                 );
             }
-        }
-        if name == "sea_serpent" {
-            let c = self.capture();
-            c.target(Master::RightPlayer, 10.0, 0.0, 5.0);
-            c.record(
-                clips,
-                name,
-                "water_trail",
-                "이동 경로 물 필드·젖음",
-                "Movement water trail and Wet",
-                7.0,
-                |tick| {
-                    if tick == 12 {
-                        c.cast(&*c.magic(name), v(3.0, 0.0, 5.0));
-                    }
-                },
-            );
         }
         let rock_death = match name {
             "wall_golem" => Some(PrefabType::WallGolem),
@@ -676,16 +639,14 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 v(3.0, 0.0, 5.0),
                 &c.context,
             );
-            let ally = c.target(Master::LeftPlayer, 4.1, 0.0, 5.0);
             c.target(Master::RightPlayer, 8.0, 0.0, 5.0);
             mob(&unit).on_damaged(AttackInfo::new(400, ElementType::None));
-            mob(&ally).on_damaged(AttackInfo::new(400, ElementType::None));
             c.record(
                 clips,
                 name,
-                "healing_trail",
-                "자가 회복·잎 경로·아군 회복",
-                "Self healing and allied leaf-trail healing",
+                "self_healing",
+                "자가 회복",
+                "Self-healing",
                 7.0,
                 |_| {},
             );

@@ -47,8 +47,6 @@ impl DotStatusEffect {
 
 impl BaseStatusEffect for DotStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 }
 
 impl Component for DotStatusEffect {

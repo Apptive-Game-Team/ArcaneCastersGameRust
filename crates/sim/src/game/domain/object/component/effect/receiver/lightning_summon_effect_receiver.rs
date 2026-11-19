@@ -43,7 +43,6 @@ impl Collidable for LightningSummonEffectReceiver {
 impl EffectReceiver for LightningSummonEffectReceiver {
     fn on_receive_application(&self, application: &EffectApplication) {
         if application.effect == Effect::Shock && !application.is_friendly_to(&self.game_object()) {
-            // an enemy's shock must not charge this summon; lightning is immune to shock anyway
             self.common.receive(Effect::Shock);
             return;
         }
@@ -87,7 +86,9 @@ mod tests {
     use crate::game::domain::magic::element_type::ElementType;
     use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
     use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
-    use crate::game::domain::object::component::test_support::{context, detached};
+    use crate::game::domain::object::component::test_support::{
+        context, context_with_parameters, detached,
+    };
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::dto::Master;
     use crate::game::service::game_context::GameContext;
@@ -143,8 +144,11 @@ mod tests {
     }
 
     #[test]
-    fn enemy_shock_does_not_overcharge_the_summon() {
-        let context = context();
+    fn enemy_shock_stuns_the_summon_without_overcharging_it() {
+        let context = context_with_parameters(&[
+            ("game", "shock_stun_duration", 2.0),
+            ("game", "shock_refresh_duration", 2.0),
+        ]);
         let owner = lightning_summon(&context);
         let receiver = LightningSummonEffectReceiver::new(&owner);
         receiver.on_receive_application(&EffectApplication::new(
@@ -161,7 +165,7 @@ mod tests {
             receiver
                 .common
                 .get_effect_by_key(StatusEffectKey::ShockReceive)
-                .is_none()
+                .is_some()
         );
     }
 
@@ -200,15 +204,18 @@ mod tests {
     }
 
     #[test]
-    fn common_receiver_keeps_shock_immunity_for_lightning_units() {
-        let context = context();
+    fn common_receiver_applies_shock_to_lightning_units() {
+        let context = context_with_parameters(&[
+            ("game", "shock_stun_duration", 2.0),
+            ("game", "shock_refresh_duration", 2.0),
+        ]);
         let owner = lightning_summon(&context);
         let receiver = CommonEffectReceiver::new(&owner);
         receiver.on_receive(Effect::Shock);
         assert!(
             receiver
                 .get_effect_by_key(StatusEffectKey::ShockReceive)
-                .is_none()
+                .is_some()
         );
         assert!(
             receiver

@@ -521,35 +521,6 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
                 );
             }
         }
-        if self.selected("water_slime_swarm") {
-            let c = self.capture();
-            let target = c.target(Master::RightPlayer, 9.0, 0.0, 5.0);
-            c.record(
-                clips,
-                "water_slime_swarm",
-                "trail",
-                "이동 경로 물 필드·젖음",
-                "Water trail and Wet",
-                6.0,
-                |tick| {
-                    if tick == 12 {
-                        c.cast(&*c.bean("water_slime_swarm"), v(4.0, 0.0, 5.0));
-                        c.stage_swarm(PrefabType::WaterSlime, 4.0);
-                    }
-                    // Place a passive victim onto a real emitted trail; movement/field logic is real.
-                    if tick == 55 {
-                        let field = c
-                            .context
-                            .get_active_game_objects()
-                            .into_iter()
-                            .find(|object| object.get_type() == PrefabType::WaterField);
-                        if let Some(field) = field {
-                            target.set_position(field.get_position());
-                        }
-                    }
-                },
-            );
-        }
         if self.selected("thunder_bird_swarm") {
             let c = self.capture();
             c.cast(&*c.bean("thunder_bird_swarm"), v(5.0, 0.0, 5.0));

@@ -135,8 +135,6 @@ impl OverchargeStatusEffect {
 impl BaseStatusEffect for OverchargeStatusEffect {
     status_effect_accessors!(status);
 
-    fn on_attacked(&self, _attack_type: ElementType) {}
-
     fn expire(&self) {
         self.remove_speed_bonus();
         self.expire_base();

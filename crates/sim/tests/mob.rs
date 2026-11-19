@@ -1,5 +1,5 @@
-//! Ports of `MobCombatDeathTest`, `MobOverrideMaxHpTest`, `MobHitEventTest`, `DeathFieldTest` and
-//! `AerialDeathFallTest`. They exercise `Mob`, `DeathField` and `AerialDeathFall`.
+//! Ports of `MobCombatDeathTest`, `MobOverrideMaxHpTest`, `MobHitEventTest and
+//! `AerialDeathFallTest`. They exercise `Mob` and `AerialDeathFall`.
 //!
 //! Java mocks `GameContext`; here a real test context stands in. An object built with
 //! `GameObject::new_detached` is what a mocked context gives (not queued, not started), and the
@@ -24,7 +24,6 @@ use ac_sim::game::domain::object::{GameObject, GameObjectRef, Vector3};
 use ac_sim::game::dto::frame::game_event_dto::GameEventDto;
 use ac_sim::game::dto::{Master, Status};
 use ac_sim::game::service::game_context::{GameContext, GameObjectObserver};
-use ac_sim::game::util::random::JavaRandom;
 
 // ---- fixtures ----
 
@@ -297,91 +296,49 @@ fn publishes_nothing_for_heals() {
     assert!(context.drain_events::<GameEventDto>().is_empty());
 }
 
-// ---- DeathFieldTest ----
-
-fn field_owner(
-    context: &GameContext,
-    position: Vector3,
-    elements: &[ElementType],
-) -> GameObjectRef {
-    let owner = object(context, Master::LeftPlayer, PrefabType::ZapMouse, position);
-    owner.set_elements(elements.iter().copied());
-    owner
-}
-
-fn created(context: &GameContext) -> Vec<GameObjectRef> {
-    context
-        .get_game_session_data()
-        .game_objects_to_add_snapshot()
-}
-
 #[test]
-fn combat_death_lays_the_element_field_on_the_ground_for_the_owner() {
-    let context = GameContext::for_test();
-    let owner = field_owner(&context, Vector3::new(2.0, 3.0, 4.0), &[ElementType::Fire]);
-    let mob = TestMob::new(&owner, 5);
-
-    mob.apply_damage(hit(5));
-
-    let created = created(&context);
-    let field = created.last().expect("a field is laid");
-    assert_eq!(field.get_type(), PrefabType::FireField);
-    assert_eq!(field.get_master(), Master::LeftPlayer);
-    assert_eq!(field.get_position(), Vector3::new(2.0, 0.0, 4.0));
-}
-
-#[test]
-fn picks_one_of_the_field_elements_when_the_body_has_several() {
-    // RepeatedTest(20): a different seed per repetition.
-    for seed in 0..20 {
+fn combat_death_never_spawns_an_element_field() {
+    for element in [
+        ElementType::Lightning,
+        ElementType::Fire,
+        ElementType::Water,
+        ElementType::Nature,
+    ] {
         let context = GameContext::for_test();
-        context.set_rng(Box::new(JavaRandom::new(seed)));
-        let owner = field_owner(
+        let owner = object(
             &context,
+            Master::LeftPlayer,
+            PrefabType::ZapMouse,
             Vector3::ZERO,
-            &[
-                ElementType::Water,
-                ElementType::Wind,
-                ElementType::Lightning,
-            ],
         );
-        let mob = TestMob::new(&owner, 1);
+        owner.set_element(element);
+        let mob = TestMob::new(&owner, 5);
 
-        mob.apply_damage(hit(1));
+        mob.apply_damage(hit(5));
 
-        // exactly one field
-        let created = created(&context);
-        assert_eq!(created.len(), 1);
+        assert!(owner.is_destroyed());
         assert!(
-            [PrefabType::WaterField, PrefabType::ElectricField].contains(&created[0].get_type())
+            context
+                .get_game_session_data()
+                .game_objects_to_add_snapshot()
+                .is_empty()
         );
     }
 }
 
 #[test]
-fn elements_without_a_field_leave_nothing() {
-    let context = GameContext::for_test();
-    let owner = field_owner(
-        &context,
-        Vector3::ZERO,
-        &[ElementType::Rock, ElementType::Wind],
-    );
-    let mob = TestMob::new(&owner, 1);
+fn element_does_not_modify_damage_or_healing() {
+    for attacker in [ElementType::Fire, ElementType::Water, ElementType::None] {
+        let context = GameContext::for_test();
+        let owner = plain_object(&context, Master::LeftPlayer);
+        owner.set_element(ElementType::Nature);
+        let mob = TestMob::new(&owner, 20);
 
-    mob.apply_damage(hit(1));
-
-    assert!(created(&context).is_empty());
-}
-
-#[test]
-fn direct_destroy_leaves_nothing() {
-    let context = GameContext::for_test();
-    let owner = field_owner(&context, Vector3::ZERO, &[ElementType::Fire]);
-    let _mob = TestMob::new(&owner, 1);
-
-    owner.destroy();
-
-    assert!(created(&context).is_empty());
+        mob.on_damaged(AttackInfo::new(7, attacker));
+        assert_eq!(mob.get_hp(), 13);
+        mob.apply_damage(AttackInfo::new(-3, attacker));
+        assert_eq!(mob.get_hp(), 16);
+    }
 }
 
 // ---- AerialDeathFallTest ----

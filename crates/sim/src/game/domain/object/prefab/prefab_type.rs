@@ -34,7 +34,6 @@ pub enum PrefabType {
     VineToss,
     LeafExplode,
     LeafField,
-    GrassGenerator,
     LeafSlime,
     WindBlade,
     WindExplode,
@@ -148,7 +147,7 @@ pub enum PrefabType {
 }
 
 impl PrefabType {
-    pub const VALUES: [PrefabType; 138] = [
+    pub const VALUES: [PrefabType; 137] = [
         PrefabType::FireShot,
         PrefabType::FireExplode,
         PrefabType::FireField,
@@ -176,7 +175,6 @@ impl PrefabType {
         PrefabType::VineToss,
         PrefabType::LeafExplode,
         PrefabType::LeafField,
-        PrefabType::GrassGenerator,
         PrefabType::LeafSlime,
         PrefabType::WindBlade,
         PrefabType::WindExplode,
@@ -318,7 +316,6 @@ impl PrefabType {
             PrefabType::VineToss => "vine_toss_prefab",
             PrefabType::LeafExplode => "leaf_explode_prefab",
             PrefabType::LeafField => "leaf_field_prefab",
-            PrefabType::GrassGenerator => "grass_generator_prefab",
             PrefabType::LeafSlime => "leaf_slime_prefab",
             PrefabType::WindBlade => "wind_blade_prefab",
             PrefabType::WindExplode => "wind_explode_prefab",
@@ -462,7 +459,6 @@ impl PrefabType {
             PrefabType::VineToss => "VineToss",
             PrefabType::LeafExplode => "LeafExplode",
             PrefabType::LeafField => "LeafField",
-            PrefabType::GrassGenerator => "GrassGenerator",
             PrefabType::LeafSlime => "LeafSlime",
             PrefabType::WindBlade => "WindBlade",
             PrefabType::WindExplode => "WindExplode",
@@ -590,7 +586,7 @@ mod tests {
 
     #[test]
     fn has_every_java_entry() {
-        assert_eq!(PrefabType::VALUES.len(), 138);
+        assert_eq!(PrefabType::VALUES.len(), 137);
         assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
         assert_eq!(

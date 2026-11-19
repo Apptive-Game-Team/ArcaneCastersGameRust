@@ -1,5 +1,5 @@
 //! Ports of the Java tests of the `build` initializers: `DragonTowerPrefabInitializerTest`,
-//! `FireworkTowerPrefabInitializerTest`, `GrassGeneratorPrefabInitializerTest`,
+//! `FireworkTowerPrefabInitializerTest`,
 //! `RepairTotemPrefabInitializerTest`, `RockTurretPrefabInitializerTest`,
 //! `ShockTrapPrefabInitializerTest`, `TitanRemnantPrefabInitializerTest` and the three `build`
 //! cases of `TotemEffectRadiusPrefabInitializerTest`.
@@ -20,8 +20,6 @@ use crate::game::domain::object::component::effect::rock_death_remnant::RockDeat
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::magic::firework_launcher::FireworkLauncher;
 use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher;
-use crate::game::domain::object::component::magic::grass_spread::GrassSpread;
-use crate::game::domain::object::component::magic::seed_spirit_vine_summoner::SeedSpiritVineSummoner;
 use crate::game::domain::object::component::magic::shock_trap_detector::ShockTrapDetector;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
@@ -70,7 +68,6 @@ fn every_build_initializer_is_registered_under_its_bean_name() {
         PrefabType::DragonTower,
         PrefabType::ElectricTower,
         PrefabType::FireworkTower,
-        PrefabType::GrassGenerator,
         PrefabType::LifeTree,
         PrefabType::RepairTotem,
         PrefabType::RockTurret,
@@ -234,48 +231,6 @@ mod firework_tower {
         assert_eq!(shells.len(), 1);
         // attack_offset = 3, tower faces +X as the left player, so impact is at x = 5 + 3 = 8.
         assert_eq!(shells[0].get_position(), Vector3::new(8.0, 0.0, 5.0));
-    }
-}
-
-mod grass_generator {
-    use super::*;
-    use crate::game::domain::object::prefab::implement::build::grass_generator_prefab_initializer::GrassGeneratorPrefabInitializer;
-
-    #[test]
-    fn wires_configured_grass_generator_parameters_into_its_components() {
-        // RADIUS (body collider) and EFFECT_RADIUS (spread distance) differ so a read of the
-        // wrong one fails instead of passing by coincidence.
-        let built = build(
-            &GrassGeneratorPrefabInitializer,
-            Vector3::ZERO,
-            &[
-                ("grass_generator", "mass", 99999.0),
-                ("grass_generator", "radius", 5.0),
-                ("grass_generator", "effect_radius", 7.0),
-                ("grass_generator", "hp", 60.0),
-                ("grass_generator", "attack_interval", 3.0),
-                ("grass_generator", "quantity", 6.0),
-                ("grass_generator", "duration", 20.0),
-                ("leaf_field", "radius", 0.5),
-            ],
-        );
-        let generator = &built.game_object;
-
-        assert!(component::<RigidBody>(generator).is_some());
-        assert!(component::<DummyMob>(generator).is_some());
-        assert!(component::<GrassSpread>(generator).is_some());
-        assert_eq!(
-            component::<SeedSpiritVineSummoner>(generator)
-                .unwrap()
-                .radius(),
-            7.0
-        );
-        assert!(component::<BuildingEffectReceiver>(generator).is_some());
-        assert_eq!(circle_radius(generator), (5.0, false));
-        let gauge = time_to_live_gauge(generator);
-        assert_eq!(gauge.max_value, 20.0);
-        assert_eq!(gauge.category, GaugeCategory::Ttl);
-        assert!(generator.get_element().native_has(ElementType::Nature));
     }
 }
 

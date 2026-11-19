@@ -105,8 +105,6 @@ impl IdleAuraStatusEffect {
 impl BaseStatusEffect for IdleAuraStatusEffect {
     status_effect_accessors!(status);
 
-    fn on_attacked(&self, _attack_type: ElementType) {}
-
     fn expire(&self) {
         self.expired.set(true);
         self.cancel_subscription();

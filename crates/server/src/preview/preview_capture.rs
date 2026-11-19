@@ -23,7 +23,6 @@ use ac_sim::game::domain::object::component::effect::receiver::common_effect_rec
 use ac_sim::game::domain::object::component::gauge_component::GaugeComponent;
 use ac_sim::game::domain::object::component::mob::mob::{Mob, MobBase};
 use ac_sim::game::domain::object::component::mob_status_hooks::SpeedHolder;
-use ac_sim::game::domain::object::component::path_spawner::PathSpawner;
 use ac_sim::game::domain::object::component::physic::circle_collider::CircleCollider;
 use ac_sim::game::domain::object::component::physic::collidable::Collidable;
 use ac_sim::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -120,10 +119,6 @@ struct PreviewContextHooks {
 }
 
 impl GameContextHooks for PreviewContextHooks {
-    fn suppresses_death_fields(&self) -> bool {
-        true
-    }
-
     fn initialize_prefab(&self, context: &GameContext, object: &GameObjectRef) -> bool {
         if self.creating_target.get() {
             object.add_collider(CircleCollider::new(object, 0.35, true));
@@ -312,14 +307,10 @@ impl<'a> PreviewCapture<'a> {
             .collect();
         let count = swarm.len();
         for (index, object) in swarm.iter().enumerate() {
-            let previous = object.get_position();
-            let mut position = previous;
+            let mut position = object.get_position();
             position.x = x;
             position.z = 5.0 + (index as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
             object.set_position_in_place(position);
-            for path_spawner in object.get_components::<PathSpawner>() {
-                path_spawner.move_with_unmoved_object(previous, position);
-            }
             self.staged_positions
                 .borrow_mut()
                 .insert(object.get_id(), position);

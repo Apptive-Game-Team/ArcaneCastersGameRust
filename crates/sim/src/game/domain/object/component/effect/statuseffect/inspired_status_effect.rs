@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use crate::component_interfaces;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::component::interval_attacker::IntervalAttacker;
@@ -39,8 +38,6 @@ impl InspiredStatusEffect {
 
 impl BaseStatusEffect for InspiredStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 
     fn expire(&self) {
         self.apply_attack_speed_modifier(0.0);

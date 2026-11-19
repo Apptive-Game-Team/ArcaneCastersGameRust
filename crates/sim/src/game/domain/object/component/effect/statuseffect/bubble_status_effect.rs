@@ -5,7 +5,6 @@ use std::rc::Rc;
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damage_interceptor::DamageInterceptor;
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
@@ -37,8 +36,6 @@ impl DamageInterceptor for BubbleStatusEffect {
 
 impl BaseStatusEffect for BubbleStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 }
 
 impl Component for BubbleStatusEffect {
@@ -60,6 +57,7 @@ impl Component for BubbleStatusEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::domain::magic::element_type::ElementType;
     use crate::game::domain::object::component::test_support::{context, detached};
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::object::vector3::Vector3;

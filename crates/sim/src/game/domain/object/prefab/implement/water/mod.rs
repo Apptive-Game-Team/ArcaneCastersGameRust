@@ -62,7 +62,6 @@ mod tests {
     use crate::game::domain::object::component::mob::statemachine::attacker::sea_serpent_mob::SeaSerpentMob;
     use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
     use crate::game::domain::object::component::mob::statemachine::attacker::water_slime_range_attack_mob::WaterSlimeRangeAttackMob;
-    use crate::game::domain::object::component::path_spawner::PathSpawner;
     use crate::game::domain::object::component::physic::rigid_body::RigidBody;
     use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
     use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -70,7 +69,7 @@ mod tests {
     use crate::game::domain::object::vector3::Vector3;
 
     #[test]
-    fn sea_serpent_attacks_any_target_with_a_beam_and_leaves_a_water_field_trail() {
+    fn sea_serpent_attacks_any_target_with_a_beam() {
         let context = context_with(&[
             ("sea_serpent", "mass", 10.0),
             ("sea_serpent", "radius", 1.2),
@@ -101,10 +100,6 @@ mod tests {
         assert_eq!(
             mob.mob_base().max_hp(),
             value(&context, "sea_serpent", "hp") as i32
-        );
-        assert_eq!(
-            sea_serpent.get_components_to_add_of::<PathSpawner>().len(),
-            1
         );
         assert_eq!(sea_serpent.get_components_to_add_of::<RigidBody>().len(), 1);
         let collider = sea_serpent
@@ -166,7 +161,6 @@ mod tests {
             value(&context, "water_slime", "radius") as f32
         );
         assert!(!collider.is_trigger());
-        assert!(water_slime.has_component::<PathSpawner>());
     }
 
     #[test]

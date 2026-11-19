@@ -15,7 +15,6 @@ use crate::game::domain::object::component::component::{
     Component, ComponentBase, downcast_component,
 };
 use crate::game::domain::object::component::effect::effect_apply_policy::EffectApplyPolicy;
-use crate::game::domain::object::component::effect::effect_immune_chart;
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
 use crate::game::domain::object::component::effect::statuseffect::bubble_status_effect::BubbleStatusEffect;
@@ -107,9 +106,6 @@ impl CommonEffectReceiver {
     /// `onReceive(Effect)` of this class.
     pub fn receive(&self, effect: Effect) {
         let game_object = self.game_object();
-        if effect_immune_chart::is_immune_to(&game_object, effect) {
-            return;
-        }
         match effect {
             Effect::Wet => {
                 let duration = self.status_float(ParameterKey::WetDuration);
@@ -119,23 +115,6 @@ impl CommonEffectReceiver {
                     EffectApplyPolicy::RefreshDuration,
                     duration,
                 );
-                if game_object.get_element().has(ElementType::Nature) {
-                    let heal = self.status_int(ParameterKey::WetNatureHeal);
-                    self.apply_effect(
-                        StatusEffectKey::DotHealNatureWithWaterField,
-                        || {
-                            DotStatusEffect::new(
-                                &game_object,
-                                duration,
-                                -heal,
-                                ElementType::None,
-                                StatusEffectKey::DotHealNatureWithWaterField,
-                            )
-                        },
-                        EffectApplyPolicy::RefreshDuration,
-                        duration,
-                    );
-                }
             }
             Effect::Burn => {
                 let duration = self.status_float(ParameterKey::BurnDuration);
@@ -184,7 +163,6 @@ impl CommonEffectReceiver {
                         SnaredStatusEffect::new(
                             &game_object,
                             duration,
-                            self.status_int(ParameterKey::SnareFireDamage),
                             self.status_float(ParameterKey::SnareSlowPercent),
                             StatusEffectKey::SnaredReceive,
                         )
@@ -342,11 +320,9 @@ mod tests {
             ("burn_duration", 7.0),
             ("burn_total_damage", 9.0),
             ("wet_duration", 6.0),
-            ("wet_nature_heal", 4.0),
             ("shock_stun_duration", 2.0),
             ("shock_refresh_duration", 5.0),
             ("snare_duration", 8.0),
-            ("snare_fire_damage", 11.0),
             ("snare_slow_percent", 0.25),
             ("leaf_field_heal_duration", 12.0),
             ("leaf_field_heal_amount", 6.0),
@@ -391,10 +367,6 @@ mod tests {
 
         receiver.on_receive(Effect::Wet);
         assert_eq!(remaining(&receiver, StatusEffectKey::WetReceive), 6.0);
-        assert_eq!(
-            remaining(&receiver, StatusEffectKey::DotHealNatureWithWaterField),
-            6.0
-        );
 
         receiver.on_receive(Effect::LeafFieldHeal);
         assert_eq!(
@@ -456,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn immune_elements_block_the_matching_effect() {
+    fn native_fire_can_receive_burn() {
         let context = tuned_context();
         let owner = owner(&context, ElementType::Fire);
         let receiver = CommonEffectReceiver::new(&owner);
@@ -464,7 +436,7 @@ mod tests {
         assert!(
             receiver
                 .get_effect_by_key(StatusEffectKey::BurnReceive)
-                .is_none()
+                .is_some()
         );
         receiver.on_receive(Effect::Wet);
         assert!(

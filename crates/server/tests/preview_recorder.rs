@@ -106,8 +106,28 @@ fn all_production_magic_scenarios_run() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(magics.len(), 88);
-    assert_eq!(scenarios, 132);
+    assert_eq!(magics.len(), 87);
+    assert_eq!(scenarios, 129);
+}
+
+#[test]
+fn movement_and_lightning_death_previews_do_not_create_fields() {
+    let recorder = recorder();
+    let inputs = inputs();
+    let magics = magics();
+    for (name, field) in [
+        ("ember_spirit_swarm", "FireField"),
+        ("water_slime_swarm", "WaterField"),
+        ("sea_serpent", "WaterField"),
+        ("tree_golem", "LeafField"),
+        ("tide_call", "WaterField"),
+        ("thunder_bird_swarm", "ElectricField"),
+    ] {
+        let recording = recorder.record(name, &inputs, &magics).unwrap();
+        for index in 0..recording.scenarios.len() {
+            assert_eq!(created_of_type(&recording, index, field), 0, "{name}");
+        }
+    }
 }
 
 #[test]

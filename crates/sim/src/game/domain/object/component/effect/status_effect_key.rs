@@ -10,7 +10,6 @@ pub enum StatusEffectKey {
     ShockOverloadReceive,
     SnaredReceive,
     KnockbackReceive,
-    DotHealNatureWithWaterField,
     DotHealNatureField,
     DotDealBurn,
     DotSandStorm,

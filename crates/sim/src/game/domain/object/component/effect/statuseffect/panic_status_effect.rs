@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use crate::component_interfaces;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::game_object::GameObject;
@@ -25,8 +24,6 @@ impl PanicStatusEffect {
 
 impl BaseStatusEffect for PanicStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 }
 
 impl Component for PanicStatusEffect {

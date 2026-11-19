@@ -5,7 +5,6 @@ use crate::game::domain::object::component::effect::receiver::common_effect_rece
 use crate::game::domain::object::component::mob::component::self_healer::SelfHealer;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::melee_attack_mob::MeleeAttackMob;
-use crate::game::domain::object::component::path_spawner::PathSpawner;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
@@ -47,7 +46,6 @@ impl PrefabInitializer for TreeGolemPrefabInitializer {
             p.float_value(ParameterKey::HealInterval),
             ElementType::Nature,
         ));
-        game_object.add_component(PathSpawner::new(game_object, PrefabType::LeafField, 1.0));
         game_object.set_element(ElementType::Nature);
         game_object.add_component(CommonEffectReceiver::new(game_object));
     }

@@ -14,9 +14,6 @@ use crate::game::dto::Effect;
 pub struct EffectProvider {
     base: ComponentBase,
     pub(crate) effect: Effect,
-    // Java's subclass KnockbackEffectProvider. A subclass cannot be found by its parent's
-    // concrete type in Rust, and GrassSpread asks `getComponents(EffectProvider.class)`, so the
-    // two are one type.
     pub(crate) knockback: bool,
 }
 

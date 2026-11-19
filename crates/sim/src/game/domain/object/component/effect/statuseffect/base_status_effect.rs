@@ -13,7 +13,6 @@
 
 use std::cell::Cell;
 
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::game_object::GameObject;
@@ -71,8 +70,6 @@ pub trait BaseStatusEffect: Component {
 
     /// `self` as a component, for `removeComponent(this)`.
     fn as_component(&self) -> &dyn Component;
-
-    fn on_attacked(&self, attack_type: ElementType);
 
     fn get_key(&self) -> StatusEffectKey {
         self.status().key
