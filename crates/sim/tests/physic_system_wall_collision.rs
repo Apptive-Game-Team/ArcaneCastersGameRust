@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use ac_sim::game::config::game_config;
-use ac_sim::game::domain::object::component::effect::receiver::lightning_summon_effect_receiver::LightningSummonEffectReceiver;
+use ac_sim::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use ac_sim::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use ac_sim::game::domain::object::component::mob::movement_speed_tracker::MovementSpeedTracker;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::coward_mob::CowardMob;
@@ -64,7 +64,7 @@ fn full_map_wall_keeps_coward_inside_during_actual_panic_state() {
     let coward_mob = CowardMob::new(&unit, 10, 2.0, TargetMask::Ground.bit(), 1, 1.0, 3.0, 1.0);
     unit.add_component(rigid_body);
     unit.add_component(coward_mob.clone());
-    unit.add_component(LightningSummonEffectReceiver::new(&unit));
+    unit.add_component(CommonEffectReceiver::new(&unit));
     unit.add_collider(CircleCollider::new(&unit, 0.5, false));
     unit.flush_components();
     unit.set_status(Status::Idle);

@@ -9,7 +9,6 @@ pub mod frenzy_status_effect;
 pub mod idle_aura_status_effect;
 pub mod inspired_status_effect;
 pub mod knockback_status_effect;
-pub mod overcharge_status_effect;
 pub mod panic_status_effect;
 pub mod shock_status_effect;
 pub mod slow_status_effect;

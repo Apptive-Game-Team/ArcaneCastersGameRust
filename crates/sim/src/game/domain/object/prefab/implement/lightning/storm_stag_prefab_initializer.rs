@@ -2,7 +2,6 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
-use crate::game::domain::object::component::effect::statuseffect::overcharge_status_effect::OverchargeStatusEffect;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::movement_speed_tracker::MovementSpeedTracker;
 use crate::game::domain::object::component::mob::statemachine::attacker::storm_stag_mob::StormStagMob;
@@ -50,14 +49,12 @@ impl PrefabInitializer for StormStagPrefabInitializer {
         ));
         game_object.set_element(ElementType::Lightning);
         game_object.add_component(CommonEffectReceiver::new(game_object));
-        game_object.add_component(OverchargeStatusEffect::new(game_object, f32::INFINITY));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
     use crate::game::domain::object::prefab::implement::fire::test_support::{
         context_with, detached,
     };
@@ -66,7 +63,7 @@ mod tests {
     use crate::game::dto::effect::Effect;
 
     #[test]
-    fn starts_permanently_overcharged() {
+    fn starts_without_overcharge() {
         // Java's mocked parameters answer 0 for every row the test does not set
         let mut source = MapParameterSource::new();
         for parameter in [
@@ -85,13 +82,7 @@ mod tests {
         let storm_stag = detached(&context, PrefabType::StormStag, Vector3::ZERO);
 
         StormStagPrefabInitializer.initialize(&storm_stag);
-
-        let overcharge = storm_stag
-            .get_components_to_add_of::<OverchargeStatusEffect>()
-            .into_iter()
-            .next()
-            .expect("overcharge");
-        assert!(overcharge.get_remaining() > 0.0 && overcharge.get_remaining().is_infinite());
-        assert!(storm_stag.get_effects().contains(&Effect::Overcharge));
+        storm_stag.flush_components();
+        assert!(!storm_stag.get_effects().contains(&Effect::Overcharge));
     }
 }

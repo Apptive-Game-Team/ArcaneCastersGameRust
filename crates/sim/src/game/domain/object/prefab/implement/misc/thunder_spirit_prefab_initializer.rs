@@ -2,7 +2,6 @@
 
 use crate::game::config::game_config::AERIAL_MOB_INIT_HEIGHT;
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::projectile_range_attack_mob::ProjectileRangeAttackMob;
@@ -51,7 +50,6 @@ impl PrefabInitializer for ThunderSpiritPrefabInitializer {
             0.5,
         ));
         game_object.set_elements([ElementType::Lightning, ElementType::Wind]);
-        game_object.add_component(ElectricDeathEnergy::new(game_object));
         game_object.add_component_immediately(CommonEffectReceiver::new(game_object));
     }
 }

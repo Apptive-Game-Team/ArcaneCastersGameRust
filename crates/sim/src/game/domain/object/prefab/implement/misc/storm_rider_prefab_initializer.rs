@@ -1,7 +1,6 @@
 //! Port of `J/game/domain/object/prefab/implement/misc/StormRiderPrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::player_prio_mob::PlayerPrioMob;
@@ -44,7 +43,6 @@ impl PrefabInitializer for StormRiderPrefabInitializer {
             p.float_value(ParameterKey::AttackInterval),
         ));
         game_object.set_elements([ElementType::Lightning, ElementType::Water]);
-        game_object.add_component(ElectricDeathEnergy::new(game_object));
         game_object.add_component_immediately(CommonEffectReceiver::new(game_object));
     }
 }

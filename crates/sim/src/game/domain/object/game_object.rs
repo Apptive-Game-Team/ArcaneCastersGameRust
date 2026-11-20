@@ -335,23 +335,6 @@ impl GameObject {
         }
     }
 
-    /// `getComponentsToRemove().remove(component)`: takes a queued removal back (the component
-    /// stays in the active list and `on_destroy` does not run). True when it was queued.
-    pub fn cancel_component_removal(&self, component: &dyn Component) -> bool {
-        let target = component as *const dyn Component as *const ();
-        let mut queued = self.components_to_remove.borrow_mut();
-        match queued
-            .iter()
-            .position(|candidate| Rc::as_ptr(candidate) as *const () == target)
-        {
-            Some(index) => {
-                queued.remove(index);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// `getComponents().add(component)`: appends straight to the active list, bypassing the
     /// queue. Prefab initializers do this in Java; `start` then starts these components first,
     /// before the ones queued with [`add_component`](Self::add_component). Port each Java call

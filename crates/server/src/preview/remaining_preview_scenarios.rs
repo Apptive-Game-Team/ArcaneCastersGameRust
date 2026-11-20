@@ -511,40 +511,6 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 },
             );
         }
-        let electric_death = match name {
-            "thunder_spirit" => Some(PrefabType::ThunderSpirit),
-            "storm_rider" => Some(PrefabType::StormRider),
-            "zap_mouse" => Some(PrefabType::ZapMouse),
-            _ => None,
-        };
-        if let Some(prefab_type) = electric_death {
-            let c = self.capture();
-            let cast = c.cast(&*c.magic(name), v(5.0, 0.0, 5.0));
-            let unit = cast
-                .into_iter()
-                .find(|object| object.get_type() == prefab_type)
-                .unwrap_or_else(|| panic!("No value present: {prefab_type:?}"));
-            let absorber = GameObject::new(
-                Master::LeftPlayer,
-                PrefabType::ElectricSlime,
-                v(5.3, 0.0, 5.0),
-                &c.context,
-            );
-            c.record(
-                clips,
-                name,
-                "death_energy",
-                "사망·아군 전기 에너지 흡수",
-                "Combat death and allied energy absorption",
-                4.0,
-                |tick| {
-                    if tick == 24 {
-                        absorber.set_position(unit.get_position().plus_xyz(0.1, 0.0, 0.0));
-                        mob(&unit).on_damaged(AttackInfo::new(100000, ElementType::None));
-                    }
-                },
-            );
-        }
         if [
             "rock_mage",
             "cloud_dragon",

@@ -1,8 +1,7 @@
 //! Port of `J/game/domain/object/prefab/implement/lightning/ElectricSlimePrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
-use crate::game::domain::object::component::effect::receiver::lightning_summon_effect_receiver::LightningSummonEffectReceiver;
+use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
@@ -46,7 +45,6 @@ impl PrefabInitializer for ElectricSlimePrefabInitializer {
             slime_parameters.float_value(ParameterKey::AttackInterval),
         ));
         game_object.set_element(ElementType::Lightning);
-        game_object.add_component(ElectricDeathEnergy::new(game_object));
-        game_object.add_component_immediately(LightningSummonEffectReceiver::new(game_object));
+        game_object.add_component_immediately(CommonEffectReceiver::new(game_object));
     }
 }

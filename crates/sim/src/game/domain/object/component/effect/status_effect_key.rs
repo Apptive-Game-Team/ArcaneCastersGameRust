@@ -17,6 +17,5 @@ pub enum StatusEffectKey {
     InspiredReceive,
     PanicReceive,
     BubbleReceive,
-    OverchargeReceive,
     TrapStunReceive,
 }

@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use super::effect_application::EffectApplication;
 use super::receiver::effect_receiver::EffectReceiver;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -46,10 +45,7 @@ impl Collidable for EffectProvider {
             return;
         }
         if let Some(effect_receiver) = other_object.get_component::<dyn EffectReceiver>() {
-            effect_receiver.on_receive_application(&EffectApplication::new(
-                self.effect,
-                Some(self.game_object()),
-            ));
+            effect_receiver.on_receive(self.effect);
         }
     }
 }
