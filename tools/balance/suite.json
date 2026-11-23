@@ -1,0 +1,1182 @@
+{
+  "scenarios": [
+    {
+      "id": "tree-rock-4",
+      "label": "나무 골렘 · 바위 전열 · 거리 4",
+      "question": "회복 감소가 바위 병력 상대 전열의 잔여 HP·유지 시간에 미치는 영향",
+      "durationTicks": 800,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "TreeGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "AquaArcher",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 3.5,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "magma-rock-4",
+      "label": "용암 정령 · 바위 전열 · 거리 4",
+      "question": "HP 감소로 용암 정령의 생존과 상대 마스터에게 도달하는 압력이 얼마나 줄어드는가",
+      "durationTicks": 1400,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "MagmaSpirit",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "support-4",
+      "label": "회복 토템 · 바위 전열 · 거리 4",
+      "question": "토템의 회복 감소가 동일 전열의 잔여 HP·제거 시각에 미치는 영향",
+      "durationTicks": 700,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 10,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "healing_totem",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tree-rock-6",
+      "label": "나무 골렘 · 바위 전열 · 거리 6",
+      "question": "회복 감소가 바위 병력 상대 전열의 잔여 HP·유지 시간에 미치는 영향",
+      "durationTicks": 800,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "TreeGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "AquaArcher",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 3.5,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "magma-rock-6",
+      "label": "용암 정령 · 바위 전열 · 거리 6",
+      "question": "HP 감소로 용암 정령의 생존과 상대 마스터에게 도달하는 압력이 얼마나 줄어드는가",
+      "durationTicks": 1400,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "MagmaSpirit",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "support-6",
+      "label": "회복 토템 · 바위 전열 · 거리 6",
+      "question": "토템의 회복 감소가 동일 전열의 잔여 HP·제거 시각에 미치는 영향",
+      "durationTicks": 700,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "healing_totem",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tree-rock-8",
+      "label": "나무 골렘 · 바위 전열 · 거리 8",
+      "question": "회복 감소가 바위 병력 상대 전열의 잔여 HP·유지 시간에 미치는 영향",
+      "durationTicks": 800,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "TreeGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "AquaArcher",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 3.5,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "magma-rock-8",
+      "label": "용암 정령 · 바위 전열 · 거리 8",
+      "question": "HP 감소로 용암 정령의 생존과 상대 마스터에게 도달하는 압력이 얼마나 줄어드는가",
+      "durationTicks": 1400,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "MagmaSpirit",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "support-8",
+      "label": "회복 토템 · 바위 전열 · 거리 8",
+      "question": "토템의 회복 감소가 동일 전열의 잔여 HP·제거 시각에 미치는 영향",
+      "durationTicks": 700,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 14,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "healing_totem",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tree-fire",
+      "label": "나무 골렘 · 불 원소 대응",
+      "question": "회복 감소가 불 원소 대응에서도 과도한 손실을 만드는가",
+      "durationTicks": 700,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "TreeGolem",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11,
+            "y": 0,
+            "z": 6
+          }
+        },
+        {
+          "prefab": "FireSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "casts": [],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tree-overgrowth",
+      "label": "과생장 · 씨앗 2기 진화",
+      "question": "본체 회복 조정이 과생장 진화 병력에도 영향을 미치는가",
+      "durationTicks": 800,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "SeedSpirit",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 4.6
+          }
+        },
+        {
+          "prefab": "SeedSpirit",
+          "side": "LeftPlayer",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5.4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 4
+          }
+        },
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 6
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tower-water-packed",
+      "label": "드래곤 타워 · water-packed",
+      "question": "화염 피해 증가가 소형 무리의 돌파 수·마스터 피해에 미치는 영향",
+      "durationTicks": 600,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 4.125
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 4.475
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 4.825
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 5.175
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 5.525
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 5.875
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "dragon_tower",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tower-water-spread",
+      "label": "드래곤 타워 · water-spread",
+      "question": "화염 피해 증가가 소형 무리의 돌파 수·마스터 피해에 미치는 영향",
+      "durationTicks": 600,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 2.25
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 3.3499999999999996
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 4.45
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 5.55
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 6.65
+          }
+        },
+        {
+          "prefab": "WaterSlime",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 7.75
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "dragon_tower",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "tower-ember",
+      "label": "드래곤 타워 · ember",
+      "question": "화염 피해 증가가 소형 무리의 돌파 수·마스터 피해에 미치는 영향",
+      "durationTicks": 600,
+      "startingMana": 120,
+      "fixtures": [
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 3.25
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 3.95
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 4.65
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 5.35
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 11.5,
+            "y": 0,
+            "z": 6.05
+          }
+        },
+        {
+          "prefab": "EmberSpirit",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12.1,
+            "y": 0,
+            "z": 6.75
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "dragon_tower",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "overgrowth-budget",
+      "label": "과생장 · 빠듯한 시작 마나",
+      "question": "비용 증가가 연속 시전의 성공·마나 여유에 미치는 영향",
+      "durationTicks": 700,
+      "startingMana": 35,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 13,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "tick": 25,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6.5,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "tick": 100,
+          "side": "LeftPlayer",
+          "magic": "tree_golem",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "overgrowth-interrupted",
+      "label": "과생장 · 준비 중 화염탄",
+      "question": "준비 중 방해를 받았을 때 비용 증가의 손실",
+      "durationTicks": 700,
+      "startingMana": 35,
+      "fixtures": [],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "tick": 15,
+          "side": "RightPlayer",
+          "magic": "fire_shot",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "tick": 25,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6.5,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "seed-nest-overgrowth",
+      "label": "씨앗 둥지 · 과생장",
+      "question": "생산 대기를 포함한 조합에서 비용 증가가 시전 가능 시점에 미치는 영향",
+      "durationTicks": 800,
+      "startingMana": 35,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 13,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "seed_nest",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 5
+          }
+        },
+        {
+          "tick": 220,
+          "side": "LeftPlayer",
+          "magic": "overgrowth",
+          "position": {
+            "x": 6.5,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    },
+    {
+      "id": "direct-tree",
+      "label": "나무 골렘 직접 소환 대조",
+      "question": "과생장 비용 변경의 비대상 시나리오가 유지되는가",
+      "durationTicks": 800,
+      "startingMana": 35,
+      "fixtures": [
+        {
+          "prefab": "RockGolem",
+          "side": "RightPlayer",
+          "position": {
+            "x": 12,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "casts": [
+        {
+          "tick": 0,
+          "side": "LeftPlayer",
+          "magic": "tree_golem",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 5
+          }
+        }
+      ],
+      "allowedMagics": [
+        "tree_golem",
+        "rock_golem",
+        "magma_spirit",
+        "dragon_tower",
+        "healing_totem",
+        "overgrowth",
+        "seed_nest",
+        "fire_shot",
+        "water_shot",
+        "chain_lightning"
+      ]
+    }
+  ],
+  "patches": [
+    {
+      "id": "tree-heal",
+      "label": "나무 골렘 회복 30 → 20",
+      "question": "전열 유지와 과생장 조합의 손실을 함께 확인한다",
+      "metric": "TreeGolem의 HP 적분·제거 시각, 양측 마스터 잔여 HP",
+      "overrides": {
+        "tree_golem.heal_amount": 20
+      },
+      "scenarios": [
+        "tree-rock-4",
+        "tree-rock-6",
+        "tree-rock-8",
+        "tree-fire",
+        "tree-overgrowth",
+        "direct-tree"
+      ]
+    },
+    {
+      "id": "magma-hp",
+      "label": "용암 정령 HP 1750 → 1500",
+      "question": "HP 하향이 바위 전열 상대 우위를 얼마나 줄이는가",
+      "metric": "MagmaSpirit 제거 시각·HP 적분, 마스터 잔여 HP",
+      "overrides": {
+        "magma_spirit.hp": 1500
+      },
+      "scenarios": [
+        "magma-rock-4",
+        "magma-rock-6",
+        "magma-rock-8"
+      ]
+    },
+    {
+      "id": "dragon-damage",
+      "label": "드래곤 화염 피해 30 → 40",
+      "question": "소형 무리 대응이 개선되는가",
+      "metric": "적 생존 수·HP 적분, 왼쪽 마스터 잔여 HP",
+      "overrides": {
+        "dragon_flame.damage": 40
+      },
+      "scenarios": [
+        "tower-water-packed",
+        "tower-water-spread",
+        "tower-ember"
+      ]
+    },
+    {
+      "id": "totem-heal",
+      "label": "회복 토템 회복 30 → 20",
+      "question": "지원 효율 감소가 전열 유지에 미치는 영향",
+      "metric": "왼쪽 RockGolem HP 적분·제거 시각, 양측 마스터 잔여 HP",
+      "overrides": {
+        "healing_totem.damage": -20
+      },
+      "scenarios": [
+        "support-4",
+        "support-6",
+        "support-8"
+      ]
+    },
+    {
+      "id": "overgrowth-cost",
+      "label": "과생장 마나 20 → 25",
+      "question": "준비형 조합의 비용 증가가 실제 시전에 미치는 영향",
+      "metric": "시전 성공·실패, 사용·잔여 마나, 진화한 TreeGolem 수",
+      "overrides": {
+        "overgrowth.mana_cost": 25
+      },
+      "scenarios": [
+        "tree-overgrowth",
+        "overgrowth-budget",
+        "overgrowth-interrupted",
+        "seed-nest-overgrowth"
+      ]
+    }
+  ],
+  "seeds": [
+    0,
+    17,
+    91
+  ]
+}

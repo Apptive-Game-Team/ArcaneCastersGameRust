@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use super::effect_application::EffectApplication;
 use super::receiver::effect_receiver::EffectReceiver;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -14,9 +13,6 @@ use crate::game::dto::Effect;
 pub struct EffectProvider {
     base: ComponentBase,
     pub(crate) effect: Effect,
-    // Java's subclass KnockbackEffectProvider. A subclass cannot be found by its parent's
-    // concrete type in Rust, and GrassSpread asks `getComponents(EffectProvider.class)`, so the
-    // two are one type.
     pub(crate) knockback: bool,
 }
 
@@ -49,10 +45,7 @@ impl Collidable for EffectProvider {
             return;
         }
         if let Some(effect_receiver) = other_object.get_component::<dyn EffectReceiver>() {
-            effect_receiver.on_receive_application(&EffectApplication::new(
-                self.effect,
-                Some(self.game_object()),
-            ));
+            effect_receiver.on_receive(self.effect);
         }
     }
 }

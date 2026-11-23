@@ -24,7 +24,6 @@ fire_slime_nest
 fire_spirit
 firework_tower
 frenzy_totem
-grass_generator
 healing_totem
 leafair
 life_tree

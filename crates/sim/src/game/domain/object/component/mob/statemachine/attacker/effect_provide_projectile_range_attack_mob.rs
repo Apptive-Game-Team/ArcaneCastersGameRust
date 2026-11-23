@@ -5,7 +5,6 @@ use std::rc::{Rc, Weak};
 use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob};
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::effect::effect_application::EffectApplication;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
@@ -81,8 +80,7 @@ impl EffectProvideProjectileRangeAttackMob {
                 attacker.set_status(Status::Attack);
             }
             if let Some(effect_receiver) = target.get_component::<dyn EffectReceiver>() {
-                effect_receiver
-                    .on_receive_application(&EffectApplication::new(effect, Some(attacker)));
+                effect_receiver.on_receive(effect);
             }
             true
         });

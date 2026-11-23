@@ -19,6 +19,7 @@ use ac_sim::game::domain::object::prefab::{
     prefab_provider::PrefabProvider, prefab_type::PrefabType,
 };
 use ac_sim::game::domain::object::vector3::Vector3;
+use ac_sim::game::domain::parameter::{GameObjectKey, ParameterKey};
 use ac_sim::game::domain::parameters::Parameters;
 use ac_sim::game::domain::player_data::PlayerData;
 use ac_sim::game::domain::session_object::{FrameSink, SessionConfig, SessionObject};
@@ -301,7 +302,24 @@ impl TutorialBattle {
     fn spawn_wave(&self) {
         let hell = self.faction == "HELL";
         match self.stage {
-            0 if hell => self.spawn(PrefabType::VineSpirit, 1, 8.0, 5.0, 0.0),
+            0 if hell => {
+                let context = self.context();
+                let target = GameObject::new(
+                    Master::RightPlayer,
+                    PrefabType::VineSpirit,
+                    Vector3::new(8.0, 0.0, 5.0),
+                    &context,
+                );
+                let mob = target
+                    .get_component::<dyn Mob>()
+                    .expect("Tutorial shot target");
+                let damage = context
+                    .get_parameters()
+                    .object(GameObjectKey::FireShot)
+                    .int_value(ParameterKey::Damage);
+                // 첫 조준 실습은 원소 상성 없이도 정확히 조준한 한 발로 끝낸다.
+                mob.override_max_hp(mob.get_max_hp().min(damage));
+            }
             0 => self.spawn(PrefabType::WaterSlime, 5, 8.0, 5.0, 0.35),
             1 => self.spawn(PrefabType::WaterSlime, 8, 5.5, 5.0, 0.4),
             2 => self.spawn(PrefabType::MiniRock, 6, 9.0, 5.0, 0.3),

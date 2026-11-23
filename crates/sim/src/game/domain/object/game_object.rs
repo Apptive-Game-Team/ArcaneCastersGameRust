@@ -71,6 +71,20 @@ impl GameObject {
         object
     }
 
+    pub(crate) fn new_with_prefab_initializer(
+        master: Master,
+        prefab_type: PrefabType,
+        position: Vector3,
+        game_context: &GameContext,
+        initialize_prefab: impl FnOnce(&GameObjectRef),
+    ) -> GameObjectRef {
+        let object = Self::new_detached(master, prefab_type, position, game_context);
+        game_context.create_game_object_with_start(&object, |object| {
+            object.start_with_prefab_initializer(initialize_prefab);
+        });
+        object
+    }
+
     /// `new GameObject(parent, master, prefabType)`: at the parent's position, in its context.
     pub fn new_with_parent_and_master(
         parent: &GameObject,
@@ -321,23 +335,6 @@ impl GameObject {
         }
     }
 
-    /// `getComponentsToRemove().remove(component)`: takes a queued removal back (the component
-    /// stays in the active list and `on_destroy` does not run). True when it was queued.
-    pub fn cancel_component_removal(&self, component: &dyn Component) -> bool {
-        let target = component as *const dyn Component as *const ();
-        let mut queued = self.components_to_remove.borrow_mut();
-        match queued
-            .iter()
-            .position(|candidate| Rc::as_ptr(candidate) as *const () == target)
-        {
-            Some(index) => {
-                queued.remove(index);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// `getComponents().add(component)`: appends straight to the active list, bypassing the
     /// queue. Prefab initializers do this in Java; `start` then starts these components first,
     /// before the ones queued with [`add_component`](Self::add_component). Port each Java call
@@ -521,11 +518,16 @@ impl GameObject {
     /// Runs the prefab initializer, activates the queued components, starts every component and
     /// turns the object `Idle`. The context calls it from [`new`](Self::new).
     pub fn start(&self) {
-        let game_context = self.get_game_context();
-        let me = self.rc();
-        if !game_context.initialize_prefab(&me) {
-            game_context.prefab_provider().initialize(&me);
-        }
+        self.start_with_prefab_initializer(|object| {
+            let game_context = object.get_game_context();
+            if !game_context.initialize_prefab(object) {
+                game_context.prefab_provider().initialize(object);
+            }
+        });
+    }
+
+    fn start_with_prefab_initializer(&self, initialize_prefab: impl FnOnce(&GameObjectRef)) {
+        initialize_prefab(&self.rc());
         let to_add = std::mem::take(&mut *self.components_to_add.borrow_mut());
         self.components.borrow_mut().extend(to_add);
         for component in self.get_all_components() {

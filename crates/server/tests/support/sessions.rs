@@ -194,6 +194,7 @@ pub fn session(
         left_deck_card_ids: None,
         right_deck_card_ids: None,
         tick_rate: None,
+        start_protocol_version: None,
     }
 }
 

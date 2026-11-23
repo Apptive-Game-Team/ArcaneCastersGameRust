@@ -1,14 +1,12 @@
 //! Port of `J/game/domain/object/prefab/implement/explode/MagmaExplosionPrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::effect_provider::EffectProvider;
-use crate::game::domain::object::component::magic::explode::Explode;
+use crate::game::domain::object::component::magic::magma_eruption::MagmaEruption;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::{GameObjectKey, ParameterKey};
-use crate::game::dto::effect::Effect;
 
 #[derive(Debug, Default)]
 pub struct MagmaExplosionPrefabInitializer;
@@ -29,11 +27,15 @@ impl PrefabInitializer for MagmaExplosionPrefabInitializer {
             true,
         ));
         game_object.set_element(ElementType::Fire);
-        game_object.add_component_immediately(EffectProvider::new(game_object, Effect::Burn));
-        game_object.add_component_immediately(Explode::with_radius(
+        game_object.add_component_immediately(MagmaEruption::new(
             game_object,
             parameters.int_value(ParameterKey::Damage),
             parameters.float_value(ParameterKey::Radius),
+            context.get_parameters().get_value_or_default(
+                GameObjectKey::MagmaExplosion,
+                "trigger_delay",
+                3.0,
+            ) as f32,
         ));
     }
 }

@@ -63,7 +63,6 @@ mod tests {
     use crate::game::domain::magic::magic::Magic;
     use crate::game::domain::magic::magic_registry::MagicRegistry;
     use crate::game::domain::object::component::component::Component;
-    use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
     use crate::game::domain::object::component::mob::mob::Mob;
     use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
     use crate::game::domain::object::component::test_support::TestMob;
@@ -151,7 +150,6 @@ mod tests {
         assert!(object.element_total().contains(&ElementType::Rock));
         assert!(!object.element_total().contains(&ElementType::Lightning));
         assert!(object.get_component::<ZPhysics>().unwrap().is_aerial());
-        assert!(!object.has_component::<ElectricDeathEnergy>());
         assert_eq!(object.get_component::<dyn Mob>().unwrap().get_hp(), 240);
     }
 

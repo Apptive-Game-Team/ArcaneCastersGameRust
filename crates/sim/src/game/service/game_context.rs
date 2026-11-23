@@ -72,10 +72,6 @@ pub trait GameContextHooks {
         false
     }
 
-    fn suppresses_death_fields(&self) -> bool {
-        false
-    }
-
     /// Ordinary matches isolate one failed object. Offline captures reject the incomplete
     /// recording.
     fn on_object_initialization_failed(&self, _game_object: &GameObjectRef, _error: &str) {}
@@ -576,10 +572,6 @@ impl GameContext {
         self.hooks().initialize_prefab(self, game_object)
     }
 
-    pub fn suppresses_death_fields(&self) -> bool {
-        self.hooks().suppresses_death_fields()
-    }
-
     pub fn on_object_initialization_failed(&self, game_object: &GameObjectRef, error: &str) {
         self.hooks()
             .on_object_initialization_failed(game_object, error);
@@ -630,10 +622,18 @@ impl GameContext {
     /// missing parameter row, a bad prefab) must not end the whole match: drop that object, tell
     /// the client nothing about it, and go on.
     pub fn create_game_object(&self, game_object: &GameObjectRef) {
+        self.create_game_object_with_start(game_object, |object| object.start());
+    }
+
+    pub(crate) fn create_game_object_with_start(
+        &self,
+        game_object: &GameObjectRef,
+        start: impl FnOnce(&GameObjectRef),
+    ) {
         self.hooks().before_create_game_object(self);
         self.add_game_object(game_object.clone());
         let started = catch_unwind(AssertUnwindSafe(|| {
-            game_object.start();
+            start(game_object);
             self.initialize_created_object(game_object);
         }));
         if let Err(payload) = started {

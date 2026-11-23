@@ -3,7 +3,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::effect_application::EffectApplication;
 use super::receiver::effect_receiver::EffectReceiver;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -58,10 +57,7 @@ impl Component for AreaEffectProvider {
         let game_object = self.game_object();
         for target in context.overlap_sphere_all_of(&game_object, self.radius) {
             if let Some(receiver) = target.get_component::<dyn EffectReceiver>() {
-                receiver.on_receive_application(&EffectApplication::new(
-                    self.effect,
-                    Some(game_object.clone()),
-                ));
+                receiver.on_receive(self.effect);
             }
         }
     }

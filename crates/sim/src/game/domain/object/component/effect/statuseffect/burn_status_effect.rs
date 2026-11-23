@@ -5,7 +5,6 @@ use std::rc::Rc;
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use super::wet_status_effect::WetStatusEffect;
 use crate::component_interfaces;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::game_object::GameObject;
@@ -26,8 +25,6 @@ impl BurnStatusEffect {
 
 impl BaseStatusEffect for BurnStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 }
 
 impl Component for BurnStatusEffect {
@@ -74,13 +71,11 @@ mod tests {
         let wet = WetStatusEffect::new(&owner, 5.0, StatusEffectKey::WetReceive);
         owner.add_component_immediately(wet.clone());
         wet.start();
-        assert!(owner.get_element().has(ElementType::Water));
 
         let burn = BurnStatusEffect::new(&owner, 5.0, StatusEffectKey::BurnReceive);
         owner.add_component_immediately(burn.clone());
         burn.start();
 
-        assert!(!owner.get_element().has(ElementType::Water));
         assert!(!owner.has_effect(Effect::Wet));
         assert!(!owner.has_effect(Effect::Burn));
         owner.flush_components();

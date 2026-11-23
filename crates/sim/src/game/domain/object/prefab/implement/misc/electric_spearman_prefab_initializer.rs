@@ -1,8 +1,7 @@
 //! 비전 보병과 같은 지상 단일 근접 공격을 사용하는 전기 창병.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
-use crate::game::domain::object::component::effect::receiver::lightning_summon_effect_receiver::LightningSummonEffectReceiver;
+use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::attack_mob::AttackMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
@@ -47,8 +46,7 @@ impl PrefabInitializer for ElectricSpearmanPrefabInitializer {
             stats.float_value(ParameterKey::AttackRange),
         ));
         game_object.set_element(ElementType::Lightning);
-        game_object.add_component(ElectricDeathEnergy::new(game_object));
-        game_object.add_component(LightningSummonEffectReceiver::new(game_object));
+        game_object.add_component(CommonEffectReceiver::new(game_object));
     }
 }
 
@@ -123,8 +121,7 @@ mod tests {
         assert_eq!(object.get_position().y, 0.0);
         assert_eq!(object.element_total().len(), 1);
         assert!(object.element_total().contains(&ElementType::Lightning));
-        assert!(object.has_component::<ElectricDeathEnergy>());
-        assert!(object.has_component::<LightningSummonEffectReceiver>());
+        assert!(object.has_component::<CommonEffectReceiver>());
         assert!(!object.get_component::<ZPhysics>().unwrap().is_aerial());
         assert_eq!(object.get_component::<dyn Mob>().unwrap().get_hp(), 306);
         let mob = object.get_component::<AttackMob>().unwrap();

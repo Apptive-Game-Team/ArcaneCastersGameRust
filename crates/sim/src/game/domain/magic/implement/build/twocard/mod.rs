@@ -4,7 +4,6 @@ pub mod crater_magic;
 pub mod dragon_tower_magic;
 pub mod electric_tower_magic;
 pub mod firework_tower_magic;
-pub mod grass_generator_magic;
 pub mod life_tree_magic;
 pub mod rock_turret_magic;
 pub mod shock_trap_magic;
@@ -31,10 +30,6 @@ pub fn register(registry: &mut MagicRegistry) {
     registry.register(
         "firework_tower",
         Arc::new(firework_tower_magic::FireworkTowerMagic::new()),
-    );
-    registry.register(
-        "grass_generator",
-        Arc::new(grass_generator_magic::GrassGeneratorMagic::new()),
     );
     registry.register("life_tree", Arc::new(life_tree_magic::LifeTreeMagic::new()));
     registry.register(

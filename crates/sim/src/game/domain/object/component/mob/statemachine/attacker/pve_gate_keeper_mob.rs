@@ -57,10 +57,6 @@ impl Mob for PveGateKeeperMob {
     fn on_death(&self) {
         self.game_object().destroy();
     }
-
-    fn leaves_death_field(&self) -> bool {
-        false
-    }
 }
 
 impl PveObjectiveTarget for PveGateKeeperMob {

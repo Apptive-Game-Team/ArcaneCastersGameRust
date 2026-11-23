@@ -15,6 +15,8 @@ use ac_sim::game::domain::magic::magic::BoundMagic;
 use ac_sim::game::domain::magic::magic_registry::MagicRegistry;
 use ac_sim::game::domain::object::prefab::prefab_provider::PrefabProvider;
 
+use ac_sim::game::dto::Effect;
+
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/parity/fixtures");
 
 fn inputs() -> BTreeMap<String, f64> {
@@ -106,8 +108,56 @@ fn all_production_magic_scenarios_run() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(magics.len(), 88);
-    assert_eq!(scenarios, 132);
+    assert_eq!(magics.len(), 87);
+    assert_eq!(scenarios, 125);
+}
+
+#[test]
+fn movement_and_lightning_death_previews_do_not_create_fields() {
+    let recorder = recorder();
+    let inputs = inputs();
+    let magics = magics();
+    for (name, field) in [
+        ("ember_spirit_swarm", "FireField"),
+        ("water_slime_swarm", "WaterField"),
+        ("sea_serpent", "WaterField"),
+        ("tree_golem", "LeafField"),
+        ("tide_call", "WaterField"),
+        ("thunder_bird_swarm", "ElectricField"),
+    ] {
+        let recording = recorder.record(name, &inputs, &magics).unwrap();
+        for index in 0..recording.scenarios.len() {
+            assert_eq!(created_of_type(&recording, index, field), 0, "{name}");
+        }
+    }
+}
+
+#[test]
+fn thunder_bird_death_does_not_overcharge_allied_birds() {
+    let recording = recorder()
+        .record("thunder_bird_swarm", &inputs(), &magics())
+        .unwrap();
+    let death_fall = recording
+        .scenarios
+        .iter()
+        .find(|clip| clip.id == "death_fall")
+        .unwrap();
+    for frame in &death_fall.frames {
+        assert!(
+            frame
+                .objects
+                .update
+                .iter()
+                .all(|unit| !unit.effects.contains(&Effect::Overcharge))
+        );
+        assert!(
+            frame
+                .objects
+                .projectile
+                .iter()
+                .all(|projectile| projectile.r#type != "ElectricAbsorb")
+        );
+    }
 }
 
 #[test]

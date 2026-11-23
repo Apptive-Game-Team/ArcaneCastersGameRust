@@ -1,13 +1,9 @@
-//! Port of `ElectricDeathEnergyPrefabAllowlistTest` and `RockDeathRemnantPrefabAllowlistTest`,
-//! covering every initializer the Java tests list, across all families. Java builds each object
-//! against a mocked `GameContext` and a mocked `Parameters` that answers 0; here the context holds
-//! a table with every parameter row set to 1.0, since a real table throws for a missing row.
+//! `RockDeathRemnantPrefabAllowlistTest`를 이식한 테스트.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::game::domain::object::component::combat_death_listener::CombatDeathListener;
-use crate::game::domain::object::component::effect::electric_death_energy::ElectricDeathEnergy;
 use crate::game::domain::object::component::effect::rock_death_remnant::RockDeathRemnant;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -53,29 +49,6 @@ fn first_component<T: 'static>(game_object: &GameObject) -> Option<Rc<T>> {
     })
 }
 
-fn electric_eligible() -> Vec<Box<dyn PrefabInitializer>> {
-    vec![
-        Box::new(crate::game::domain::object::prefab::implement::misc::electric_spearman_prefab_initializer::ElectricSpearmanPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::lightning::electric_slime_prefab_initializer::ElectricSlimePrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::lightning::zap_mouse_prefab_initializer::ZapMousePrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::lightning_tadpole_prefab_initializer::LightningTadpolePrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::pve::pve_lightning_tadpole_prefab_initializer::PveLightningTadpolePrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::thunder_spirit_prefab_initializer::ThunderSpiritPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::third::thunder_bird_prefab_initializer::ThunderBirdPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::storm_rider_prefab_initializer::StormRiderPrefabInitializer),
-    ]
-}
-
-fn electric_excluded() -> Vec<Box<dyn PrefabInitializer>> {
-    vec![
-        Box::new(crate::game::domain::object::prefab::implement::build::electric_tower_prefab_initializer::ElectricTowerPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::lightning::electric_summon_prefab_initializer::ElectricSummonPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::mana_well_prefab_initializer::ManaWellPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::misc::dimension_toad_prefab_initializer::DimensionToadPrefabInitializer),
-        Box::new(crate::game::domain::object::prefab::implement::pve::pve_dimension_toad_prefab_initializer::PveDimensionToadPrefabInitializer),
-    ]
-}
-
 fn medium_remnant_sources() -> Vec<Box<dyn PrefabInitializer>> {
     vec![
         Box::new(crate::game::domain::object::prefab::implement::misc::wall_golem_prefab_initializer::WallGolemPrefabInitializer),
@@ -109,27 +82,6 @@ fn remnant_excluded() -> Vec<Box<dyn PrefabInitializer>> {
         Box::new(crate::game::domain::object::prefab::implement::explode::rock_explode_prefab_initializer::RockExplodePrefabInitializer::new()),
         Box::new(crate::game::domain::object::prefab::implement::rune::rock_rune_prefab_initializer::RockRunePrefabInitializer::new()),
     ]
-}
-
-#[test]
-fn electric_death_energy_attaches_only_to_the_lightning_creature_allowlist() {
-    let context = context();
-    for initializer in electric_eligible() {
-        let object = initialized(&context, initializer.as_ref());
-        assert!(
-            first_component::<ElectricDeathEnergy>(&object).is_some(),
-            "{:?}",
-            initializer.prefab_type()
-        );
-    }
-    for initializer in electric_excluded() {
-        let object = initialized(&context, initializer.as_ref());
-        assert!(
-            first_component::<ElectricDeathEnergy>(&object).is_none(),
-            "{:?}",
-            initializer.prefab_type()
-        );
-    }
 }
 
 /// Kills the object in combat and returns the type of the object the context created.

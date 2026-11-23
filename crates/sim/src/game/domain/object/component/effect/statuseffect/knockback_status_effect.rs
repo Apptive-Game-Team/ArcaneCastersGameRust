@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use crate::component_interfaces;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::component::mob_status_hooks::StunnableBehavior;
@@ -45,8 +44,6 @@ impl KnockbackStatusEffect {
 
 impl BaseStatusEffect for KnockbackStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 
     fn expire(&self) {
         if let Some(z_physics) = self.game_object().get_component::<ZPhysics>() {
@@ -181,7 +178,7 @@ mod tests {
         let mob = TestMob::new(&owner, 10, 10.0);
         owner.add_component_immediately(mob.clone());
 
-        let snare = SnaredStatusEffect::new(&owner, 3.0, 0, 0.5, StatusEffectKey::SnaredReceive);
+        let snare = SnaredStatusEffect::new(&owner, 3.0, 0.5, StatusEffectKey::SnaredReceive);
         owner.add_component_immediately(snare.clone());
         snare.start();
         assert_eq!(mob.get_speed().borrow().total(), 5.0);

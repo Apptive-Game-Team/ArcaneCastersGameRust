@@ -12,7 +12,6 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
-use crate::game::domain::object::component::mob::death_field::DropMarker;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::component::physic::collidable::Collidable;
@@ -77,8 +76,6 @@ impl Mob for Drop {
 crate::impl_mob_damageable!(Drop);
 crate::impl_mob_traits!(Drop);
 
-impl DropMarker for Drop {}
-
 impl Collidable for Drop {
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
         let damageables = other_object.get_components::<dyn Damageable>();
@@ -114,8 +111,7 @@ impl Component for Drop {
         SpeedHolder,
         GaugeComponent,
         PveHealthMob,
-        Collidable,
-        DropMarker
+        Collidable
     );
 }
 

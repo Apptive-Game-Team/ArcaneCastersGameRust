@@ -48,8 +48,6 @@ impl AttackAuraStatusEffect {
 
 impl BaseStatusEffect for AttackAuraStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, _attack_type: ElementType) {}
 }
 
 impl Component for AttackAuraStatusEffect {

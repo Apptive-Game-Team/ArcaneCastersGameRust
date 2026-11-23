@@ -2084,6 +2084,6 @@ mod game_plan_tests {
             Some(CardRole::Fighter)
         );
         assert_eq!(CardRole::of_name("no_such_magic"), None);
-        assert_eq!(CardRole::table().len(), 44);
+        assert_eq!(CardRole::table().len(), 43);
     }
 }

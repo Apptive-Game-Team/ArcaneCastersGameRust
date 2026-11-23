@@ -4,6 +4,7 @@
 pub mod alert;
 pub mod app_state;
 pub mod auth;
+pub mod balance;
 pub mod bot;
 pub mod config;
 pub mod debug;

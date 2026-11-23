@@ -9,7 +9,7 @@ use crate::game::dto::Master;
 use crate::game::service::game_context::GameContext;
 
 /// `@Component` bean name and the `PrefabType` its constructor passes to `super`.
-const SUMMONING_MAGICS: [(&str, PrefabType); 25] = [
+const SUMMONING_MAGICS: [(&str, PrefabType); 24] = [
     ("cannon", PrefabType::GroundCannon),
     ("fire_slime_nest", PrefabType::FireSummon),
     ("healing_totem", PrefabType::HealingTotem),
@@ -28,7 +28,6 @@ const SUMMONING_MAGICS: [(&str, PrefabType); 25] = [
     ("dragon_tower", PrefabType::DragonTower),
     ("electric_tower", PrefabType::ElectricTower),
     ("firework_tower", PrefabType::FireworkTower),
-    ("grass_generator", PrefabType::GrassGenerator),
     ("life_tree", PrefabType::LifeTree),
     ("rock_turret", PrefabType::RockTurret),
     ("shock_trap", PrefabType::ShockTrap),
