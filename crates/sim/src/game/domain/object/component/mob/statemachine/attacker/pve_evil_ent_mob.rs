@@ -164,10 +164,6 @@ impl Mob for PveEvilEntMob {
     fn on_death(&self) {
         self.behavior_mob().on_death();
     }
-
-    fn leaves_death_field(&self) -> bool {
-        false
-    }
 }
 
 crate::impl_mob_damageable!(PveEvilEntMob);
@@ -465,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn card_evil_ent_is_unchanged() {
+    fn card_evil_ent_keeps_its_combat_component_without_a_death_field() {
         let context = set_up();
         // What EvilEntPrefabInitializer.initialize adds, followed by the flush.
         let ent = detached(
@@ -501,6 +497,7 @@ mod tests {
         assert_eq!(mob.get_speed().borrow().total(), 0.45);
         assert!(ent.get_component::<dyn PveObjectiveTarget>().is_none());
         mob.apply_damage(AttackInfo::new(5000, ElementType::None));
-        assert!(spawned_death_field(&context));
+        assert!(ent.is_destroyed());
+        assert!(!spawned_death_field(&context));
     }
 }

@@ -4,11 +4,8 @@ use std::rc::Rc;
 
 use super::base_status_effect::{BaseStatusEffect, StatusEffectState};
 use crate::component_interfaces;
-use crate::game::domain::attack_info::AttackInfo;
-use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
-use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob_status_hooks::{SpeedHolder, StunnableBehavior};
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
 use crate::game::domain::object::game_object::GameObject;
@@ -18,7 +15,6 @@ use crate::status_effect_accessors;
 
 pub struct SnaredStatusEffect {
     status: StatusEffectState,
-    removal_damage: i32,
     slow_percent: f32,
 }
 
@@ -26,13 +22,11 @@ impl SnaredStatusEffect {
     pub fn new(
         owner: &GameObject,
         duration: f32,
-        removal_damage: i32,
         slow_percent: f32,
         key: StatusEffectKey,
     ) -> Rc<Self> {
         Rc::new(Self {
             status: StatusEffectState::new(owner, duration, key, Some(Effect::Snared)),
-            removal_damage,
             slow_percent,
         })
     }
@@ -40,15 +34,6 @@ impl SnaredStatusEffect {
 
 impl BaseStatusEffect for SnaredStatusEffect {
     status_effect_accessors!(status);
-
-    fn on_attacked(&self, attack_type: ElementType) {
-        if attack_type == ElementType::Fire {
-            if let Some(mob) = self.game_object().get_component::<dyn Mob>() {
-                mob.apply_damage(AttackInfo::new(self.removal_damage, ElementType::Fire));
-            }
-            self.expire();
-        }
-    }
 
     fn expire(&self) {
         let game_object = self.game_object();

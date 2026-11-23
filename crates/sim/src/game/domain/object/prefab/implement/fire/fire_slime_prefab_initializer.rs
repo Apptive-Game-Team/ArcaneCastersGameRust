@@ -4,7 +4,6 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
-use crate::game::domain::object::component::path_spawner::PathSpawner;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
@@ -59,11 +58,6 @@ impl PrefabInitializer for FireSlimePrefabInitializer {
             TargetMask::Ground.bit(),
             slime_parameters.int_value(ParameterKey::Damage),
             slime_parameters.float_value(ParameterKey::AttackInterval),
-        ));
-        game_object.add_component_immediately(PathSpawner::new(
-            game_object,
-            PrefabType::FireField,
-            1.0,
         ));
         game_object.add_component_immediately(CommonEffectReceiver::new(game_object));
     }

@@ -60,7 +60,6 @@ mod tests {
     use crate::game::domain::object::component::mob::mob::Mob;
     use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
     use crate::game::domain::object::component::on_start_attacker::OnStartAttacker;
-    use crate::game::domain::object::component::path_spawner::PathSpawner;
     use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
     use crate::game::domain::object::prefab::implement::water::test_support::{
         context_with, initialized, value,
@@ -158,7 +157,6 @@ mod tests {
                     .get_radius(),
                 value(&context, name, "radius") as f32
             );
-            assert!(slime.has_component::<PathSpawner>());
             assert!(slime.has_component::<CommonEffectReceiver>());
             assert!(slime.element_total().contains(&ElementType::Nature));
         }

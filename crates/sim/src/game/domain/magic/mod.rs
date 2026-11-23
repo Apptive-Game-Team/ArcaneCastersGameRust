@@ -1,6 +1,5 @@
 // Ported from J/game/domain/magic.
 pub mod element_type;
-pub mod elemental_chart;
 pub mod implement;
 #[allow(clippy::module_inception)]
 pub mod magic;

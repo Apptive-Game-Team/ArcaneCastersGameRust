@@ -13,7 +13,6 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::effect::receiver::lightning_summon_effect_receiver::LightningSummonEffectReceiver;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
@@ -87,8 +86,6 @@ impl LightningCloud {
                 continue;
             }
             if owner != Master::None && target.get_master() == owner {
-                // the strike charges the caster's own lightning summons instead of damaging them
-                LightningSummonEffectReceiver::overcharge(&target);
                 continue;
             }
             let damageables = target.get_components::<dyn Damageable>();
@@ -152,12 +149,12 @@ impl Component for LightningCloud {
 mod tests {
     use super::*;
     use crate::game::domain::magic::element_type::ElementType;
-    use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiving;
-    use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
+    use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
     use crate::game::domain::object::component::test_support::{
         FixedPhysics, RecordingDamageable, context, detached,
     };
     use crate::game::domain::object::game_object::GameObjectRef;
+    use crate::game::dto::Effect;
     use crate::game::service::game_context::GameContext;
 
     // J/.../component/magic/LightningCloudTest.java
@@ -277,14 +274,16 @@ mod tests {
     }
 
     #[test]
-    fn leaves_the_casters_own_objects_alone() {
+    fn leaves_the_casters_own_lightning_summons_alone() {
         let fixture = cloud(2.0, 1);
         let ally = detached(
             &fixture.context,
             Master::LeftPlayer,
-            PrefabType::FireSlime,
+            PrefabType::ElectricSlime,
             Vector3::ZERO,
         );
+        ally.set_element(ElementType::Lightning);
+        ally.add_component_immediately(CommonEffectReceiver::new(&ally));
         let damageable = RecordingDamageable::new(&ally);
         ally.add_component_immediately(damageable.clone());
         fixture.physics.objects.borrow_mut().push(ally.clone());
@@ -293,39 +292,6 @@ mod tests {
 
         assert!(damageable.hits.borrow().is_empty());
         assert_eq!(ally.get_status(), Status::Initializing);
-    }
-
-    fn lightning_summon(context: &GameContext, master: Master) -> GameObjectRef {
-        let game_object = detached(context, master, PrefabType::ElectricSlime, Vector3::ZERO);
-        game_object.set_element(ElementType::Lightning);
-        game_object.add_component(LightningSummonEffectReceiver::new(&game_object));
-        game_object.flush_components();
-        game_object
-    }
-
-    fn overcharge_of(game_object: &GameObject) -> bool {
-        game_object
-            .get_component::<LightningSummonEffectReceiver>()
-            .unwrap()
-            .common()
-            .get_effect_by_key(StatusEffectKey::OverchargeReceive)
-            .is_some()
-    }
-
-    #[test]
-    fn overcharges_the_casters_own_lightning_summons_in_the_column_below() {
-        let fixture = cloud(2.0, 1);
-        let own_summon = lightning_summon(&fixture.context, Master::LeftPlayer);
-        let enemy_summon = lightning_summon(&fixture.context, Master::RightPlayer);
-        fixture
-            .physics
-            .objects
-            .borrow_mut()
-            .extend([own_summon.clone(), enemy_summon.clone()]);
-
-        fixture.cloud.start();
-
-        assert!(overcharge_of(&own_summon));
-        assert!(!overcharge_of(&enemy_summon));
+        assert!(!ally.get_effects().contains(&Effect::Overcharge));
     }
 }

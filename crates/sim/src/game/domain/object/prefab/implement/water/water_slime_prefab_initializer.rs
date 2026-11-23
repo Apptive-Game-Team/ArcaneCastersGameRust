@@ -4,7 +4,6 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::water_slime_range_attack_mob::WaterSlimeRangeAttackMob;
-use crate::game::domain::object::component::path_spawner::PathSpawner;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::physic::z_physics::ZPhysics;
@@ -44,11 +43,6 @@ impl PrefabInitializer for WaterSlimePrefabInitializer {
             slime_parameters.int_value(ParameterKey::Damage),
             slime_parameters.float_value(ParameterKey::AttackInterval),
             aqua_archer_parameters.float_value(ParameterKey::AttackRange),
-        ));
-        game_object.add_component_immediately(PathSpawner::new(
-            game_object,
-            PrefabType::WaterField,
-            1.0,
         ));
         game_object.set_element(ElementType::Water);
         game_object.add_component_immediately(CommonEffectReceiver::new(game_object));

@@ -10,8 +10,7 @@
 //!
 //! # Virtual calls from a parent class
 //!
-//! Java subclasses override `onDeath`, `onDamaged`, `applyDamage`, `fallsOnDeath` and
-//! `leavesDeathField`, and the parent class calls them virtually. A Rust parent struct cannot see
+//! Java subclasses override onDeath and other methods. A Rust parent struct cannot see
 //! the struct that embeds it, so [`MobBase`] keeps a weak pointer to the outermost component
 //! (`this`), set at construction with `Rc::new_cyclic`. Every virtual call from parent code goes
 //! through [`MobBase::this`], which reaches the overriding implementation.
@@ -29,16 +28,12 @@ use std::rc::{Rc, Weak};
 use tracing::trace;
 
 use super::aerial_death_fall::AerialDeathFall;
-use super::death_field::DeathField;
 use crate::game::domain::attack_info::AttackInfo;
-use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::magic::elemental_chart;
 use crate::game::domain::object::component::combat_death_listener::CombatDeathListener;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damage_immunity::DamageImmunity;
 use crate::game::domain::object::component::damage_interceptor::DamageInterceptor;
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::stat::Stat;
 use crate::game::dto::frame::game_event_dto::GameEventDto;
@@ -170,12 +165,6 @@ pub trait Mob: Component + Damageable {
         true
     }
 
-    /// A mob that must not leave an element field where it dies (a PVE gate keeper) overrides
-    /// this.
-    fn leaves_death_field(&self) -> bool {
-        true
-    }
-
     /// `applyDamage`. `PlayerHealthComponent` overrides it and calls [`apply_damage`] as `super`.
     fn apply_damage(&self, attack_info: AttackInfo) {
         apply_damage(self.mob_base(), attack_info);
@@ -226,8 +215,7 @@ pub fn on_damaged(base: &MobBase, attack_info: AttackInfo) {
     if game_object.is_dying() {
         return;
     }
-    // Checked before the interceptors so an immune hit does not spend a Bubble or apply
-    // element reactions.
+    // 면역인 대상은 보호막을 소모하지 않는다.
     if is_immune(&game_object, &attack_info) {
         return;
     }
@@ -238,11 +226,6 @@ pub fn on_damaged(base: &MobBase, attack_info: AttackInfo) {
         }
     }
 
-    for effect in game_object.get_components::<dyn BaseStatusEffect>() {
-        for element in attack_info.get_element().iter().copied() {
-            effect.on_attacked(element);
-        }
-    }
     base.this().apply_damage(attack_info);
 }
 
@@ -274,14 +257,7 @@ pub fn apply_damage(base: &MobBase, attack_info: AttackInfo) {
             game_object.get_id(),
         ));
     }
-    let defender_elements = game_object.element_total();
-    let attack_elements: Vec<ElementType> = attack_info.get_element().iter().copied().collect();
-    let defender_elements: Vec<ElementType> = defender_elements.into_iter().collect();
-    let multiplier =
-        elemental_chart::compute_pairwise_product_multiplier(&attack_elements, &defender_elements);
-    // Java: `this.hp -= damage * multiplier`, an int compound assignment over a float: the
-    // subtraction runs in float and the result is truncated back to int.
-    let hp = (base.hp() as f32 - attack_info.get_damage() as f32 * multiplier) as i32;
+    let hp = base.hp().saturating_sub(attack_info.get_damage());
     base.hp.set(hp);
     game_object.apply_update();
     if hp <= 0 && !game_object.is_destroyed() {
@@ -300,9 +276,6 @@ pub fn complete_death(mob: &dyn Mob) {
     let game_object = mob.mob_base().game_object();
     for listener in game_object.get_components::<dyn CombatDeathListener>() {
         listener.on_combat_death();
-    }
-    if mob.leaves_death_field() {
-        DeathField::spawn(&game_object);
     }
     mob.on_death();
 }

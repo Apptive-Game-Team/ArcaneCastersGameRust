@@ -10,8 +10,5 @@ pub trait Collidable {
     /// so an object never damages or debuffs its own side or attacks a boundary.
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef);
 
-    /// Called for every collision, friendly ones included. Reactions that must also
-    /// fire on allied objects, such as overcharging one's own lightning summons,
-    /// belong here.
     fn on_collision(&self, _other_object: &GameObjectRef) {}
 }

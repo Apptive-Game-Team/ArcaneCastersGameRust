@@ -1,7 +1,6 @@
 // Ported from J/game/domain/object/component/mob.
 pub mod aerial_death_fall;
 pub mod component;
-pub mod death_field;
 pub mod detector;
 pub mod directive;
 #[allow(clippy::module_inception)]

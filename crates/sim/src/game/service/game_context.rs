@@ -72,10 +72,6 @@ pub trait GameContextHooks {
         false
     }
 
-    fn suppresses_death_fields(&self) -> bool {
-        false
-    }
-
     /// Ordinary matches isolate one failed object. Offline captures reject the incomplete
     /// recording.
     fn on_object_initialization_failed(&self, _game_object: &GameObjectRef, _error: &str) {}
@@ -574,10 +570,6 @@ impl GameContext {
 
     pub fn initialize_prefab(&self, game_object: &GameObjectRef) -> bool {
         self.hooks().initialize_prefab(self, game_object)
-    }
-
-    pub fn suppresses_death_fields(&self) -> bool {
-        self.hooks().suppresses_death_fields()
     }
 
     pub fn on_object_initialization_failed(&self, game_object: &GameObjectRef, error: &str) {

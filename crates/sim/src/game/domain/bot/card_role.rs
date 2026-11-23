@@ -37,7 +37,7 @@ pub enum CardRole {
     Economy,
 }
 
-const BY_MAGIC_ENTRIES: [(&str, CardRole); 44] = [
+const BY_MAGIC_ENTRIES: [(&str, CardRole); 43] = [
     ("aqua_archer", CardRole::Fighter),
     ("bean_shooter", CardRole::Fighter),
     ("bomb_sprite", CardRole::Fighter),
@@ -77,7 +77,6 @@ const BY_MAGIC_ENTRIES: [(&str, CardRole); 44] = [
     ("vine_colony", CardRole::Defense),
     ("wind_totem", CardRole::Pusher),
     ("bubble_generator", CardRole::Support),
-    ("grass_generator", CardRole::Support),
     ("healing_totem", CardRole::Support),
     ("life_tree", CardRole::Support),
     ("repair_totem", CardRole::Support),

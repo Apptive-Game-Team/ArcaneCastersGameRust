@@ -88,7 +88,7 @@ mod tests {
     }
 
     #[test]
-    fn lightning_death_creates_one_electric_field() {
+    fn lightning_death_does_not_spawn_an_electric_field() {
         let context = context();
         let slime_object = slime_object(&context, ElementType::Lightning);
         let observer = Rc::new(RecordingObserver::default());
@@ -97,26 +97,7 @@ mod tests {
         Slime::new(&slime_object, 1, 1.0, 0, 0, 1.0)
             .apply_damage(AttackInfo::new(1, ElementType::None));
 
-        let created = observer.created.borrow();
-        assert_eq!(created.len(), 1);
-        assert_eq!(created[0].get_type(), PrefabType::ElectricField);
-        assert!(slime_object.is_destroyed());
-    }
-
-    #[test]
-    fn elemental_death_field_belongs_to_the_slime_owner() {
-        let context = context();
-        let slime_object = slime_object(&context, ElementType::Fire);
-        let observer = Rc::new(RecordingObserver::default());
-        context.set_observer(Some(observer.clone()));
-
-        Slime::new(&slime_object, 1, 1.0, 0, 0, 1.0)
-            .apply_damage(AttackInfo::new(1, ElementType::None));
-
-        let created = observer.created.borrow();
-        assert_eq!(created.len(), 1);
-        assert_eq!(created[0].get_type(), PrefabType::FireField);
-        assert_eq!(created[0].get_master(), Master::LeftPlayer);
+        assert!(observer.created.borrow().is_empty());
         assert!(slime_object.is_destroyed());
     }
 

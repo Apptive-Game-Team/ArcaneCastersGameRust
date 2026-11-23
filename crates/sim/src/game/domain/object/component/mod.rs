@@ -15,7 +15,6 @@ pub mod magic;
 pub mod mob;
 pub mod mob_status_hooks;
 pub mod on_start_attacker;
-pub mod path_spawner;
 pub mod physic;
 pub mod player_status_setter;
 pub mod pulled_to_point;

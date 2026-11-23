@@ -341,10 +341,6 @@ impl Mob for PveBrickGolemMob {
     fn on_death(&self) {
         self.behavior_mob().on_death();
     }
-
-    fn leaves_death_field(&self) -> bool {
-        false
-    }
 }
 
 crate::impl_mob_damageable!(PveBrickGolemMob);
