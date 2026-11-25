@@ -26,4 +26,12 @@ impl GameEventDto {
             target_id: 0,
         }
     }
+
+    pub fn summon_attack(actor_id: i32, summoned_id: i32) -> Self {
+        Self {
+            r#type: "summonAttack".to_string(),
+            actor_id,
+            target_id: summoned_id,
+        }
+    }
 }

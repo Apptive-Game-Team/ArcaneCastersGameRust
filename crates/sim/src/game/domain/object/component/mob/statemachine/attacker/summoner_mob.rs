@@ -6,6 +6,7 @@ use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob};
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::frame::game_event_dto::GameEventDto;
 use crate::game::util::combat_range;
 
 pub struct SummonerMob {
@@ -64,12 +65,19 @@ impl SummonerMob {
                     .get_position()
                     .plus(offset.normalize().multiply(max_summon_distance));
             }
-            GameObject::new(
+            let context = summoner.get_game_context();
+            let summoned = GameObject::new(
                 summoner.get_master(),
                 prefab_type,
                 summon_position,
-                &summoner.get_game_context(),
+                &context,
             );
+            if prefab_type == PrefabType::MagmaFist && !summoned.is_destroyed() {
+                context.add_event(GameEventDto::summon_attack(
+                    summoner.get_id(),
+                    summoned.get_id(),
+                ));
+            }
             true
         });
         Self {
@@ -147,6 +155,42 @@ mod tests {
         let created = observer.created.borrow();
         assert_eq!(created.len(), 1);
         created[0].clone()
+    }
+
+    #[test]
+    fn records_the_caster_and_its_fist_independently_of_object_status() {
+        let context = context();
+        let first = GameObject::new(
+            Master::LeftPlayer,
+            PrefabType::MagmaSpirit,
+            Vector3::new(2.0, 0.0, 3.0),
+            &context,
+        );
+        let second = GameObject::new(
+            Master::LeftPlayer,
+            PrefabType::MagmaSpirit,
+            Vector3::new(2.0, 0.0, 3.2),
+            &context,
+        );
+        let target = GameObject::new(
+            Master::RightPlayer,
+            PrefabType::FireSlime,
+            Vector3::new(4.0, 0.0, 3.1),
+            &context,
+        );
+        let first_fist = summon_once(&context, &first, &target, None, 1.0, 5.0, 1.1);
+        first.set_status(crate::game::dto::Status::Damaged);
+        let second_fist = summon_once(&context, &second, &target, None, 1.0, 5.0, 1.1);
+
+        assert_eq!(
+            context.drain_events::<GameEventDto>(),
+            [
+                GameEventDto::summon_attack(first.get_id(), first_fist.get_id()),
+                GameEventDto::summon_attack(second.get_id(), second_fist.get_id()),
+            ]
+        );
+        assert_eq!(first.get_status(), crate::game::dto::Status::Damaged);
+        assert_eq!(second.get_status(), crate::game::dto::Status::Idle);
     }
 
     #[test]
