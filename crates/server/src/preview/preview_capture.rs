@@ -393,6 +393,7 @@ impl<'a> PreviewCapture<'a> {
                 entry.id = self.id(entry.id);
             }
             for projectile in &mut objects.projectile {
+                projectile.source_id = projectile.source_id.map(|id| self.id(id));
                 for endpoint in [&mut projectile.start, &mut projectile.end] {
                     if let ProjectileTarget::Reference(reference) = endpoint {
                         reference.id = self.id(reference.id);

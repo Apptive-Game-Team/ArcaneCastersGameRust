@@ -834,6 +834,7 @@ mod tests {
 
         let context = GameContext::for_test();
         let shot = |name: &str| ProjectileDto {
+            source_id: None,
             r#type: name.to_string(),
             start: ProjectileTarget::Position(PositionProjectileTarget {
                 x: 0.0,

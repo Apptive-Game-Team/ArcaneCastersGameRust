@@ -100,8 +100,8 @@ fn spray(
     let projectile_start = sprayer
         .get_position()
         .plus(direction.normalize().multiply(radius * 2.0));
-    projection::create_projection_between_positions(
-        &sprayer.get_game_context(),
+    projection::create_projection_between_positions_from(
+        sprayer,
         projectile_start,
         projectile_start.plus(direction.normalize()),
         projectile,

@@ -72,6 +72,7 @@ fn objects() -> ObjectsInfoDto {
         }],
         update: vec![updated()],
         projectile: vec![ProjectileDto {
+            source_id: None,
             r#type: "Beam".into(),
             start: ProjectileTarget::Reference(ReferenceProjectileTarget { id: 2 }),
             end: ProjectileTarget::Position(PositionProjectileTarget {

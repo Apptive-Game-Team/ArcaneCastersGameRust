@@ -38,6 +38,7 @@ pub fn create_projection_targets(
     width: f32,
 ) {
     game_context.add_event(ProjectileDto {
+        source_id: None,
         r#type: projectile_type.to_string(),
         start,
         end,
@@ -99,4 +100,21 @@ pub fn create_projection_between_positions(
         duration,
         NO_WIDTH,
     );
+}
+
+pub fn create_projection_between_positions_from(
+    source: &GameObject,
+    start: Vector3,
+    end: Vector3,
+    projectile_type: &str,
+    duration: f32,
+) {
+    source.get_game_context().add_event(ProjectileDto {
+        r#type: projectile_type.to_string(),
+        start: position(start),
+        end: position(end),
+        duration,
+        width: NO_WIDTH,
+        source_id: Some(source.get_id()),
+    });
 }

@@ -119,6 +119,7 @@ impl ObjectsInfoDtoBuilder {
         width: f32,
     ) {
         self.frame.borrow_mut().projectile_dtos.push(ProjectileDto {
+            source_id: None,
             r#type: r#type.to_string(),
             start,
             end: destination,

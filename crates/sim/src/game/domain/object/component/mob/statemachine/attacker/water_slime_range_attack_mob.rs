@@ -117,6 +117,7 @@ mod tests {
 
     fn water_shot(from: &GameObjectRef, to: &GameObjectRef) -> ProjectileDto {
         ProjectileDto {
+            source_id: None,
             r#type: "WaterShot".to_string(),
             start: ProjectileTarget::Reference(ReferenceProjectileTarget { id: from.get_id() }),
             end: ProjectileTarget::Reference(ReferenceProjectileTarget { id: to.get_id() }),

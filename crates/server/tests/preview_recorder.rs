@@ -71,6 +71,54 @@ fn created_of_type(clip: &PreviewClip, scenario: usize, prefab: &str) -> usize {
 }
 
 #[test]
+fn sprayed_flame_records_its_source_when_no_hit_is_emitted() {
+    use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
+    use ac_sim::game::dto::frame::projectile::projectile_target::ProjectileTarget;
+
+    let mut inputs = inputs();
+    inputs.insert("fire_spirit.damage".into(), 0.0);
+    let clip = recorder()
+        .record("fire_spirit", &inputs, &magics())
+        .unwrap();
+    let ground = clip
+        .scenarios
+        .iter()
+        .find(|scenario| scenario.id == "ground")
+        .unwrap();
+    let actor = ground
+        .frames
+        .iter()
+        .flat_map(|frame| &frame.objects.create)
+        .find(|object| object.r#type == PrefabType::FireSpirit)
+        .unwrap();
+    let sprays: Vec<_> = ground
+        .frames
+        .iter()
+        .flat_map(|frame| {
+            frame
+                .objects
+                .projectile
+                .iter()
+                .filter(|shot| shot.r#type == "SprayedFlame")
+        })
+        .collect();
+    assert!(!sprays.is_empty());
+    for spray in sprays {
+        assert_eq!(spray.source_id, Some(actor.id));
+        assert!(matches!(spray.start, ProjectileTarget::Position(_)));
+        assert!(matches!(spray.end, ProjectileTarget::Position(_)));
+        assert_eq!(serde_json::to_value(spray).unwrap()["sourceId"], actor.id);
+    }
+    assert!(
+        !ground
+            .frames
+            .iter()
+            .flat_map(|frame| &frame.events)
+            .any(|event| event.r#type == "hit" && event.actor_id == actor.id)
+    );
+}
+
+#[test]
 fn current_snapshot_changes_damage_and_swarm_quantity() {
     let recorder = recorder();
     let mut inputs = inputs();

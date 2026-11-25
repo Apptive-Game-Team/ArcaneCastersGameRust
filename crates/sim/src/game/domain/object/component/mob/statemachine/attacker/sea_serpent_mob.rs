@@ -231,6 +231,7 @@ mod tests {
         assert_eq!(
             context.drain_events::<ProjectileDto>(),
             vec![ProjectileDto {
+                source_id: None,
                 r#type: HYDRO_PUMP_PROJECTILE.to_string(),
                 start: position(0.0, 1.6, 0.0),
                 end: position(8.2, 0.0, 0.0),

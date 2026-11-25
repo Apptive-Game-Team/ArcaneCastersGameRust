@@ -65,6 +65,7 @@ pub(crate) fn create_projection_between_positions(
     duration: f32,
 ) {
     context.add_event(ProjectileDto {
+        source_id: None,
         r#type: projectile_type.to_string(),
         start: ProjectileTarget::Position(position_target(start)),
         end: ProjectileTarget::Position(position_target(end)),
