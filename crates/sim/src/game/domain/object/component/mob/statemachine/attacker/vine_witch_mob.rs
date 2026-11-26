@@ -19,6 +19,7 @@ use crate::game::domain::object::component::physic::circle_collider::CircleColli
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::pve::pve_objective_target::PveObjectiveTarget;
+use crate::game::dto::frame::game_event_dto::GameEventDto;
 use crate::game::dto::{Master, Status};
 use crate::game::service::game_context::GameContext;
 use crate::game::util::combat_range;
@@ -114,13 +115,27 @@ impl VineWitchMob {
     }
 
     fn cast_rage_fan(&self, vine_fan_magic: &dyn VineFan, rage_target: &GameObjectRef) {
-        let cast_origin = self.game_object().get_position();
+        let witch = self.game_object();
+        let cast_origin = witch.get_position();
+        let target_position = rage_target.get_position();
         vine_fan_magic.run(
             &self.game_context(),
-            self.game_object().get_master(),
+            witch.get_master(),
             cast_origin,
-            rage_target.get_position(),
+            target_position,
         );
+        // VineFanMagic은 시전자와 목표가 겹치면 덩굴을 만들지 않는다.
+        if target_position.subtract(cast_origin).normalize() != Vector3::ZERO {
+            self.announce_cast("vineWitchFan", rage_target);
+        }
+    }
+
+    fn announce_cast(&self, event_type: &str, target: &GameObject) {
+        self.game_context().add_event(GameEventDto {
+            r#type: event_type.to_owned(),
+            actor_id: self.game_object().get_id(),
+            target_id: target.get_id(),
+        });
     }
 
     fn resolve_rage_target(&self) -> Option<GameObjectRef> {
@@ -170,13 +185,16 @@ impl AsPveBossMob for VineWitchMob {
 
     fn cast_magic_virtual(&self, target: &GameObjectRef) -> bool {
         if self.remaining_rage_cast_count.get() > 0 {
-            if self.vine_fan_magic.is_none() {
-                self.remaining_rage_cast_count.set(0);
-                return self.parent.cast_magic(target);
+            if self.vine_fan_magic.is_some() {
+                return true;
             }
-            return true;
+            self.remaining_rage_cast_count.set(0);
         }
-        self.parent.cast_magic(target)
+        let accepted = self.parent.cast_magic(target);
+        if accepted {
+            self.announce_cast("vineWitchCast", target);
+        }
+        accepted
     }
 }
 

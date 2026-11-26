@@ -17,13 +17,16 @@ use ac_sim::game::domain::object::component::mob::pve_scenario_components_impl::
 use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use ac_sim::game::domain::object::component::mob::simple::mana_well_mob::ManaWellMob;
 use ac_sim::game::domain::object::component::mob::simple::totem::Totem;
-use ac_sim::game::domain::object::component::mob::statemachine::attacker::pve_boss_mob::AsPveBossMob;
+use ac_sim::game::domain::object::component::mob::statemachine::attacker::pve_boss_mob::{
+    AsPveBossMob, BossMagic,
+};
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::vine_witch_mob::{
     VineFan, VineWitchMob,
 };
 use ac_sim::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
 use ac_sim::game::domain::object::{GameObject, GameObjectRef, Vector3};
+use ac_sim::game::dto::frame::game_event_dto::GameEventDto;
 use ac_sim::game::dto::{Master, Status};
 use ac_sim::game::service::game_context::GameContext;
 use ac_sim::game::service::pve::pve_scenario_components::PveScenarioComponents;
@@ -190,11 +193,13 @@ fn a_vine_witch_starts_its_rage_fans_when_it_drops_to_half_hp() {
 
     witch.update();
     assert_eq!(fan.count.get(), 0, "no fan before the rage pattern");
+    assert!(context.drain_events::<GameEventDto>().is_empty());
 
     witch.on_damaged(AttackInfo::new(40, ElementType::None));
     assert_eq!(witch.get_hp(), 60);
     witch.update();
     assert_eq!(fan.count.get(), 0, "above half hp");
+    assert!(context.drain_events::<GameEventDto>().is_empty());
 
     witch.on_damaged(AttackInfo::new(10, ElementType::None));
     assert_eq!(witch.get_hp(), 50);
@@ -205,6 +210,149 @@ fn a_vine_witch_starts_its_rage_fans_when_it_drops_to_half_hp() {
         fan.casts.borrow()[0],
         (Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0))
     );
+    let event = GameEventDto {
+        r#type: "vineWitchFan".into(),
+        actor_id: witch_object.get_id(),
+        target_id: victim.get_id(),
+    };
+    assert_eq!(
+        context.drain_events::<GameEventDto>().as_slice(),
+        std::slice::from_ref(&event)
+    );
+
     // while fans remain, the behavior reports a cast without casting a magic
     assert!(witch.cast_magic_virtual(&victim));
+    assert!(context.drain_events::<GameEventDto>().is_empty());
+
+    let in_range = victim.get_position();
+    victim.set_position_in_place(Vector3::new(12.0, 0.0, 0.0));
+    for _ in 0..10 {
+        witch.update();
+    }
+    assert_eq!(fan.count.get(), 1);
+    assert!(context.drain_events::<GameEventDto>().is_empty());
+
+    victim.set_position_in_place(in_range);
+    for _ in 0..30 {
+        witch.update();
+    }
+    assert_eq!(fan.count.get(), 4);
+    assert_eq!(
+        context.drain_events::<GameEventDto>(),
+        [event.clone(), event.clone(), event]
+    );
+}
+
+#[test]
+fn a_vine_witch_does_not_announce_a_fan_aimed_at_its_own_position() {
+    let context = GameContext::for_test();
+    context.set_delta_time(0.05);
+    let witch_object = object(
+        &context,
+        Master::RightPlayer,
+        PrefabType::PveVineWitch,
+        Vector3::ZERO,
+    );
+    let fan = Rc::new(RecordingFan::default());
+    let witch = VineWitchMob::new(
+        &witch_object,
+        100,
+        0.0,
+        3,
+        8.0,
+        7.0,
+        vec![],
+        Some(fan.clone()),
+    );
+    let victim = object(
+        &context,
+        Master::LeftPlayer,
+        PrefabType::ZapMouse,
+        Vector3::ZERO,
+    );
+    victim.add_component_immediately(DummyMob::new(&victim, 100));
+
+    witch.on_damaged(AttackInfo::new(50, ElementType::None));
+    witch.update();
+
+    assert_eq!(fan.count.get(), 1);
+    assert!(context.drain_events::<GameEventDto>().is_empty());
+}
+
+struct AcceptedBossMagic {
+    id: i64,
+    is_spawn: bool,
+    targets: RefCell<Vec<Vector3>>,
+}
+
+impl BossMagic for AcceptedBossMagic {
+    fn get_id(&self) -> i64 {
+        self.id
+    }
+
+    fn is_spawn(&self) -> bool {
+        self.is_spawn
+    }
+
+    fn cast(&self, _: &GameContext, _: Master, target: Vector3, _: Vector3) -> bool {
+        self.targets.borrow_mut().push(target);
+        true
+    }
+}
+
+#[test]
+fn a_vine_witch_announces_each_accepted_boss_magic_to_its_combat_target() {
+    let context = GameContext::for_test();
+    let witch_object = object(
+        &context,
+        Master::RightPlayer,
+        PrefabType::PveVineWitch,
+        Vector3::ZERO,
+    );
+    let victim = object(
+        &context,
+        Master::LeftPlayer,
+        PrefabType::ZapMouse,
+        Vector3::new(2.0, 0.0, 0.0),
+    );
+    let toss = Rc::new(AcceptedBossMagic {
+        id: 1,
+        is_spawn: false,
+        targets: RefCell::default(),
+    });
+    let colony = Rc::new(AcceptedBossMagic {
+        id: 2,
+        is_spawn: true,
+        targets: RefCell::default(),
+    });
+    let witch = VineWitchMob::new(
+        &witch_object,
+        100,
+        0.0,
+        3,
+        8.0,
+        7.0,
+        vec![toss.clone(), colony.clone()],
+        None,
+    );
+    let event = GameEventDto {
+        r#type: "vineWitchCast".into(),
+        actor_id: witch_object.get_id(),
+        target_id: victim.get_id(),
+    };
+
+    assert!(witch.cast_magic_virtual(&victim));
+    assert_eq!(
+        context.drain_events::<GameEventDto>().as_slice(),
+        std::slice::from_ref(&event)
+    );
+    assert_eq!(*toss.targets.borrow(), [victim.get_position()]);
+    assert!(colony.targets.borrow().is_empty());
+
+    assert!(witch.cast_magic_virtual(&victim));
+    assert_eq!(context.drain_events::<GameEventDto>(), [event]);
+    assert_eq!(*colony.targets.borrow(), [witch_object.get_position()]);
+
+    assert!(!witch.cast_magic_virtual(&victim));
+    assert!(context.drain_events::<GameEventDto>().is_empty());
 }
