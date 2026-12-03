@@ -23,10 +23,9 @@ impl PrefabInitializer for TornadoStrikePrefabInitializer {
         let p = context
             .get_parameters()
             .object(GameObjectKey::TornadoStrike);
-        game_object.add_collider(CircleCollider::new(
+        game_object.add_collider(CircleCollider::horizontal_trigger(
             game_object,
             p.float_value(ParameterKey::Radius),
-            true,
         ));
         game_object.set_elements([ElementType::Nature, ElementType::Wind]);
         game_object.add_component_immediately(Tornado::new(

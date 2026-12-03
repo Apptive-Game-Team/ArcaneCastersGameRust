@@ -65,6 +65,10 @@ impl TimedSelfDestroyer {
         self.frozen.set(true);
     }
 
+    pub fn remaining_time(&self) -> f32 {
+        self.time_to_live - self.elapsed_time.get()
+    }
+
     pub fn recover(&self) {
         self.elapsed_time.set(0.0);
         self.game_object().apply_update();
@@ -90,7 +94,7 @@ impl TimedLifetime for TimedSelfDestroyer {
 impl GaugeComponent for TimedSelfDestroyer {
     fn get_gauge(&self) -> GaugeDto {
         GaugeDto {
-            value: self.time_to_live - self.elapsed_time.get(),
+            value: self.remaining_time(),
             max_value: self.time_to_live,
             category: GaugeCategory::Ttl,
         }

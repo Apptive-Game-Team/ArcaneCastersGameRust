@@ -13,6 +13,7 @@ use crate::game::domain::object::vector3::Vector3;
 pub struct CircleCollider {
     base: ColliderBase,
     radius: f32,
+    ignores_height: bool,
 }
 
 impl CircleCollider {
@@ -20,6 +21,15 @@ impl CircleCollider {
         Rc::new(Self {
             base: ColliderBase::new(game_object, is_trigger),
             radius,
+            ignores_height: false,
+        })
+    }
+
+    pub fn horizontal_trigger(game_object: &GameObject, radius: f32) -> Rc<Self> {
+        Rc::new(Self {
+            base: ColliderBase::new(game_object, true),
+            radius,
+            ignores_height: true,
         })
     }
 
@@ -35,7 +45,12 @@ impl Colliderable for CircleCollider {
 
     fn is_colliding_wish(&self, collider: &dyn Colliderable) -> bool {
         if let Some(circle_collider) = collider.as_any().downcast_ref::<CircleCollider>() {
-            let distance = circle_collider.get_position().distance(self.get_position()) as f32;
+            let center = self.get_position();
+            let mut other = circle_collider.get_position();
+            if self.ignores_height || circle_collider.ignores_height {
+                other.y = center.y;
+            }
+            let distance = other.distance(center) as f32;
             return distance < circle_collider.radius + self.radius;
         }
 
