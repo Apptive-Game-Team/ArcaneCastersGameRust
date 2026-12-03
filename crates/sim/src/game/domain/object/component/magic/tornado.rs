@@ -83,6 +83,25 @@ impl Tornado {
         ));
     }
 
+    fn catch_airborne_enemies(&self, source: &GameObject) {
+        let center = source.get_position();
+        for enemy in self.game_context().get_active_game_objects() {
+            let pos = enemy.get_position();
+            if pos.y <= center.y || !super::can_attack(source, &enemy) {
+                continue;
+            }
+            let distance = (center.x - pos.x).hypot(center.z - pos.z);
+            let in_range = enemy
+                .colliders_ref()
+                .iter()
+                .filter_map(|c| c.as_circle())
+                .any(|circle| distance < self.radius + circle.get_radius());
+            if in_range {
+                self.on_collision_with_enemy(&enemy);
+            }
+        }
+    }
+
     pub fn apply_damage(&self) {
         let game_object = self.game_object();
         let victims: Vec<GameObjectRef> = self
@@ -158,6 +177,8 @@ impl Component for Tornado {
                 .plus(direction.multiply(self.speed * delta_time)),
         );
 
+        self.catch_airborne_enemies(&game_object);
+
         // 피해자들 회전 + 상승
         let center = game_object.get_position();
         let count = self.victims.borrow().len();
@@ -226,7 +247,7 @@ mod tests {
             PrefabType::TornadoStrike,
             Vector3::ZERO,
         );
-        object.add_collider(CircleCollider::horizontal_trigger(&object, 1.0));
+        object.add_collider(CircleCollider::new(&object, 1.0, true));
         let lifetime = TimedSelfDestroyer::new(&object, 2.0);
         object.add_component_immediately(lifetime.clone());
         lifetime.update();
@@ -242,12 +263,15 @@ mod tests {
         let behavior = TestBehavior::new(&enemy);
         enemy.add_component_immediately(behavior.clone());
 
-        assert!(!collision_checker::is_colliding(&enemy, &object));
+        enemy.set_status(crate::game::dto::Status::Idle);
+        context
+            .get_game_session_data()
+            .push_game_object(enemy.clone());
+        tornado.update();
+        assert!(behavior.stuns.borrow().is_empty());
         enemy.set_position(Vector3::new(1.0, 4.0, 0.0));
-        assert!(collision_checker::is_colliding(&enemy, &object));
-        assert!(collision_checker::is_colliding(&object, &enemy));
-        tornado.on_collision_with_enemy(&enemy);
-        tornado.on_collision_with_enemy(&enemy);
+        assert!(!collision_checker::is_colliding(&object, &enemy));
+        tornado.update();
         tornado.update();
         assert_eq!(*behavior.stuns.borrow(), [1.75]);
         let p = enemy.get_position();
