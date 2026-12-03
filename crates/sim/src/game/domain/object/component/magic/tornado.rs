@@ -3,7 +3,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::component_interfaces;
 use crate::game::config::game_config;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
@@ -11,7 +10,6 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::mob_status_hooks::StunnableBehavior;
-use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
@@ -83,11 +81,11 @@ impl Tornado {
         ));
     }
 
-    fn catch_airborne_enemies(&self, source: &GameObject) {
+    fn catch_enemies_in_range(&self, source: &GameObject) {
         let center = source.get_position();
         for enemy in self.game_context().get_active_game_objects() {
             let pos = enemy.get_position();
-            if pos.y <= center.y || !super::can_attack(source, &enemy) {
+            if !super::can_attack(source, &enemy) || !enemy.has_component::<dyn Damageable>() {
                 continue;
             }
             let distance = (center.x - pos.x).hypot(center.z - pos.z);
@@ -97,7 +95,7 @@ impl Tornado {
                 .filter_map(|c| c.as_circle())
                 .any(|circle| distance < self.radius + circle.get_radius());
             if in_range {
-                self.on_collision_with_enemy(&enemy);
+                self.catch_enemy(&enemy);
             }
         }
     }
@@ -118,13 +116,8 @@ impl Tornado {
                 .on_damaged(AttackInfo::new(damage, ElementType::Wind).with_attacker(&game_object));
         }
     }
-}
 
-impl Collidable for Tornado {
-    fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
-        if other_object.get_components::<dyn Damageable>().is_empty() {
-            return;
-        }
+    fn catch_enemy(&self, other_object: &GameObjectRef) {
         if self
             .victims
             .borrow()
@@ -177,7 +170,7 @@ impl Component for Tornado {
                 .plus(direction.multiply(self.speed * delta_time)),
         );
 
-        self.catch_airborne_enemies(&game_object);
+        self.catch_enemies_in_range(&game_object);
 
         // 피해자들 회전 + 상승
         let center = game_object.get_position();
@@ -220,8 +213,6 @@ impl Component for Tornado {
             ));
         }
     }
-
-    component_interfaces!(Collidable);
 }
 
 #[cfg(test)]
@@ -314,8 +305,12 @@ mod tests {
         let damageable = RecordingDamageable::new(&enemy);
         enemy.add_component_immediately(damageable.clone());
 
-        tornado.on_collision_with_enemy(&enemy);
-        tornado.on_collision_with_enemy(&enemy);
+        use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+        enemy.add_collider(CircleCollider::new(&enemy, 0.5, false));
+        enemy.set_status(crate::game::dto::Status::Idle);
+        context
+            .get_game_session_data()
+            .push_game_object(enemy.clone());
         tornado.update();
 
         // a quarter turn around the tornado, one unit out, and lifted 2 units
