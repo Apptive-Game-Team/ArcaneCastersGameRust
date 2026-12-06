@@ -41,10 +41,6 @@ impl Drop {
         }
     }
 
-    pub(crate) fn get_damage(&self) -> i32 {
-        self.damage
-    }
-
     /// `Drop.update()`, which starts with `Mob.update()`.
     pub(crate) fn update_drop(&self) {
         self.mob.update();

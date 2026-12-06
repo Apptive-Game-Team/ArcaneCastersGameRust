@@ -316,9 +316,9 @@ firework_tower	mass	1000000
 firework_tower	radius	0.75
 firework_tower	range	6
 frenzy_totem	attack_range	1.5
-frenzy_totem	buff_duration	10
+frenzy_totem	buff_duration	4
 frenzy_totem	magic_id	23
-frenzy_totem	mana_cost	20
+frenzy_totem	mana_cost	30
 frenzy_totem	radius	0.5
 frenzy_totem	range	14
 frenzy_totem	speed	5
@@ -393,7 +393,7 @@ leaf_slime	mass	1
 leaf_slime	radius	0.5
 leaf_slime	speed	0.8
 leafair	magic_id	24
-leafair	mana_cost	10
+leafair	mana_cost	5
 leafair	range	14
 life_tree	attack_interval	1
 life_tree	damage	-30
@@ -467,7 +467,7 @@ meteor_shower	count	25
 meteor_shower	duration	6
 meteor_shower	magic_id	44
 meteor_shower	mana_cost	70
-meteor_shower	radius	3
+meteor_shower	radius	12
 meteor_shower	range	14
 mini_rock	attack_interval	1
 mini_rock	damage	30

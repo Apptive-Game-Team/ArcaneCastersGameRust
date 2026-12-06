@@ -28,6 +28,7 @@ pub mod lightning_cloud;
 pub mod limited_sequence_spawner;
 pub mod magic_component;
 pub mod magma_eruption;
+pub mod meteor_shower;
 pub mod mind_control_shot;
 pub mod on_start_seed_spirit_evolver;
 pub mod overgrowth_explosion;

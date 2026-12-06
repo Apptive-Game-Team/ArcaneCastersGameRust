@@ -18,7 +18,6 @@ pub mod on_start_attacker;
 pub mod physic;
 pub mod player_status_setter;
 pub mod pulled_to_point;
-pub mod random_area_spawner;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod timed_self_destroyer;
