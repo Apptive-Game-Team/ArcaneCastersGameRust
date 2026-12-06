@@ -16,6 +16,7 @@ pub enum ParameterKey {
     ChainDamage,
     ChainLightningCooldown,
     ChainRadius,
+    Count,
     Damage,
     DetectionRange,
     Duration,
@@ -67,7 +68,7 @@ pub enum ParameterKey {
 }
 
 impl ParameterKey {
-    pub const VALUES: [ParameterKey; 61] = [
+    pub const VALUES: [ParameterKey; 62] = [
         ParameterKey::Acceleration,
         ParameterKey::AttackInterval,
         ParameterKey::AttackOffset,
@@ -81,6 +82,7 @@ impl ParameterKey {
         ParameterKey::ChainDamage,
         ParameterKey::ChainLightningCooldown,
         ParameterKey::ChainRadius,
+        ParameterKey::Count,
         ParameterKey::Damage,
         ParameterKey::DetectionRange,
         ParameterKey::Duration,
@@ -147,6 +149,7 @@ impl ParameterKey {
             ParameterKey::ChainDamage => "chain_damage",
             ParameterKey::ChainLightningCooldown => "chain_lightning_cooldown",
             ParameterKey::ChainRadius => "chain_radius",
+            ParameterKey::Count => "count",
             ParameterKey::Damage => "damage",
             ParameterKey::DetectionRange => "detection_range",
             ParameterKey::Duration => "duration",

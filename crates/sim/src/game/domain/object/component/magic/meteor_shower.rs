@@ -1,37 +1,36 @@
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::game::config::game_config;
-use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
-use crate::game::dto::{Master, Status};
+use crate::game::dto::Master;
 
-const FALL_TIME: f32 = 0.65;
-const IMPACT_TIME: f32 = 0.2;
 const PLAYER_CLEARANCE: f64 = 2.0;
-const METEOR_SPACING: usize = 3;
+const OPENING_RADIUS: f64 = 3.0;
+const OPENING_METEORS: usize = 8;
+const METEORS_PER_BURST: usize = 4;
 
 pub struct MeteorShower {
     base: ComponentBase,
     radius: f64,
-    damage: i32,
+    burst_interval: f32,
     elapsed: Cell<f32>,
-    meteors: OnceCell<Vec<GameObjectRef>>,
+    remaining: Cell<usize>,
 }
 
 impl MeteorShower {
-    pub fn new(game_object: &GameObject, radius: f32, damage: i32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, radius: f32, count: i32, burst_interval: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
             radius: f64::from(radius),
-            damage,
+            burst_interval: burst_interval.max(0.05),
             elapsed: Cell::new(0.0),
-            meteors: OnceCell::new(),
+            remaining: Cell::new(count.max(0) as usize),
         })
     }
 
@@ -53,27 +52,31 @@ impl MeteorShower {
         opponent.is_none_or(|player| position.distance(player) > PLAYER_CLEARANCE)
     }
 
-    fn impact(&self) {
-        let source = self.game_object();
-        let attack =
-            AttackInfo::with_elements(self.damage, source.element_total()).with_attacker(&source);
-        for target in self.game_context().get_active_game_objects() {
-            if target.get_master() == source.get_master()
-                || target.get_type() == PrefabType::Player
-                || target.is_dying()
-                || !self.covers(target.get_position())
-            {
-                continue;
-            }
-            let damageables = target.get_components::<dyn Damageable>();
-            if damageables.is_empty() {
-                continue;
-            }
-            target.set_status(Status::Damaged);
-            for damageable in damageables {
-                damageable.on_damaged(attack.clone());
+    fn scattered_position(&self) -> Option<Vector3> {
+        let center = self.game_object().get_position().grounded();
+        let context = self.game_context();
+        for _ in 0..24 {
+            let angle = context.rng().next_double_range(0.0, std::f64::consts::TAU);
+            let distance = self.radius * context.rng().next_double().sqrt();
+            let position = center.plus_xyz(
+                (distance * angle.cos()) as f32,
+                0.0,
+                (distance * angle.sin()) as f32,
+            );
+            if self.covers(position) {
+                return Some(position);
             }
         }
+        self.covers(center).then_some(center)
+    }
+
+    fn spawn_meteor(&self, position: Vector3) {
+        GameObject::new(
+            self.game_object().get_master(),
+            PrefabType::MeteorDrop,
+            position.with_y(game_config::DROP_MAGIC_INITIAL_HEIGHT),
+            &self.game_context(),
+        );
     }
 }
 
@@ -84,66 +87,48 @@ impl Component for MeteorShower {
 
     fn start(&self) {
         let source = self.game_object();
+        let center = source.get_position().grounded();
         source.draw_circle(
             Vector3::new(0.0, -source.get_position().y, 0.0),
             self.radius as f32,
-            GizmoCategory::AreaOfEffect,
+            GizmoCategory::SpawnArea,
         );
-        self.meteors.get_or_init(|| {
-            let context = self.game_context();
-            let mut meteors = Vec::new();
-            for z in (1..game_config::HEIGHT).step_by(METEOR_SPACING) {
-                for x in (1..game_config::WIDTH).step_by(METEOR_SPACING) {
-                    let offset_x = context.rng().next_double_range(-0.65, 0.65) as f32;
-                    let offset_z = context.rng().next_double_range(-0.65, 0.65) as f32;
-                    let position = Vector3::new(
-                        x as f32 + offset_x,
-                        game_config::DROP_MAGIC_INITIAL_HEIGHT,
-                        z as f32 + offset_z,
-                    );
-                    if self.covers(position) {
-                        meteors.push(GameObject::new(
-                            source.get_master(),
-                            PrefabType::MeteorDrop,
-                            position,
-                            &context,
-                        ));
-                    }
-                }
-            }
-            meteors
+        // 조준점 주변에는 첫 운석을 모으고, 나머지는 원 전체에 흩뿌린다.
+        let context = self.game_context();
+        let targets = context.get_active_game_objects();
+        let opening = targets.iter().filter_map(|target| {
+            let position = target.get_position().grounded();
+            (target.get_master() != source.get_master()
+                && target.get_type() != PrefabType::Player
+                && !target.is_dying()
+                && target.has_component::<dyn Damageable>()
+                && position.distance(center) <= OPENING_RADIUS
+                && self.covers(position))
+            .then_some(position)
         });
+        for position in opening.take(self.remaining.get().min(OPENING_METEORS)) {
+            self.spawn_meteor(position);
+            self.remaining.set(self.remaining.get() - 1);
+        }
     }
 
     fn update(&self) {
-        let elapsed = self.elapsed.get() + self.game_context().get_delta_time();
-        let previous = self.elapsed.replace(elapsed);
-        let meteors = self.meteors.get().map_or(&[][..], Vec::as_slice);
-
-        if previous < FALL_TIME {
-            let height =
-                game_config::DROP_MAGIC_INITIAL_HEIGHT * (1.0 - elapsed / FALL_TIME).max(0.0);
-            for meteor in meteors {
-                meteor.set_position(meteor.get_position().with_y(height));
-            }
-            if elapsed >= FALL_TIME {
-                self.impact();
-                for meteor in meteors {
-                    meteor.set_status(Status::Attack);
+        let mut elapsed = self.elapsed.get() + self.game_context().get_delta_time();
+        let mut remaining = self.remaining.get();
+        while remaining > 0 && elapsed >= self.burst_interval {
+            let burst = remaining.min(METEORS_PER_BURST);
+            for _ in 0..burst {
+                if let Some(position) = self.scattered_position() {
+                    self.spawn_meteor(position);
                 }
             }
+            remaining -= burst;
+            elapsed -= self.burst_interval;
         }
-
-        if elapsed >= FALL_TIME + IMPACT_TIME {
+        self.elapsed.set(elapsed);
+        self.remaining.set(remaining);
+        if remaining == 0 {
             self.game_object().destroy();
-        }
-    }
-
-    fn on_destroy(&self) {
-        if let Some(meteors) = self.meteors.get() {
-            for meteor in meteors {
-                meteor.destroy();
-            }
         }
     }
 }
@@ -151,77 +136,45 @@ impl Component for MeteorShower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::test_support::{
-        RecordingDamageable, context, detached,
-    };
+    use crate::game::domain::object::component::test_support::{context, detached};
 
     #[test]
-    fn strikes_air_and_ground_once_inside_the_circle_outside_the_enemy_player_area() {
-        for (owner, enemy, center_x, protected_x, outside_x, hit_x) in [
-            (
-                Master::LeftPlayer,
-                Master::RightPlayer,
-                14.0,
-                16.0,
-                1.0,
-                6.0,
-            ),
-            (
-                Master::RightPlayer,
-                Master::LeftPlayer,
-                4.0,
-                2.0,
-                17.0,
-                12.0,
-            ),
+    fn spawns_separate_bursts_inside_the_aim_circle_and_away_from_the_opposing_player() {
+        for (owner, center_x, protected_x, outside_x) in [
+            (Master::LeftPlayer, 14.0, 17.0, 1.0),
+            (Master::RightPlayer, 4.0, 1.0, 17.0),
         ] {
             let context = context();
             let source = detached(
                 &context,
                 owner,
                 PrefabType::MeteorShower,
-                Vector3::new(center_x, game_config::DROP_MAGIC_INITIAL_HEIGHT, 5.0),
+                Vector3::new(center_x, 10.0, 5.0),
             );
-            let shower = MeteorShower::new(&source, 12.0, 200);
+            let shower = MeteorShower::new(&source, 12.0, 48, 0.2);
             shower.start();
-            let meteors = shower.meteors.get().unwrap();
-            assert!(meteors.len() > 5);
-            assert!(
-                meteors
-                    .iter()
-                    .all(|meteor| shower.covers(meteor.get_position()))
+            context.set_delta_time(0.2);
+            shower.update();
+            assert_eq!(
+                context
+                    .get_game_session_data()
+                    .game_objects_to_add_snapshot()
+                    .len(),
+                4
             );
-
-            let victim = |master, x, y| {
-                let target = detached(
-                    &context,
-                    master,
-                    PrefabType::FireSlime,
-                    Vector3::new(x, y, 5.0),
-                );
-                target.set_status(Status::Idle);
-                let damageable = RecordingDamageable::new(&target);
-                target.add_component_immediately(damageable.clone());
-                context.get_game_session_data().push_game_object(target);
-                damageable
-            };
-            let ground = victim(enemy, hit_x, 0.0);
-            let air = victim(enemy, hit_x, 3.0);
-            let protected = victim(enemy, protected_x, 0.0);
-            let outside = victim(enemy, outside_x, 0.0);
-            let ally = victim(owner, hit_x, 0.0);
-
-            context.set_delta_time(FALL_TIME / 2.0);
-            shower.update();
-            assert!(ground.hits.borrow().is_empty());
-            shower.update();
-            shower.update();
-
-            assert_eq!(ground.hits.borrow().len(), 1);
-            assert_eq!(air.hits.borrow().len(), 1);
-            assert!(protected.hits.borrow().is_empty());
-            assert!(outside.hits.borrow().is_empty());
-            assert!(ally.hits.borrow().is_empty());
+            for _ in 0..11 {
+                shower.update();
+            }
+            let meteors = context
+                .get_game_session_data()
+                .game_objects_to_add_snapshot();
+            assert_eq!(meteors.len(), 48);
+            assert!(meteors.iter().all(|meteor| {
+                meteor.get_type() == PrefabType::MeteorDrop && shower.covers(meteor.get_position())
+            }));
+            assert!(!shower.covers(Vector3::new(protected_x, 0.0, 5.0)));
+            assert!(!shower.covers(Vector3::new(outside_x, 0.0, 5.0)));
+            assert!(source.is_destroyed());
         }
     }
 }

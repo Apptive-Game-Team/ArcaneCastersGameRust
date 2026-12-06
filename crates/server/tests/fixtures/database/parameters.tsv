@@ -462,8 +462,8 @@ mana_well	range	6
 medium_rock_remnant	radius	0.75
 meteor_drop	damage	200
 meteor_drop	radius	0.5
-meteor_shower	attack_interval	0.5
-meteor_shower	count	25
+meteor_shower	attack_interval	0.2
+meteor_shower	count	48
 meteor_shower	duration	6
 meteor_shower	magic_id	44
 meteor_shower	mana_cost	70

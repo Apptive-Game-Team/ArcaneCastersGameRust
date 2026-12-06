@@ -100,6 +100,9 @@ fn all_production_magic_scenarios_run() {
                 scenarios += recording.scenarios.len();
                 assert_eq!(recording.version, 2);
                 assert_eq!(&recording.magic, name);
+                if name == "meteor_shower" {
+                    assert_eq!(created_of_type(&recording, 0, "MeteorDrop"), 48);
+                }
                 for scenario in &recording.scenarios {
                     assert!(!scenario.frames.is_empty());
                 }

@@ -18,16 +18,13 @@ impl PrefabInitializer for MeteorShowerPrefabInitializer {
 
     fn initialize(&self, game_object: &GameObjectRef) {
         let context = game_object.get_game_context();
-        let parameters = context.get_parameters();
+        let parameters = context.get_parameters().object(GameObjectKey::MeteorShower);
         game_object.set_elements([ElementType::Fire, ElementType::Rock]);
         game_object.add_component_immediately(MeteorShower::new(
             game_object,
-            parameters
-                .object(GameObjectKey::MeteorShower)
-                .float_value(ParameterKey::Radius),
-            parameters
-                .object(GameObjectKey::MeteorDrop)
-                .int_value(ParameterKey::Damage),
+            parameters.float_value(ParameterKey::Radius),
+            parameters.int_value(ParameterKey::Count),
+            parameters.float_value(ParameterKey::AttackInterval),
         ));
     }
 }
