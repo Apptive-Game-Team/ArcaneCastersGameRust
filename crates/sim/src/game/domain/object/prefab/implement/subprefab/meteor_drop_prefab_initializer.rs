@@ -25,9 +25,10 @@ impl PrefabInitializer for MeteorDropPrefabInitializer {
             true,
         ));
         game_object.set_elements([ElementType::Fire, ElementType::Rock]);
-        game_object.add_component_immediately(Drop::new(
+        game_object.add_component_immediately(Drop::with_fall_speed(
             game_object,
             parameters.int_value(ParameterKey::Damage),
+            16.0,
         ));
     }
 }

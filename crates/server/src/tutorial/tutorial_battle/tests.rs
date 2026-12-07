@@ -239,6 +239,24 @@ fn faction_trial_progression_permissions_and_retry_keep_stage_identifiers() {
 }
 
 #[test]
+fn meteor_lesson_clears_with_one_cast_for_each_faction() {
+    for faction in ["HELL", "NATURE"] {
+        let (mut battle, clock) = create(faction);
+        battle.stage = 1;
+        battle.reset();
+        cast(&mut battle, "meteor_shower", 8.0, 5.0).unwrap();
+
+        for _ in 0..30 {
+            if tick(&mut battle, &clock).status == "CLEARED" {
+                break;
+            }
+        }
+        assert_eq!(battle.state(0).unwrap().status, "CLEARED", "{faction}");
+        assert_eq!(battle.cast_count, 1);
+    }
+}
+
+#[test]
 fn empty_shots_illegal_spells_positions_and_mana() {
     let (mut battle, clock) = create("HELL");
     cast(&mut battle, "fire_shot", 8.0, 1.0).unwrap();

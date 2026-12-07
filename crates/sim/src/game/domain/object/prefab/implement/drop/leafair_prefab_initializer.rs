@@ -23,6 +23,6 @@ impl PrefabInitializer for LeafairPrefabInitializer {
         game_object.add_collider(CircleCollider::new(game_object, radius, true));
         game_object.set_element(ElementType::Nature);
         let amount = drop_parameters.int_value(ParameterKey::Damage);
-        game_object.add_component(Leafair::new(game_object, amount, amount, radius));
+        game_object.add_component(Leafair::new(game_object, amount, radius));
     }
 }

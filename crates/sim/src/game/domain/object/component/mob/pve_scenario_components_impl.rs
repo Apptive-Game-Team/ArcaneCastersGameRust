@@ -92,8 +92,6 @@ impl SpawnerFactory for MagicSpawnerFactory {
 
 impl PveScenarioComponents for PveScenarioComponentsImpl {
     fn remove_lifetime_components(&self, game_object: &GameObjectRef) {
-        // getComponents(TimedSelfDestroyer.class) also matches RandomAreaSpawner, which embeds the
-        // lifetime and is found as a `TimedLifetime`.
         for component in game_object.get_all_components() {
             if is_instance::<dyn TimedLifetime>(component.as_ref()) {
                 game_object.remove_component(component.as_ref());

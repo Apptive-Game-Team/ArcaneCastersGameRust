@@ -10,9 +10,7 @@ use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::frame::gauge_category::GaugeCategory;
 use crate::game::dto::frame::gauge_dto::GaugeDto;
 
-/// What `getComponent(TimedSelfDestroyer.class)` finds in Java: the class itself and its
-/// subclass `RandomAreaSpawner`. A Rust subclass cannot be found by its parent's concrete type, so
-/// both implement this trait; look the lifetime up with `get_component::<dyn TimedLifetime>()`.
+/// 수명 컴포넌트는 `get_component::<dyn TimedLifetime>()`으로 조회한다.
 pub trait TimedLifetime {
     fn timed_self_destroyer(&self) -> &TimedSelfDestroyer;
 }
@@ -34,7 +32,6 @@ impl TimedSelfDestroyer {
         Rc::new(Self::build(game_object, time_to_live))
     }
 
-    /// The value itself, for a component that embeds the lifetime (`RandomAreaSpawner`).
     pub(crate) fn build(game_object: &GameObject, time_to_live: f32) -> Self {
         Self {
             base: ComponentBase::new(game_object),
@@ -65,6 +62,10 @@ impl TimedSelfDestroyer {
         self.frozen.set(true);
     }
 
+    pub fn remaining_time(&self) -> f32 {
+        self.time_to_live - self.elapsed_time.get()
+    }
+
     pub fn recover(&self) {
         self.elapsed_time.set(0.0);
         self.game_object().apply_update();
@@ -90,7 +91,7 @@ impl TimedLifetime for TimedSelfDestroyer {
 impl GaugeComponent for TimedSelfDestroyer {
     fn get_gauge(&self) -> GaugeDto {
         GaugeDto {
-            value: self.time_to_live - self.elapsed_time.get(),
+            value: self.remaining_time(),
             max_value: self.time_to_live,
             category: GaugeCategory::Ttl,
         }
