@@ -1,7 +1,7 @@
 //! Port of `J/game/domain/object/prefab/implement/misc/MeteorShowerPrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::random_area_spawner::RandomAreaSpawner;
+use crate::game::domain::object::component::magic::meteor_shower::MeteorShower;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -18,14 +18,13 @@ impl PrefabInitializer for MeteorShowerPrefabInitializer {
 
     fn initialize(&self, game_object: &GameObjectRef) {
         let context = game_object.get_game_context();
-        let p = context.get_parameters().object(GameObjectKey::MeteorShower);
+        let parameters = context.get_parameters().object(GameObjectKey::MeteorShower);
         game_object.set_elements([ElementType::Fire, ElementType::Rock]);
-        game_object.add_component_immediately(RandomAreaSpawner::new(
+        game_object.add_component_immediately(MeteorShower::new(
             game_object,
-            PrefabType::MeteorDrop,
-            p.int_value(ParameterKey::Duration) as f32,
-            p.float_value(ParameterKey::AttackInterval),
-            p.int_value(ParameterKey::Radius) as f32,
+            parameters.float_value(ParameterKey::Radius),
+            parameters.int_value(ParameterKey::Count),
+            parameters.float_value(ParameterKey::AttackInterval),
         ));
     }
 }

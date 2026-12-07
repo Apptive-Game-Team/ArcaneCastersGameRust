@@ -9,15 +9,15 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
+use crate::game::domain::object::component::mob::detector::target_category::TargetCategory;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::SpeedHolder;
 use crate::game::domain::object::component::physic::collidable::Collidable;
-use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
+use crate::game::domain::object::component::timed_self_destroyer::TimedLifetime;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::pve::pve_health_mob::PveHealthMob;
-use crate::game::dto::{Effect, Master, Status};
+use crate::game::dto::{Master, Status};
 
 pub struct Leafair {
     drop: Drop,
@@ -26,15 +26,15 @@ pub struct Leafair {
 }
 
 impl Leafair {
-    pub fn new(game_object: &GameObject, damage: i32, heal_amount: i32, radius: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, heal_amount: i32, radius: f32) -> Rc<Self> {
         Rc::new_cyclic(|this: &Weak<Self>| Self {
-            drop: Drop::build(game_object, damage, this.clone()),
+            drop: Drop::build(game_object, 0, this.clone()),
             heal_amount,
             radius,
         })
     }
 
-    fn handle_ally(&self, target: &GameObjectRef) -> bool {
+    fn repair(&self, target: &GameObjectRef) -> bool {
         let mut handled = false;
         let mobs = mob_damageables(target);
         if !mobs.is_empty() {
@@ -44,31 +44,11 @@ impl Leafair {
             }
             handled = true;
         }
-        if let Some(timed_self_destroyer) = target.get_component::<TimedSelfDestroyer>() {
-            timed_self_destroyer.recover();
+        if let Some(lifetime) = target.get_component::<dyn TimedLifetime>() {
+            lifetime.timed_self_destroyer().recover();
             handled = true;
         }
         handled
-    }
-
-    fn handle_enemy(&self, target: &GameObjectRef) -> bool {
-        let damageables = target.get_components::<dyn Damageable>();
-        if damageables.is_empty() {
-            return false;
-        }
-        let game_object = self.game_object();
-        target.set_status(Status::Damaged);
-        let attack_info =
-            AttackInfo::with_elements(self.drop.get_damage(), game_object.element_total())
-                .with_attacker(&game_object);
-        for damageable in damageables {
-            damageable.on_damaged(attack_info.clone());
-        }
-        if let Some(effect_receiver) = target.get_component::<dyn EffectReceiver>() {
-            effect_receiver.on_receive(Effect::Snared);
-        }
-        game_object.set_status(Status::Attack);
-        true
     }
 }
 
@@ -99,26 +79,26 @@ impl Component for Leafair {
     fn update(&self) {
         self.drop.update_drop();
         let game_object = self.game_object();
-        if game_object.is_destroyed() {
+        let owner = game_object.get_master();
+        if game_object.is_destroyed() || owner == Master::None {
             return;
         }
         for target in self
             .game_context()
             .overlap_sphere_all_of(&game_object, self.radius)
         {
-            if Rc::ptr_eq(&target, &game_object) || target.is_destroyed() {
-                continue;
-            }
-            let owner = game_object.get_master();
-            if owner != Master::None && target.get_master() == owner {
-                if self.handle_ally(&target) {
-                    game_object.set_status(Status::Attack);
-                    game_object.destroy();
-                    return;
-                }
-                continue;
-            }
-            if self.handle_enemy(&target) {
+            if target.get_master() == owner
+                && !target.is_destroyed()
+                && !target.is_dying()
+                && !target.has_component::<Drop>()
+                && !target.has_component::<Self>()
+                && TargetCategory::of(&target) == TargetCategory::Building
+                && target
+                    .get_component::<dyn Mob>()
+                    .is_none_or(|mob| mob.get_speed().borrow().original_stat() == 0.0)
+                && self.repair(&target)
+            {
+                game_object.set_status(Status::Attack);
                 game_object.destroy();
                 return;
             }
@@ -141,6 +121,7 @@ mod tests {
     use crate::game::domain::object::component::test_support::{
         RecordingDamageable, TestMob, context, detached,
     };
+    use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::domain::object::vector3::Vector3;
     use crate::game::dto::Master;
@@ -157,13 +138,13 @@ mod tests {
             PrefabType::Leafair,
             Vector3::new(3.0, 3.0, 3.0),
         );
-        let leafair = Leafair::new(&object, 6, 4, 2.0);
+        let leafair = Leafair::new(&object, 4, 2.0);
         object.add_component_immediately(leafair.clone());
         (object, leafair)
     }
 
     #[test]
-    fn heals_an_allied_mob_in_range_and_is_spent() {
+    fn heals_an_allied_building_in_range_and_is_spent() {
         let context = context();
         context.set_delta_time(0.0);
         let physics = Rc::new(FixedPhysics::default());
@@ -172,21 +153,29 @@ mod tests {
         let ally = detached(
             &context,
             Master::LeftPlayer,
-            PrefabType::FireSlime,
+            PrefabType::RepairTotem,
             Vector3::new(3.0, 3.0, 3.0),
         );
-        let ally_mob = TestMob::new(&ally, 10, 1.0);
-        ally.add_component_immediately(ally_mob);
+        let ally_mob = TestMob::new(&ally, 10, 0.0);
+        ally_mob.on_damaged(AttackInfo::new(6, ElementType::None));
+        ally.add_component_immediately(ally_mob.clone());
+        let lifetime = TimedSelfDestroyer::new(&ally, 10.0);
+        context.set_delta_time(3.0);
+        lifetime.update();
+        context.set_delta_time(0.0);
+        ally.add_component_immediately(lifetime.clone());
         physics.objects.borrow_mut().push(ally.clone());
 
         leafair.update();
 
         assert!(object.is_destroyed());
         assert_eq!(object.get_status(), Status::Destroyed);
+        assert_eq!(ally_mob.get_hp(), 8);
+        assert_eq!(lifetime.get_gauge().value, 10.0);
     }
 
     #[test]
-    fn damages_and_snares_an_enemy_in_range() {
+    fn ignores_enemies_and_allied_units() {
         let context = context();
         context.set_delta_time(0.0);
         let physics = Rc::new(FixedPhysics::default());
@@ -201,12 +190,25 @@ mod tests {
         let damageable = RecordingDamageable::new(&enemy);
         enemy.add_component_immediately(damageable.clone());
         physics.objects.borrow_mut().push(enemy.clone());
+        let ally = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::FireSlime,
+            Vector3::ZERO,
+        );
+        let ally_mob = TestMob::new(&ally, 10, 1.0);
+        Mob::get_speed(ally_mob.as_ref())
+            .borrow_mut()
+            .set_modifier_percent(-1.0);
+        ally_mob.on_damaged(AttackInfo::new(6, ElementType::None));
+        ally.add_component_immediately(ally_mob.clone());
+        physics.objects.borrow_mut().push(ally);
 
         leafair.update();
 
-        assert_eq!(damageable.hits.borrow().len(), 1);
-        assert_eq!(damageable.hits.borrow()[0].0.damage, 6);
-        assert!(object.is_destroyed());
+        assert!(damageable.hits.borrow().is_empty());
+        assert_eq!(ally_mob.get_hp(), 4);
+        assert!(!object.is_destroyed());
     }
 
     #[test]

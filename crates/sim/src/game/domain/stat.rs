@@ -28,6 +28,10 @@ impl Stat {
         self.modifier_percent
     }
 
+    pub fn original_stat(&self) -> f32 {
+        self.original_stat
+    }
+
     pub fn set_modifier_percent(&mut self, modifier_percent: f32) {
         self.modifier_percent = modifier_percent;
     }
