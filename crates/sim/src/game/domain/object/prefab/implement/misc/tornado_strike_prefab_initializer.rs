@@ -3,6 +3,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::magic::tornado::Tornado;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+use crate::game::domain::object::component::physic::static_obstacle::StaticObstacle;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -28,6 +29,8 @@ impl PrefabInitializer for TornadoStrikePrefabInitializer {
             p.float_value(ParameterKey::Radius),
             true,
         ));
+        // 상대 오브젝트가 토네이도 트리거와의 접촉을 계속 감지해야 한다.
+        game_object.add_component_immediately(StaticObstacle::new(game_object));
         game_object.set_elements([ElementType::Nature, ElementType::Wind]);
         game_object.add_component_immediately(Tornado::new(
             game_object,

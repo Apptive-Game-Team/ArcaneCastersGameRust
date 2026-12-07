@@ -3,14 +3,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::component_interfaces;
 use crate::game::config::game_config;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::physic::collidable::Collidable;
+use crate::game::domain::object::component::mob_status_hooks::StunnableBehavior;
+use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::util::interval_timer::IntervalTimer;
@@ -81,6 +81,25 @@ impl Tornado {
         ));
     }
 
+    fn catch_enemies_in_range(&self, source: &GameObject) {
+        let center = source.get_position();
+        for enemy in self.game_context().get_active_game_objects() {
+            let pos = enemy.get_position();
+            if !super::can_attack(source, &enemy) || !enemy.has_component::<dyn Damageable>() {
+                continue;
+            }
+            let distance = (center.x - pos.x).hypot(center.z - pos.z);
+            let in_range = enemy
+                .colliders_ref()
+                .iter()
+                .filter_map(|c| c.as_circle())
+                .any(|circle| distance < self.radius + circle.get_radius());
+            if in_range {
+                self.catch_enemy(&enemy);
+            }
+        }
+    }
+
     pub fn apply_damage(&self) {
         let game_object = self.game_object();
         let victims: Vec<GameObjectRef> = self
@@ -97,13 +116,8 @@ impl Tornado {
                 .on_damaged(AttackInfo::new(damage, ElementType::Wind).with_attacker(&game_object));
         }
     }
-}
 
-impl Collidable for Tornado {
-    fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
-        if other_object.get_components::<dyn Damageable>().is_empty() {
-            return;
-        }
+    fn catch_enemy(&self, other_object: &GameObjectRef) {
         if self
             .victims
             .borrow()
@@ -117,7 +131,13 @@ impl Collidable for Tornado {
         // 진입 시 현재 위치 기준으로 초기 각/반경 설정
         let angle = ((center.get_z() - op.get_z()) as f64)
             .atan2((center.get_x() - op.get_x()) as f64) as f32;
-        let orbit = Self::MIN_ORBIT_RADIUS.max(center.distance(op) as f32);
+        let orbit = Self::MIN_ORBIT_RADIUS.max((center.x - op.x).hypot(center.z - op.z));
+        if let (Some(behavior), Some(lifetime)) = (
+            other_object.get_component::<dyn StunnableBehavior>(),
+            self.game_object().get_component::<TimedSelfDestroyer>(),
+        ) {
+            behavior.set_stun(lifetime.remaining_time());
+        }
         self.victims.borrow_mut().push(Victim {
             object: other_object.clone(),
             angle,
@@ -149,6 +169,8 @@ impl Component for Tornado {
                 .get_position()
                 .plus(direction.multiply(self.speed * delta_time)),
         );
+
+        self.catch_enemies_in_range(&game_object);
 
         // 피해자들 회전 + 상승
         let center = game_object.get_position();
@@ -191,8 +213,6 @@ impl Component for Tornado {
             ));
         }
     }
-
-    component_interfaces!(Collidable);
 }
 
 #[cfg(test)]
@@ -203,6 +223,52 @@ mod tests {
     };
     use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::dto::Master;
+
+    #[test]
+    fn airborne_enemy_is_caught_at_horizontal_range_and_stunned_for_remaining_lifetime() {
+        use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+        use crate::game::domain::object::component::test_support::TestBehavior;
+        use crate::game::util::collision_checker;
+
+        let context = context();
+        context.set_delta_time(0.25);
+        let object = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::TornadoStrike,
+            Vector3::ZERO,
+        );
+        object.add_collider(CircleCollider::new(&object, 1.0, true));
+        let lifetime = TimedSelfDestroyer::new(&object, 2.0);
+        object.add_component_immediately(lifetime.clone());
+        lifetime.update();
+        let tornado = Tornado::new(&object, 0.0, 3, 1.0, 0.25);
+        let enemy = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::FireSlime,
+            Vector3::new(2.0, 4.0, 0.0),
+        );
+        enemy.add_collider(CircleCollider::new(&enemy, 0.5, false));
+        enemy.add_component_immediately(RecordingDamageable::new(&enemy));
+        let behavior = TestBehavior::new(&enemy);
+        enemy.add_component_immediately(behavior.clone());
+
+        enemy.set_status(crate::game::dto::Status::Idle);
+        context
+            .get_game_session_data()
+            .push_game_object(enemy.clone());
+        tornado.update();
+        assert!(behavior.stuns.borrow().is_empty());
+        enemy.set_position(Vector3::new(1.0, 4.0, 0.0));
+        assert!(!collision_checker::is_colliding(&object, &enemy));
+        tornado.update();
+        tornado.update();
+        assert_eq!(*behavior.stuns.borrow(), [1.75]);
+        let p = enemy.get_position();
+        assert!((p.x.hypot(p.z) - 1.0).abs() < 1e-5);
+        assert_eq!(p.y, 5.0);
+    }
 
     #[test]
     fn heads_for_the_middle_of_the_arena_by_default() {
@@ -239,8 +305,12 @@ mod tests {
         let damageable = RecordingDamageable::new(&enemy);
         enemy.add_component_immediately(damageable.clone());
 
-        tornado.on_collision_with_enemy(&enemy);
-        tornado.on_collision_with_enemy(&enemy);
+        use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+        enemy.add_collider(CircleCollider::new(&enemy, 0.5, false));
+        enemy.set_status(crate::game::dto::Status::Idle);
+        context
+            .get_game_session_data()
+            .push_game_object(enemy.clone());
         tornado.update();
 
         // a quarter turn around the tornado, one unit out, and lifted 2 units
