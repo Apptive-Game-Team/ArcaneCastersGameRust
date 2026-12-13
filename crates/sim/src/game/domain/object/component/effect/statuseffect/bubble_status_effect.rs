@@ -12,6 +12,7 @@ use crate::game::domain::object::component::effect::status_effect_key::StatusEff
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::Effect;
+use crate::game::dto::frame::game_event_dto::GameEventDto;
 use crate::game::dto::frame::{gauge_category::GaugeCategory, gauge_dto::GaugeDto};
 use crate::status_effect_accessors;
 
@@ -65,12 +66,15 @@ impl DamageInterceptor for BubbleStatusEffect {
         if attack_info.get_damage() <= 0 || self.layers.get() == 0 {
             return false;
         }
+        let owner = self.game_object();
         if self.layers.get() == 1 {
             self.expire();
         } else {
             self.layers.set(self.layers.get() - 1);
-            self.game_object().apply_update();
+            owner.apply_update();
         }
+        self.game_context()
+            .add_event(GameEventDto::bubble_pop(owner.get_id()));
         true
     }
 }
@@ -152,12 +156,18 @@ mod tests {
         assert_eq!(layers(), 3.0);
         let hit = AttackInfo::new(1, ElementType::None);
         assert!(!bubble.before_damage(&AttackInfo::new(-5, ElementType::None)));
+        assert!(context.drain_events::<GameEventDto>().is_empty());
         for remaining in (0..3).rev() {
             assert!(bubble.before_damage(&hit));
+            assert_eq!(
+                context.drain_events::<GameEventDto>(),
+                vec![GameEventDto::bubble_pop(owner.get_id())]
+            );
             assert_eq!(layers(), remaining as f32);
             assert_eq!(owner.has_effect(Effect::Bubble), remaining > 0);
         }
         assert!(!bubble.before_damage(&hit));
+        assert!(context.drain_events::<GameEventDto>().is_empty());
         BubbleStatusEffect::grant(&owner, 8.0);
         owner.flush_components();
         assert!(owner.has_effect(Effect::Bubble));
@@ -185,6 +195,7 @@ mod tests {
         bubble.update();
         assert!(!owner.has_effect(Effect::Bubble));
         assert!(!bubble.before_damage(&AttackInfo::new(1, ElementType::None)));
+        assert!(context.drain_events::<GameEventDto>().is_empty());
     }
 
     #[test]

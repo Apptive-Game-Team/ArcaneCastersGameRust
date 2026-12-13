@@ -125,6 +125,14 @@ fn frame() {
 }
 
 #[test]
+fn bubble_pop_identifies_the_shielded_object() {
+    assert_wire(
+        &GameEventDto::bubble_pop(7),
+        r#"{"type":"bubblePop","actorId":7,"targetId":0}"#,
+    );
+}
+
+#[test]
 fn broadcast_frame_has_no_cards_and_no_mana() {
     let frame = FrameInfoDto::create_broadcast_dto(
         9,
