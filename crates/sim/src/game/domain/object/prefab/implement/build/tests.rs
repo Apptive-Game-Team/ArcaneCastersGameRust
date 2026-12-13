@@ -343,22 +343,119 @@ mod totem_effect_radius {
     use super::*;
     use crate::game::domain::object::prefab::implement::build::life_tree_prefab_initializer::LifeTreePrefabInitializer;
 
+    use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
+
     #[test]
-    fn life_tree_heals_within_effect_radius() {
+    fn heals_the_lowest_health_fraction_once_per_second_until_empty() {
+        let built = tree();
+        built.context.set_delta_time(1.0);
+        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        let (_, other) = ally(&built, Vector3::ZERO);
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_max_hp(1000);
+        unit.mob_base().set_hp(20);
+        for (hp, charge_left) in [
+            (120, 130.0),
+            (220, 80.0),
+            (320, 30.0),
+            (400, 0.0),
+            (450, 0.0),
+        ] {
+            totem.update();
+            assert_eq!(unit.get_hp(), hp);
+            assert_eq!(other.get_hp(), 10);
+            assert_eq!(charge(&built), charge_left);
+        }
+    }
+
+    #[test]
+    fn healing_totem_saves_charge_until_carried_and_only_heals_its_carrier() {
+        use crate::game::domain::object::component::test_support::FixedPhysics;
+        use crate::game::domain::object::prefab::implement::misc::healing_totem_prefab_initializer::HealingTotemPrefabInitializer;
         let built = build(
+            &HealingTotemPrefabInitializer,
+            Vector3::ZERO,
+            &[
+                ("healing_totem", "mass", 1.0),
+                ("healing_totem", "hp", 100.0),
+                ("healing_totem", "damage", -100.0),
+                ("healing_totem", "radius", 0.5),
+                ("healing_totem", "effect_radius", 1.5),
+                ("healing_totem", "attack_interval", 1.0),
+                ("healing_totem", "duration", 60.0),
+            ],
+        );
+        let physics = Rc::new(FixedPhysics::default());
+        built.context.set_physics(physics.clone());
+        built.context.set_delta_time(1.0);
+        let (carrier, unit) = ally(&built, Vector3::ZERO);
+        let (other, wounded) = ally(&built, Vector3::ZERO);
+        wounded.mob_base().set_hp(1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 230.0);
+        physics.objects.replace(vec![carrier.clone(), other]);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(wounded.get_hp(), 1);
+        assert_eq!(charge(&built), 270.0);
+        built.game_object.update();
+        assert_eq!(charge(&built), 320.0);
+        assert_eq!(wounded.get_hp(), 1);
+        carrier.destroy();
+        built.game_object.update();
+        assert_eq!(wounded.get_hp(), 20);
+    }
+
+    fn tree() -> Initialized {
+        build(
             &LifeTreePrefabInitializer,
             Vector3::ZERO,
             &[
                 ("life_tree", "mass", 1.0),
                 ("life_tree", "hp", 100.0),
-                ("life_tree", "damage", -3.0),
+                ("life_tree", "damage", -100.0),
                 ("life_tree", "radius", 0.5),
                 ("life_tree", "range", 6.0),
                 ("life_tree", "effect_radius", 1.5),
                 ("life_tree", "attack_interval", 1.0),
-                ("life_tree", "duration", 30.0),
+                ("life_tree", "duration", 60.0),
             ],
-        );
+        )
+    }
+
+    fn charge(built: &Initialized) -> f32 {
+        let gauges = crate::game::util::gauge_extractor::extract_gauge_dto(&built.game_object);
+        assert!(gauges.iter().any(|g| g.category == GaugeCategory::Hp));
+        assert!(gauges.iter().any(|g| g.category == GaugeCategory::Ttl));
+        let battery = gauges
+            .iter()
+            .find(|g| g.category == GaugeCategory::Battery)
+            .unwrap();
+        assert_eq!(battery.max_value, 600.0);
+        battery.value
+    }
+
+    #[test]
+    fn battery_stores_unused_healing_and_charges_only_for_missing_hp() {
+        let built = tree();
+        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        assert_eq!(charge(&built), 180.0);
+        built.context.set_delta_time(0.5);
+        totem.update();
+        assert_eq!(charge(&built), 180.0);
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_hp(19);
+        totem.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 229.0);
+        built.context.set_delta_time(10.0);
+        totem.update();
+        assert_eq!(charge(&built), 600.0);
+    }
+
+    #[test]
+    fn life_tree_heals_within_effect_radius() {
+        let built = tree();
         built.context.set_delta_time(1.0);
         let near = ally(&built, Vector3::new(1.0, 0.0, 0.0));
         let far = ally(&built, Vector3::new(3.0, 0.0, 0.0));
@@ -366,12 +463,12 @@ mod totem_effect_radius {
 
         totem.update();
 
-        assert_eq!(near.1.get_hp(), 13);
+        assert_eq!(near.1.get_hp(), 20);
         assert_eq!(far.1.get_hp(), 10);
     }
 
     /// An injured ally of the totem's master: hp 10 of 20.
-    fn ally(built: &Initialized, position: Vector3) -> (GameObjectRefHolder, Rc<DummyMob>) {
+    fn ally(built: &Initialized, position: Vector3) -> (GameObjectRefHolder, Rc<Slime>) {
         let object = GameObject::new_detached(
             Master::LeftPlayer,
             PrefabType::ZapMouse,
@@ -383,7 +480,7 @@ mod totem_effect_radius {
             .context
             .get_game_session_data()
             .push_game_object(object.clone());
-        let mob = DummyMob::new(&object, 20);
+        let mob = Slime::new(&object, 20, 1.0, 1, 10, 1.0);
         object.add_component_immediately(mob.clone());
         mob.apply_damage(AttackInfo::new(10, ElementType::None));
         (object, mob)

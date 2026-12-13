@@ -7,9 +7,9 @@ use crate::component_interfaces;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
-use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
-use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
+use crate::game::domain::object::component::effect::statuseffect::bubble_status_effect::BubbleStatusEffect;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::interval_attacker::IntervalAttacker;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
@@ -70,7 +70,7 @@ impl BubbleGeneratorMob {
         );
 
         target
-            .get_component::<dyn EffectReceiver>()
+            .get_component::<CommonEffectReceiver>()
             .expect("bubble target has no effect receiver")
             .on_receive(Effect::Bubble);
         game_object.set_status(Status::Attack);
@@ -88,14 +88,12 @@ impl BubbleGeneratorMob {
         {
             if std::ptr::eq(target.as_ref(), game_object.as_ref())
                 || !target.is_active()
+                || target.is_dying()
                 || !combat_range::contains(&game_object, &target, self.attack_range as f64)
                 || target.get_master() != game_object.get_master()
-                || !target.has_component::<dyn EffectReceiver>()
-                || target.get_components::<dyn Damageable>().is_empty()
-                || target
-                    .get_components::<dyn BaseStatusEffect>()
-                    .iter()
-                    .any(|effect| effect.get_key() == StatusEffectKey::BubbleReceive)
+                || !target.has_component::<CommonEffectReceiver>()
+                || !target.has_component::<dyn Damageable>()
+                || BubbleStatusEffect::is_full(&target)
             {
                 continue;
             }
@@ -151,3 +149,49 @@ impl Mob for BubbleGeneratorMob {
 crate::impl_mob_damageable!(BubbleGeneratorMob);
 crate::impl_mob_traits!(BubbleGeneratorMob);
 crate::impl_timed_behavior_mob_traits!(BubbleGeneratorMob, parent);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::domain::object::component::test_support::{
+        RecordingDamageable, context, detached,
+    };
+    use crate::game::domain::object::prefab::prefab_type::PrefabType;
+    use crate::game::dto::Master;
+
+    #[test]
+    fn keeps_targeting_the_nearest_ally_until_it_has_three_layers() {
+        let context = context();
+        let source = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::BubbleGenerator,
+            Vector3::ZERO,
+        );
+        let generator = BubbleGeneratorMob::new(&source, 100, 1.0, 5.0, 3.0);
+        let ally = |position| {
+            let target = detached(
+                &context,
+                Master::LeftPlayer,
+                PrefabType::FireSlime,
+                position,
+            );
+            target.add_component_immediately(CommonEffectReceiver::new(&target));
+            target.add_component_immediately(RecordingDamageable::new(&target));
+            target.set_status(Status::Idle);
+            context
+                .get_game_session_data()
+                .push_game_object(target.clone());
+            target
+        };
+        let near = ally(Vector3::RIGHT);
+        let far = ally(Vector3::new(2.0, 0.0, 0.0));
+        for _ in 0..3 {
+            assert!(Rc::ptr_eq(&generator.find_target().unwrap(), &near));
+            near.get_component::<CommonEffectReceiver>()
+                .unwrap()
+                .on_receive(Effect::Bubble);
+        }
+        assert!(Rc::ptr_eq(&generator.find_target().unwrap(), &far));
+    }
+}

@@ -3,7 +3,6 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::item::Item;
-use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::simple::totem::Totem;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -34,15 +33,14 @@ impl PrefabInitializer for HealingTotemPrefabInitializer {
             p.float_value(ParameterKey::Radius),
             true,
         ));
-        game_object.add_component_immediately(Totem::new(
+        game_object.add_component_immediately(Item::new(game_object));
+        Totem::install(
             game_object,
             p.int_value(ParameterKey::Hp),
             p.int_value(ParameterKey::Damage),
             p.float_value(ParameterKey::AttackInterval),
             p.float_value(ParameterKey::EffectRadius),
-            TargetMask::Ground.bit(),
-        ));
-        game_object.add_component(Item::new(game_object));
+        );
         game_object.set_elements([ElementType::Nature, ElementType::Water]);
         game_object.add_component_immediately(TimedSelfDestroyer::new(
             game_object,

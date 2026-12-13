@@ -6,4 +6,6 @@ pub enum GaugeCategory {
     Hp,
     #[serde(rename = "TTL")]
     Ttl,
+    #[serde(rename = "BATTERY")]
+    Battery,
 }
