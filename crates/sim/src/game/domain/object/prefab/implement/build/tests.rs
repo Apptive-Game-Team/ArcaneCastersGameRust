@@ -23,8 +23,8 @@ use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher
 use crate::game::domain::object::component::magic::shock_trap_detector::ShockTrapDetector;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
+use crate::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use crate::game::domain::object::component::mob::simple::titan_remnant_mob::TitanRemnantMob;
-use crate::game::domain::object::component::mob::simple::totem::Totem;
 use crate::game::domain::object::component::mob::simple::tower::Tower;
 use crate::game::domain::object::component::physic::collider::Collider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -349,7 +349,7 @@ mod totem_effect_radius {
     fn heals_the_lowest_health_fraction_once_per_second_until_empty() {
         let built = tree();
         built.context.set_delta_time(1.0);
-        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
         let (_, other) = ally(&built, Vector3::ZERO);
         let (_, unit) = ally(&built, Vector3::ZERO);
         unit.mob_base().set_max_hp(1000);
@@ -401,6 +401,17 @@ mod totem_effect_radius {
         assert_eq!(unit.get_hp(), 20);
         assert_eq!(wounded.get_hp(), 1);
         assert_eq!(charge(&built), 270.0);
+        assert_eq!(
+            crate::game::util::snapshot_mapper::to_dto(&built.game_object).carrier_id,
+            Some(carrier.get_id())
+        );
+        assert_eq!(
+            crate::game::dto::updated_object_dto::UpdatedObjectDto::from_game_object(
+                &built.game_object
+            )
+            .carrier_id,
+            Some(carrier.get_id())
+        );
         built.game_object.update();
         assert_eq!(charge(&built), 310.0);
         assert_eq!(wounded.get_hp(), 1);
@@ -476,7 +487,7 @@ mod totem_effect_radius {
     #[test]
     fn battery_stores_unused_healing_and_charges_only_for_missing_hp() {
         let built = tree();
-        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
         assert_eq!(charge(&built), 180.0);
         built.context.set_delta_time(0.5);
         totem.update();
@@ -497,7 +508,7 @@ mod totem_effect_radius {
         built.context.set_delta_time(1.0);
         let near = ally(&built, Vector3::new(1.0, 0.0, 0.0));
         let far = ally(&built, Vector3::new(3.0, 0.0, 0.0));
-        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
 
         totem.update();
 

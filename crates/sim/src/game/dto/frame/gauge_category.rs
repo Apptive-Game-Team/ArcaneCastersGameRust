@@ -8,4 +8,6 @@ pub enum GaugeCategory {
     Ttl,
     #[serde(rename = "BATTERY")]
     Battery,
+    #[serde(rename = "BUBBLE_LAYERS")]
+    BubbleLayers,
 }

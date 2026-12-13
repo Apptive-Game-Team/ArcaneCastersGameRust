@@ -45,6 +45,7 @@ fn assert_wire<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(
 fn updated() -> UpdatedObjectDto {
     UpdatedObjectDto {
         id: 4,
+        carrier_id: None,
         status: Status::Move,
         effects: vec![Effect::Burn],
         master: Master::LeftPlayer,
@@ -151,6 +152,7 @@ fn sync() {
     let snapshot = SnapshotResponseDto {
         frame: 10,
         objects: vec![SnapshotObjectDto {
+            carrier_id: None,
             id: 1,
             prefab: "FireShot".into(),
             x: 1.0,

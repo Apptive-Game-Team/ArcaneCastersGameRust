@@ -15,8 +15,8 @@ use ac_sim::game::domain::object::component::mob::pve_scenario_components_impl::
     PveScenarioComponentsImpl, SpawnerFactory,
 };
 use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
+use ac_sim::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use ac_sim::game::domain::object::component::mob::simple::mana_well_mob::ManaWellMob;
-use ac_sim::game::domain::object::component::mob::simple::totem::Totem;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::pve_boss_mob::AsPveBossMob;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::vine_witch_mob::{
     VineFan, VineWitchMob,
@@ -62,8 +62,8 @@ fn a_totem_heals_only_injured_allied_units() {
         .with("healing_totem", "attack_interval", 1.0)
         .with("healing_totem", "effect_radius", 5.0);
     let params = Parameters::new(std::sync::Arc::new(source));
-    Totem::install(&totem_object, params.object(GameObjectKey::HealingTotem));
-    let totem = totem_object.get_component::<Totem>().unwrap();
+    HealingTotem::install(&totem_object, params.object(GameObjectKey::HealingTotem));
+    let totem = totem_object.get_component::<HealingTotem>().unwrap();
     let player = object(
         &context,
         Master::LeftPlayer,

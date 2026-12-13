@@ -3,7 +3,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::item::Item;
-use crate::game::domain::object::component::mob::simple::totem::Totem;
+use crate::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
@@ -34,7 +34,7 @@ impl PrefabInitializer for HealingTotemPrefabInitializer {
             true,
         ));
         game_object.add_component_immediately(Item::new(game_object));
-        Totem::install(game_object, p);
+        HealingTotem::install(game_object, p);
         game_object.set_elements([ElementType::Nature, ElementType::Water]);
         game_object.add_component_immediately(TimedSelfDestroyer::new(
             game_object,

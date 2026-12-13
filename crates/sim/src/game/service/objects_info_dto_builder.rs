@@ -160,6 +160,8 @@ impl ObjectsInfoDtoBuilder {
                 updated_object_dto.status = game_object.get_status();
                 updated_object_dto.effects = game_object.get_effects();
                 updated_object_dto.master = game_object.get_master();
+                updated_object_dto.carrier_id =
+                    crate::game::domain::object::component::item::Item::carrier_id(game_object);
                 updated_object_dto.update_gauges(game_object);
                 trace!("UpdatedObjectDto: {:?}", updated_object_dto);
                 self.frame.borrow_mut().updated_object_dtos[index] = updated_object_dto;

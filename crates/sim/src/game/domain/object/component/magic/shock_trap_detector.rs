@@ -10,7 +10,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::can_attack;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::effect::effect_apply_policy::EffectApplyPolicy;
@@ -21,6 +20,7 @@ use crate::game::domain::object::component::effect::statuseffect::stun_status_ef
 use crate::game::domain::object::component::mob::detector::target_relation::is_unit;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::Master;
 use crate::game::dto::frame::game_event_dto::GameEventDto;
 use crate::game::dto::{Effect, Status};
 
@@ -67,11 +67,20 @@ impl ShockTrapDetector {
 
     fn detect_enemies(&self) -> Vec<GameObjectRef> {
         let game_object = self.game_object();
+        let opponent = match game_object.get_master() {
+            Master::LeftPlayer => Master::RightPlayer,
+            Master::RightPlayer => Master::LeftPlayer,
+            Master::None => return Vec::new(),
+        };
         self.game_context()
             .overlap_sphere_all_of(&game_object, self.radius)
             .into_iter()
-            .filter(|target| can_attack(&game_object, target))
-            .filter(|target| !target.is_destroyed() && is_unit(target))
+            .filter(|target| {
+                target.get_master() == opponent
+                    && target.is_active()
+                    && !target.is_dying()
+                    && is_unit(target)
+            })
             .collect()
     }
 
@@ -177,6 +186,7 @@ mod tests {
             PrefabType::FireSlime,
             Vector3::RIGHT,
         );
+        enemy.set_status(Status::Idle);
         enemy.add_component_immediately(Slime::new(&enemy, 100, 1.0, 1, 10, 1.0));
         if with_receiver {
             enemy.add_component_immediately(CommonEffectReceiver::new(&enemy));
@@ -324,7 +334,20 @@ mod tests {
         tower.add_component_immediately(DummyMob::new(&tower, 100));
         let player = enemy(PrefabType::Player);
         player.add_component_immediately(PlayerHealthComponent::new(&player, 100));
-        let ignored = vec![projectile, tower, player];
+        let mut ignored = vec![projectile, tower, player];
+        for master in [Master::LeftPlayer, Master::None] {
+            let unit = detached(
+                &fixture.context,
+                master,
+                PrefabType::FireSlime,
+                Vector3::RIGHT,
+            );
+            unit.add_component_immediately(Slime::new(&unit, 100, 1.0, 1, 10, 1.0));
+            ignored.push(unit);
+        }
+        for target in &ignored {
+            target.set_status(Status::Idle);
+        }
         fixture.physics.objects.replace(ignored.clone());
         fixture.detector.update();
         assert!(!fixture.trap.has_effect(Effect::ShockTrapArming));

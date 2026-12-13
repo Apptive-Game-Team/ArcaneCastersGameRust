@@ -2,7 +2,7 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
-use crate::game::domain::object::component::mob::simple::totem::Totem;
+use crate::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
@@ -32,7 +32,7 @@ impl PrefabInitializer for LifeTreePrefabInitializer {
             p.float_value(ParameterKey::Radius),
             true,
         ));
-        Totem::install(game_object, p);
+        HealingTotem::install(game_object, p);
         game_object.set_element(ElementType::Nature);
         game_object.add_component_immediately(TimedSelfDestroyer::new(
             game_object,

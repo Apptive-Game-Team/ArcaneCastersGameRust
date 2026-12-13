@@ -1,4 +1,4 @@
-//! Port of `J/game/domain/object/component/mob/simple/Totem.java`.
+//! Battery-backed healing shared by the life tree and the carried healing totem.
 
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
@@ -47,7 +47,7 @@ impl GaugeComponent for HealingBattery {
     }
 }
 
-pub struct Totem {
+pub struct HealingTotem {
     mob: MobBase,
     elapsed: Cell<f64>,
     next_charge: Cell<f64>,
@@ -58,7 +58,7 @@ pub struct Totem {
     heal_range: f32,
 }
 
-impl Totem {
+impl HealingTotem {
     pub fn install(game_object: &GameObject, p: GameObjectParameters<'_>) {
         let max_hp = p.int_value(ParameterKey::Hp);
         let damage = p.int_value(ParameterKey::Damage);
@@ -149,7 +149,7 @@ impl Totem {
     }
 }
 
-impl Component for Totem {
+impl Component for HealingTotem {
     fn base(&self) -> &ComponentBase {
         self.mob.component_base()
     }
@@ -201,7 +201,7 @@ impl Component for Totem {
     );
 }
 
-impl Mob for Totem {
+impl Mob for HealingTotem {
     fn mob_base(&self) -> &MobBase {
         &self.mob
     }
@@ -211,8 +211,8 @@ impl Mob for Totem {
     }
 }
 
-impl FrenzyImmune for Totem {}
-impl MindControlImmune for Totem {}
+impl FrenzyImmune for HealingTotem {}
+impl MindControlImmune for HealingTotem {}
 
-crate::impl_mob_damageable!(Totem);
-crate::impl_mob_traits!(Totem);
+crate::impl_mob_damageable!(HealingTotem);
+crate::impl_mob_traits!(HealingTotem);

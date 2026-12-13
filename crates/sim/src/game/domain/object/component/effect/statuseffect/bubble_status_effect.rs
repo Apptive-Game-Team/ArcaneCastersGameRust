@@ -9,8 +9,10 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damage_interceptor::DamageInterceptor;
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
+use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::dto::Effect;
+use crate::game::dto::frame::{gauge_category::GaugeCategory, gauge_dto::GaugeDto};
 use crate::status_effect_accessors;
 
 pub struct BubbleStatusEffect {
@@ -43,6 +45,7 @@ impl BubbleStatusEffect {
             if bubble.layers.get() < Self::MAX_LAYERS {
                 bubble.layers.set(bubble.layers.get() + 1);
                 bubble.refresh(duration);
+                owner.apply_update();
             }
         } else {
             owner.add_component(Self::new(owner, duration, StatusEffectKey::BubbleReceive));
@@ -66,6 +69,7 @@ impl DamageInterceptor for BubbleStatusEffect {
             self.expire();
         } else {
             self.layers.set(self.layers.get() - 1);
+            self.game_object().apply_update();
         }
         true
     }
@@ -81,7 +85,21 @@ impl BaseStatusEffect for BubbleStatusEffect {
     }
 }
 
+impl GaugeComponent for BubbleStatusEffect {
+    fn get_gauge(&self) -> GaugeDto {
+        GaugeDto {
+            category: GaugeCategory::BubbleLayers,
+            value: self.layers.get() as f32,
+            max_value: Self::MAX_LAYERS as f32,
+        }
+    }
+}
+
 impl Component for BubbleStatusEffect {
+    fn start(&self) {
+        self.game_object().apply_update();
+    }
+
     fn base(&self) -> &ComponentBase {
         self.status.base()
     }
@@ -97,7 +115,7 @@ impl Component for BubbleStatusEffect {
         }
     }
 
-    component_interfaces!(BaseStatusEffect, DamageInterceptor);
+    component_interfaces!(BaseStatusEffect, DamageInterceptor, GaugeComponent);
 }
 
 #[cfg(test)]
@@ -124,10 +142,19 @@ mod tests {
         assert!(BubbleStatusEffect::is_full(&owner));
         owner.flush_components();
         let bubble = owner.get_component::<BubbleStatusEffect>().unwrap();
+        let layers = || {
+            crate::game::util::gauge_extractor::extract_gauge_dto(&owner)
+                .into_iter()
+                .find(|g| g.category == GaugeCategory::BubbleLayers)
+                .unwrap()
+                .value
+        };
+        assert_eq!(layers(), 3.0);
         let hit = AttackInfo::new(1, ElementType::None);
         assert!(!bubble.before_damage(&AttackInfo::new(-5, ElementType::None)));
         for remaining in (0..3).rev() {
             assert!(bubble.before_damage(&hit));
+            assert_eq!(layers(), remaining as f32);
             assert_eq!(owner.has_effect(Effect::Bubble), remaining > 0);
         }
         assert!(!bubble.before_damage(&hit));

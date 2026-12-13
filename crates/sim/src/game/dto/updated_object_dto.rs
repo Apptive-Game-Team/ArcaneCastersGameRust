@@ -10,6 +10,8 @@ use crate::game::util::gauge_extractor;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UpdatedObjectDto {
     pub id: i32,
+    #[serde(rename = "carrierId", default, skip_serializing_if = "Option::is_none")]
+    pub carrier_id: Option<i32>,
     pub status: Status,
     pub effects: Vec<Effect>,
     pub master: Master,
@@ -22,6 +24,7 @@ impl UpdatedObjectDto {
     pub fn from_game_object(game_object: &GameObject) -> Self {
         let mut dto = Self {
             id: game_object.get_id(),
+            carrier_id: crate::game::domain::object::component::item::Item::carrier_id(game_object),
             status: game_object.get_status(),
             effects: Vec::new(),
             master: game_object.get_master(),

@@ -29,6 +29,18 @@ impl Item {
             && is_unit(target)
     }
 
+    pub fn carrier_id(object: &GameObject) -> Option<i32> {
+        if object.get_type()
+            != crate::game::domain::object::prefab::prefab_type::PrefabType::HealingTotem
+        {
+            return None;
+        }
+        object
+            .get_component::<Self>()?
+            .get_parent()
+            .map(|unit| unit.get_id())
+    }
+
     pub fn get_parent(&self) -> Option<GameObjectRef> {
         self.parent.borrow().clone()
     }
@@ -47,6 +59,7 @@ impl Component for Item {
                 return;
             }
             self.parent.borrow_mut().take();
+            game_object.apply_update();
         }
 
         let Some(radius) = game_object
@@ -67,6 +80,7 @@ impl Component for Item {
                 overlap.get_id()
             );
             *self.parent.borrow_mut() = Some(overlap);
+            game_object.apply_update();
         }
     }
 }
