@@ -383,6 +383,9 @@ mod totem_effect_radius {
                 ("healing_totem", "effect_radius", 1.5),
                 ("healing_totem", "attack_interval", 1.0),
                 ("healing_totem", "duration", 60.0),
+                ("healing_totem", "battery_capacity", 800.0),
+                ("healing_totem", "battery_initial_percent", 25.0),
+                ("healing_totem", "battery_charge_per_second", 40.0),
             ],
         );
         let physics = Rc::new(FixedPhysics::default());
@@ -392,18 +395,43 @@ mod totem_effect_radius {
         let (other, wounded) = ally(&built, Vector3::ZERO);
         wounded.mob_base().set_hp(1);
         built.game_object.update();
-        assert_eq!(charge(&built), 230.0);
+        assert_eq!(charge(&built), 240.0);
         physics.objects.replace(vec![carrier.clone(), other]);
         built.game_object.update();
         assert_eq!(unit.get_hp(), 20);
         assert_eq!(wounded.get_hp(), 1);
         assert_eq!(charge(&built), 270.0);
         built.game_object.update();
-        assert_eq!(charge(&built), 320.0);
+        assert_eq!(charge(&built), 310.0);
         assert_eq!(wounded.get_hp(), 1);
         carrier.destroy();
         built.game_object.update();
         assert_eq!(wounded.get_hp(), 20);
+    }
+
+    #[test]
+    fn charge_rate_is_independent_of_heal_interval() {
+        let built = build(
+            &LifeTreePrefabInitializer,
+            Vector3::ZERO,
+            &[
+                ("life_tree", "mass", 1.0),
+                ("life_tree", "hp", 100.0),
+                ("life_tree", "damage", -100.0),
+                ("life_tree", "radius", 0.5),
+                ("life_tree", "effect_radius", 1.5),
+                ("life_tree", "duration", 60.0),
+                ("life_tree", "attack_interval", 0.5),
+                ("life_tree", "battery_capacity", 600.0),
+                ("life_tree", "battery_initial_percent", 0.0),
+                ("life_tree", "battery_charge_per_second", 4.0),
+            ],
+        );
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        built.context.set_delta_time(2.5);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 18);
+        assert_eq!(charge(&built), 0.0);
     }
 
     fn tree() -> Initialized {
@@ -431,7 +459,17 @@ mod totem_effect_radius {
             .iter()
             .find(|g| g.category == GaugeCategory::Battery)
             .unwrap();
-        assert_eq!(battery.max_value, 600.0);
+        assert_eq!(
+            battery.max_value,
+            if built
+                .game_object
+                .has_component::<crate::game::domain::object::component::item::Item>()
+            {
+                800.0
+            } else {
+                600.0
+            }
+        );
         battery.value
     }
 

@@ -34,13 +34,7 @@ impl PrefabInitializer for HealingTotemPrefabInitializer {
             true,
         ));
         game_object.add_component_immediately(Item::new(game_object));
-        Totem::install(
-            game_object,
-            p.int_value(ParameterKey::Hp),
-            p.int_value(ParameterKey::Damage),
-            p.float_value(ParameterKey::AttackInterval),
-            p.float_value(ParameterKey::EffectRadius),
-        );
+        Totem::install(game_object, p);
         game_object.set_elements([ElementType::Nature, ElementType::Water]);
         game_object.add_component_immediately(TimedSelfDestroyer::new(
             game_object,

@@ -1,6 +1,6 @@
 //! Port of `J/game/domain/object/component/mob/simple/Totem.java`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
 use crate::component_interfaces;
@@ -17,18 +17,17 @@ use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob_status_hooks::{FrenzyImmune, SpeedHolder};
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::parameter::{GameObjectParameters, ParameterKey};
 use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::Status;
 use crate::game::dto::frame::{gauge_category::GaugeCategory, gauge_dto::GaugeDto};
 use crate::game::util::combat_range;
-use crate::game::util::interval_timer::IntervalTimer;
-
-const CAPACITY: i32 = 600;
-const CHARGE_PER_SECOND: i32 = 50;
 
 struct HealingBattery {
     base: ComponentBase,
     stored: Cell<i32>,
+    capacity: i32,
+    charge_per_second: i32,
 }
 
 impl Component for HealingBattery {
@@ -42,7 +41,7 @@ impl GaugeComponent for HealingBattery {
     fn get_gauge(&self) -> GaugeDto {
         GaugeDto {
             value: self.stored.get() as f32,
-            max_value: CAPACITY as f32,
+            max_value: self.capacity as f32,
             category: GaugeCategory::Battery,
         }
     }
@@ -50,7 +49,9 @@ impl GaugeComponent for HealingBattery {
 
 pub struct Totem {
     mob: MobBase,
-    timer: RefCell<IntervalTimer>,
+    elapsed: Cell<f64>,
+    next_charge: Cell<f64>,
+    next_heal: Cell<f64>,
     battery: Rc<HealingBattery>,
     heal_limit: i32,
     heal_cooldown: f32,
@@ -58,21 +59,34 @@ pub struct Totem {
 }
 
 impl Totem {
-    pub fn install(
-        game_object: &GameObject,
-        max_hp: i32,
-        damage: i32,
-        attack_interval: f32,
-        range: f32,
-    ) {
+    pub fn install(game_object: &GameObject, p: GameObjectParameters<'_>) {
+        let max_hp = p.int_value(ParameterKey::Hp);
+        let damage = p.int_value(ParameterKey::Damage);
+        let attack_interval = p.float_value(ParameterKey::AttackInterval);
+        assert!(attack_interval > 0.0);
+        let range = p.float_value(ParameterKey::EffectRadius);
+        // Older balance snapshots predate the battery parameters.
+        let capacity = p
+            .int_value_or_default(ParameterKey::BatteryCapacity, 600)
+            .max(1);
+        let initial_percent = p
+            .int_value_or_default(ParameterKey::BatteryInitialPercent, 30)
+            .clamp(0, 100);
+        let charge_per_second = p
+            .int_value_or_default(ParameterKey::BatteryChargePerSecond, 50)
+            .max(0);
         let battery = Rc::new(HealingBattery {
             base: ComponentBase::new(game_object),
-            stored: Cell::new(CAPACITY * 30 / 100),
+            stored: Cell::new((i64::from(capacity) * i64::from(initial_percent) / 100) as i32),
+            capacity,
+            charge_per_second,
         });
         game_object.add_component_immediately(battery.clone());
         game_object.add_component_immediately(Rc::new_cyclic(|this: &Weak<Self>| Self {
             mob: MobBase::new(game_object, this.clone(), max_hp, 0.0),
-            timer: RefCell::new(IntervalTimer::new()),
+            elapsed: Cell::new(0.0),
+            next_charge: Cell::new(1.0),
+            next_heal: Cell::new(f64::from(attack_interval)),
             battery,
             heal_limit: damage.saturating_neg().max(0),
             heal_cooldown: attack_interval,
@@ -114,8 +128,10 @@ impl Totem {
 
     fn pulse(&self) {
         let owner = self.game_object();
-        let previous = self.battery.stored.get();
-        let available = (previous + CHARGE_PER_SECOND).min(CAPACITY);
+        let available = self.battery.stored.get();
+        if available == 0 {
+            return;
+        }
         let target = self.heal_target(&owner);
         let mut spent = 0;
         if let Some(mob) = target {
@@ -129,9 +145,6 @@ impl Totem {
         self.battery.stored.set(available - spent);
         if spent > 0 {
             owner.set_status(Status::Attack);
-        }
-        if previous != self.battery.stored.get() {
-            owner.apply_update();
         }
     }
 }
@@ -152,12 +165,28 @@ impl Component for Totem {
 
     fn update(&self) {
         self.mob.update();
-        let pulses = self
-            .timer
-            .borrow_mut()
-            .advance(self.game_context().get_delta_time(), self.heal_cooldown);
-        for _ in 0..pulses {
-            self.pulse();
+        let elapsed = self.elapsed.get() + f64::from(self.game_context().get_delta_time());
+        self.elapsed.set(elapsed);
+        let previous = self.battery.stored.get();
+        // Resolve simultaneous events in charge-first order, including on long frames.
+        const EPSILON: f64 = 1e-6;
+        while self.next_charge.get().min(self.next_heal.get()) <= elapsed + EPSILON {
+            if self.next_charge.get() <= self.next_heal.get() + EPSILON {
+                self.next_charge.set(self.next_charge.get() + 1.0);
+                let charge = self
+                    .battery
+                    .stored
+                    .get()
+                    .saturating_add(self.battery.charge_per_second);
+                self.battery.stored.set(charge.min(self.battery.capacity));
+            } else {
+                self.next_heal
+                    .set(self.next_heal.get() + f64::from(self.heal_cooldown));
+                self.pulse();
+            }
+        }
+        if previous != self.battery.stored.get() {
+            self.game_object().apply_update();
         }
     }
 

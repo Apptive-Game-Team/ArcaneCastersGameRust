@@ -54,7 +54,15 @@ fn a_totem_heals_only_injured_allied_units() {
         PrefabType::HealingTotem,
         Vector3::ZERO,
     );
-    Totem::install(&totem_object, 10, -3, 1.0, 5.0);
+    use ac_sim::game::domain::parameter::GameObjectKey;
+    use ac_sim::game::domain::parameters::{MapParameterSource, Parameters};
+    let source = MapParameterSource::new()
+        .with("healing_totem", "hp", 10.0)
+        .with("healing_totem", "damage", -3.0)
+        .with("healing_totem", "attack_interval", 1.0)
+        .with("healing_totem", "effect_radius", 5.0);
+    let params = Parameters::new(std::sync::Arc::new(source));
+    Totem::install(&totem_object, params.object(GameObjectKey::HealingTotem));
     let totem = totem_object.get_component::<Totem>().unwrap();
     let player = object(
         &context,
