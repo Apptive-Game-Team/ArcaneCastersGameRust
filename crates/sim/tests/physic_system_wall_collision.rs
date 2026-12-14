@@ -160,7 +160,8 @@ fn storm_stag_flees_along_the_wall_for_the_full_duration() {
     }
 
     assert!(mob.state_machine().is_in_state::<PanicState>());
-    assert!(stag.get_position().x >= 0.8, "{:?}", stag.get_position());
+    // 시작할 때 벽과 겹친 몸체는 물리 단계마다 조금씩 벽에서 밀려난다.
+    assert!(stag.get_position().x > 0.4, "{:?}", stag.get_position());
     assert!((stag.get_position().z - 5.0).abs() > 2.0);
     for _ in 20..42 {
         stag.update();

@@ -262,7 +262,8 @@ impl State for AttackingState {
 impl Collidable for SelfDestructMob {
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
         let game_object = self.parent.game_object();
-        if other_object.get_component::<dyn Mob>().is_some()
+        if !self.parent.is_stunned()
+            && other_object.get_component::<dyn Mob>().is_some()
             && target_relation::can_attack(&game_object, other_object)
         {
             self.explode();
@@ -375,6 +376,9 @@ mod tests {
             true,
         );
         wind_spirit.add_component_immediately(mob.clone());
+        mob.parent.set_stun(1.0);
+        mob.on_collision_with_enemy(&enemy);
+        assert_eq!(damage_of(&enemy), 0);
         Mob::on_death(mob.as_ref());
 
         assert_eq!(damage_of(&enemy), 7);
