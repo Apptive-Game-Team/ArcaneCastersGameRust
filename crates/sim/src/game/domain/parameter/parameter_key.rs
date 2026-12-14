@@ -33,6 +33,8 @@ pub enum ParameterKey {
     LeafFieldHealDuration,
     Mass,
     MaxMana,
+    ManaChargeInterval,
+    ManaChargeValue,
     MinDamage,
     ProjectileSpeed,
     PullMassLimit,
@@ -71,7 +73,7 @@ pub enum ParameterKey {
 }
 
 impl ParameterKey {
-    pub const VALUES: [ParameterKey; 65] = [
+    pub const VALUES: [ParameterKey; 67] = [
         ParameterKey::Acceleration,
         ParameterKey::AttackInterval,
         ParameterKey::AttackOffset,
@@ -102,6 +104,8 @@ impl ParameterKey {
         ParameterKey::LeafFieldHealDuration,
         ParameterKey::Mass,
         ParameterKey::MaxMana,
+        ParameterKey::ManaChargeInterval,
+        ParameterKey::ManaChargeValue,
         ParameterKey::MinDamage,
         ParameterKey::ProjectileSpeed,
         ParameterKey::PullMassLimit,
@@ -171,6 +175,8 @@ impl ParameterKey {
             ParameterKey::LeafFieldHealAmount => "leaf_field_heal_amount",
             ParameterKey::LeafFieldHealDuration => "leaf_field_heal_duration",
             ParameterKey::Mass => "mass",
+            ParameterKey::ManaChargeInterval => "mana_charge_interval",
+            ParameterKey::ManaChargeValue => "mana_charge_value",
             ParameterKey::MaxMana => "max_mana",
             ParameterKey::MinDamage => "min_damage",
             ParameterKey::ProjectileSpeed => "projectile_speed",

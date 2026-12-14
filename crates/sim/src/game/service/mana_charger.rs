@@ -6,8 +6,8 @@ use crate::game::domain::player_data::PlayerData;
 use crate::game::domain::stat::Stat;
 use crate::game::util::interval_timer::IntervalTimer;
 
-pub const MANA_CHARGE_INTERVAL: f32 = 0.25;
-pub const DEFAULT_MANA_CHARGE_VALUE: i32 = 1;
+const DEFAULT_MANA_CHARGE_INTERVAL: f32 = 0.25;
+const DEFAULT_MANA_CHARGE_VALUE: f32 = 1.0;
 const MANA_EPSILON: f64 = 1e-6;
 
 /// Charges one player's mana. Java keeps `MAX_MANA` in a static that every instance overwrites
@@ -15,6 +15,7 @@ const MANA_EPSILON: f64 = 1e-6;
 #[derive(Debug, Clone)]
 pub struct ManaCharger {
     max_mana: i32,
+    charge_interval: f32,
     mana_change_value: Stat,
     pending_mana: f64,
     charge_timer: IntervalTimer,
@@ -27,13 +28,33 @@ impl ManaCharger {
         let max_mana = parameters
             .object(GameObjectKey::Player)
             .int_value(ParameterKey::MaxMana);
-        Self::with_max_mana(max_mana)
+        // Historical balance snapshots may predate the game mana parameters.
+        let mut charger = Self::with_max_mana(max_mana);
+        let interval = parameters.get_value_or_default(
+            GameObjectKey::Game,
+            ParameterKey::ManaChargeInterval,
+            DEFAULT_MANA_CHARGE_INTERVAL.into(),
+        ) as f32;
+        let value = parameters.get_value_or_default(
+            GameObjectKey::Game,
+            ParameterKey::ManaChargeValue,
+            DEFAULT_MANA_CHARGE_VALUE.into(),
+        ) as f32;
+        // IntervalTimer advances once per interval. Avoid pathological loops on tiny inputs.
+        if interval.is_finite() && interval >= 0.001 {
+            charger.charge_interval = interval;
+        }
+        if value.is_finite() && value >= 0.0 {
+            charger.mana_change_value = Stat::new(value);
+        }
+        charger
     }
 
     pub fn with_max_mana(max_mana: i32) -> Self {
         Self {
             max_mana,
-            mana_change_value: Stat::new(DEFAULT_MANA_CHARGE_VALUE as f32),
+            charge_interval: DEFAULT_MANA_CHARGE_INTERVAL,
+            mana_change_value: Stat::new(DEFAULT_MANA_CHARGE_VALUE),
             pending_mana: 0.0,
             charge_timer: IntervalTimer::new(),
         }
@@ -48,11 +69,11 @@ impl ManaCharger {
         self.mana_change_value.add_percent(delta_value);
     }
 
-    /// Called every frame to charge mana, once per `MANA_CHARGE_INTERVAL` of game time. Java also
+    /// Called every frame to charge mana, once per configured interval of game time. Java also
     /// writes `player.mana` into the frame DTO here; `FrameDataSystem` writes the same value
     /// again right after, so the port leaves that to the caller.
     pub fn charge_mana(&mut self, player: &mut PlayerData, delta_time: f32) {
-        let intervals = self.charge_timer.advance(delta_time, MANA_CHARGE_INTERVAL);
+        let intervals = self.charge_timer.advance(delta_time, self.charge_interval);
         for _ in 0..intervals {
             self.charge_available_mana(player);
         }
@@ -88,6 +109,43 @@ impl ManaCharger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::domain::parameters::MapParameterSource;
+    use std::sync::Arc;
+
+    #[test]
+    fn game_parameters_control_fractional_charge_and_interval() {
+        let source = MapParameterSource::new()
+            .with("player", "max_mana", 10.0)
+            .with("game", "mana_charge_interval", 0.5)
+            .with("game", "mana_charge_value", 1.5);
+        let mut charger = ManaCharger::new(&Parameters::new(Arc::new(source)));
+        let mut player = PlayerData::new(charger.clone());
+        charger.charge_mana(&mut player, 0.25);
+        assert_eq!(player.mana, 0);
+        charger.charge_mana(&mut player, 0.75);
+        assert_eq!(player.mana, 3);
+        charger.update_mana_charge(1.0);
+        charger.charge_mana(&mut player, 0.5);
+        assert_eq!(player.mana, 6);
+    }
+
+    #[test]
+    fn missing_or_invalid_settings_keep_the_original_rate() {
+        let source = MapParameterSource::new().with("player", "max_mana", 10.0);
+        for settings in [
+            source.clone(),
+            source.with("game", "mana_charge_interval", 0.0).with(
+                "game",
+                "mana_charge_value",
+                -1.0,
+            ),
+        ] {
+            let mut charger = ManaCharger::new(&Parameters::new(Arc::new(settings)));
+            let mut player = PlayerData::new(charger.clone());
+            charger.charge_mana(&mut player, 1.0);
+            assert_eq!(player.mana, 4);
+        }
+    }
 
     #[test]
     fn charges_one_mana_per_quarter_second_up_to_the_max() {
@@ -114,7 +172,7 @@ mod tests {
 
     fn charge_intervals(charger: &mut ManaCharger, player: &mut PlayerData, count: usize) {
         for _ in 0..count {
-            charger.charge_mana(player, MANA_CHARGE_INTERVAL);
+            charger.charge_mana(player, DEFAULT_MANA_CHARGE_INTERVAL);
         }
     }
 
@@ -143,9 +201,9 @@ mod tests {
         charge_intervals(&mut charger, &mut player, 1);
         player.mana = 20;
 
-        charger.charge_mana(&mut player, MANA_CHARGE_INTERVAL);
+        charger.charge_mana(&mut player, DEFAULT_MANA_CHARGE_INTERVAL);
         player.mana = 0;
-        charger.charge_mana(&mut player, MANA_CHARGE_INTERVAL);
+        charger.charge_mana(&mut player, DEFAULT_MANA_CHARGE_INTERVAL);
 
         assert_eq!(player.mana, 1);
     }
