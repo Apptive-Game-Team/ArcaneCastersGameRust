@@ -2,7 +2,9 @@
 //! rule of the Java source: the bean name, the prefab it declares through
 //! `ObjectSummoningMagic.summonedPrefab`, and where the cast puts the body.
 
+use crate::game::config::game_config::DROP_MAGIC_INITIAL_HEIGHT;
 use crate::game::domain::magic::magic_registry::MagicRegistry;
+use crate::game::domain::object::component::physic::z_physics::ZPhysics;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Master;
@@ -70,9 +72,14 @@ fn a_cast_summons_the_prefab_for_the_caster_at_the_cast_position() {
         assert_eq!(spawned.len(), 1, "{bean}");
         assert_eq!(spawned[0].get_type(), prefab_type, "{bean}");
         assert_eq!(spawned[0].get_master(), Master::RightPlayer, "{bean}");
+        let height = if bean == "rock_turret" {
+            DROP_MAGIC_INITIAL_HEIGHT
+        } else {
+            0.0
+        };
         assert_eq!(
             spawned[0].get_position(),
-            Vector3::new(3.0, 0.0, 4.0),
+            Vector3::new(3.0, height, 4.0),
             "{bean}"
         );
     }
@@ -105,7 +112,7 @@ fn the_other_summons_keep_the_height_of_the_cast() {
     let registry = MagicRegistry::standard();
 
     for (bean, _) in SUMMONING_MAGICS {
-        if GROUNDED.contains(&bean) {
+        if GROUNDED.contains(&bean) || bean == "rock_turret" {
             continue;
         }
         let context = GameContext::for_test();
@@ -122,4 +129,28 @@ fn the_other_summons_keep_the_height_of_the_cast() {
             "{bean}"
         );
     }
+}
+
+#[test]
+fn rock_turret_drops_to_the_ground_at_the_aim_point() {
+    let context = GameContext::for_test();
+    let registry = MagicRegistry::standard();
+    let magic = registry.get_bean("rock_turret").expect("registered");
+    magic.run(&context, Master::LeftPlayer, Vector3::new(8.0, 2.5, 4.0));
+    let spawned = context
+        .get_game_session_data()
+        .game_objects_to_add_snapshot();
+    let turret = &spawned[0];
+
+    assert_eq!(
+        turret.get_position(),
+        Vector3::new(8.0, DROP_MAGIC_INITIAL_HEIGHT, 4.0)
+    );
+    let physics = turret.get_component::<ZPhysics>().expect("falling turret");
+    context.set_delta_time(0.05);
+    for _ in 0..60 {
+        physics.apply_z_force();
+    }
+
+    assert_eq!(turret.get_position(), Vector3::new(8.0, 0.0, 4.0));
 }

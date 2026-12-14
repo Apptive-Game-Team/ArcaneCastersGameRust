@@ -97,7 +97,10 @@ fn overlaps_ground_body(other: &GameObject, ground: Vector3, radius: f32) -> boo
         return false;
     }
 
-    let Some(body_radius) = other.first_circle_radius(false) else {
+    let Some(body_radius) = other
+        .first_body_collider()
+        .and_then(|collider| collider.horizontal_radius())
+    else {
         return false;
     };
 

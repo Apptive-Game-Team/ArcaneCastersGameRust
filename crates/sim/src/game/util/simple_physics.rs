@@ -59,21 +59,30 @@ impl Physics for SimplePhysics {
         let mut result = Vec::new();
         for other in self.game_objects.borrow().iter() {
             let colliders = other.colliders_ref();
-            let Some(circle) = colliders.first().and_then(|first| first.as_circle()) else {
+            let Some(first) = colliders.first() else {
                 continue;
             };
 
-            let offset = circle.get_position().subtract(origin);
-            let radius = circle.get_radius();
-            let along = offset.dot(dir_norm);
-            let perpendicular_squared = offset.dot(offset) - along * along;
-            let radius_squared = radius * radius;
-            if perpendicular_squared > radius_squared {
-                continue;
-            }
+            let distance = if let Some(cylinder) = first.as_cylinder() {
+                let Some(entry) = cylinder.ray_entry(origin, dir_norm) else {
+                    continue;
+                };
+                entry
+            } else if let Some(circle) = first.as_circle() {
+                let offset = circle.get_position().subtract(origin);
+                let radius = circle.get_radius();
+                let along = offset.dot(dir_norm);
+                let perpendicular_squared = offset.dot(offset) - along * along;
+                let radius_squared = radius * radius;
+                if perpendicular_squared > radius_squared {
+                    continue;
+                }
 
-            // ray 가 구의 표면에 처음 닿는 거리. 음수면 ray 가 구 안이나 구 뒤에서 시작한다.
-            let distance = along - ((radius_squared - perpendicular_squared) as f64).sqrt() as f32;
+                // ray 가 구의 표면에 처음 닿는 거리. 음수면 ray 가 구 안이나 구 뒤에서 시작한다.
+                along - ((radius_squared - perpendicular_squared) as f64).sqrt() as f32
+            } else {
+                continue;
+            };
             if distance < 0.0 || distance > max_distance {
                 continue;
             }

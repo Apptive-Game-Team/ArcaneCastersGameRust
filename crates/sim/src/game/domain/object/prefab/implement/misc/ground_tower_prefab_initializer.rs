@@ -8,7 +8,6 @@ use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use crate::game::domain::object::component::mob::simple::tower::Tower;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
-use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
@@ -42,10 +41,6 @@ impl PrefabInitializer for GroundTowerPrefabInitializer {
             TargetMask::Air.bit(),
             p.float_value(ParameterKey::AttackInterval),
             p.float_value(ParameterKey::AttackRange),
-        ));
-        game_object.add_component(TimedSelfDestroyer::new(
-            game_object,
-            p.float_value(ParameterKey::Duration),
         ));
         game_object.add_component(RockDeathRemnant::new(game_object));
         game_object.set_element(ElementType::Rock);

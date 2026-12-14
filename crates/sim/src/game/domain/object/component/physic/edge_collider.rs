@@ -7,6 +7,7 @@ use std::rc::Rc;
 use super::circle_collider::CircleCollider;
 use super::collider::{Collider, ColliderBase};
 use super::colliderable::Colliderable;
+use super::cylinder_collider::CylinderCollider;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::util::java_math;
@@ -90,6 +91,13 @@ impl EdgeCollider {
         distance_squared <= radius * radius
     }
 
+    pub fn intersects_cylinder(&self, cylinder: &CylinderCollider) -> bool {
+        let base = cylinder.get_position();
+        let edge_y = self.get_point1().y;
+        (base.y..=base.y + cylinder.get_height()).contains(&edge_y)
+            && self.squared_distance_to_point(base.grounded()) <= cylinder.get_radius().powi(2)
+    }
+
     fn get_projection(center: Vector3, point1: Vector3, point2: Vector3) -> Vector3 {
         let ab = point2.subtract(point1);
         let ap = center.subtract(point1);
@@ -167,6 +175,10 @@ impl Colliderable for EdgeCollider {
             return self.is_circle_colliding(circle_collider);
         }
 
+        if let Some(cylinder) = collider.as_any().downcast_ref::<CylinderCollider>() {
+            return self.intersects_cylinder(cylinder);
+        }
+
         false
     }
 
@@ -193,6 +205,12 @@ impl Collider for EdgeCollider {
             );
 
             return Some(projection.subtract(collider.get_position()));
+        }
+
+        if let Some(cylinder) = collider.as_cylinder() {
+            let center = cylinder.get_position().grounded();
+            let projected = Self::get_projection(center, self.get_point1(), self.get_point2());
+            return Some(projected.subtract(center).grounded());
         }
 
         None

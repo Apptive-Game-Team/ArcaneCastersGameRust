@@ -43,7 +43,7 @@ impl PrefabInitializer for RockTurretPrefabInitializer {
             p.float_value(ParameterKey::AttackInterval),
             p.float_value(ParameterKey::AttackRange),
         ));
-        game_object.add_component(TimedSelfDestroyer::new(
+        game_object.add_component(TimedSelfDestroyer::starting_on_ground(
             game_object,
             p.float_value(ParameterKey::Duration),
         ));

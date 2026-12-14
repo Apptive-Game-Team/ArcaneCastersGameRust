@@ -4,13 +4,30 @@
 //! initializer runs inside the `GameObject` constructor. A session lives on one thread, so a
 //! thread-local does the same job here.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::vine_hit_tracker::VineHitTracker;
 
 thread_local! {
+    static CURRENT_DAMAGE: Cell<Option<i32>> = const { Cell::new(None) };
     static CURRENT_TRACKER: RefCell<Option<Rc<VineHitTracker>>> = const { RefCell::new(None) };
+}
+
+pub fn current_damage() -> Option<i32> {
+    CURRENT_DAMAGE.get()
+}
+
+pub fn run_with_damage<R>(damage: i32, action: impl FnOnce() -> R) -> R {
+    struct Restore(Option<i32>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CURRENT_DAMAGE.set(self.0);
+        }
+    }
+
+    let _restore = Restore(CURRENT_DAMAGE.replace(Some(damage)));
+    action()
 }
 
 pub fn current_tracker() -> Option<Rc<VineHitTracker>> {

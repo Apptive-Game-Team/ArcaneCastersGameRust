@@ -4,6 +4,7 @@ use std::rc::{Rc, Weak};
 
 use super::circle_collider::CircleCollider;
 use super::colliderable::Colliderable;
+use super::cylinder_collider::CylinderCollider;
 use super::edge_collider::EdgeCollider;
 use super::rigid_body::RigidBody;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
@@ -76,6 +77,16 @@ pub trait Collider: Colliderable {
     /// `collider instanceof CircleCollider`
     fn as_circle(&self) -> Option<&CircleCollider> {
         self.as_any().downcast_ref::<CircleCollider>()
+    }
+
+    fn as_cylinder(&self) -> Option<&CylinderCollider> {
+        self.as_any().downcast_ref::<CylinderCollider>()
+    }
+
+    fn horizontal_radius(&self) -> Option<f32> {
+        self.as_circle()
+            .map(CircleCollider::get_radius)
+            .or_else(|| self.as_cylinder().map(CylinderCollider::get_radius))
     }
 
     /// `collider instanceof EdgeCollider`

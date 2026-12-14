@@ -109,7 +109,11 @@ mod dragon_tower {
         let tower = &built.game_object;
 
         assert!(tower.get_element().has(ElementType::Fire));
-        assert_eq!(circle_radius(tower), (0.8, false));
+        let body = tower.first_body_collider().expect("body collider");
+        let cylinder = body.as_cylinder().expect("cylinder");
+        assert_eq!(cylinder.get_radius(), 0.8);
+        assert_eq!(cylinder.get_height(), 3.0);
+        assert!(!body.is_trigger());
         let mob = component::<DummyMob>(tower).expect("a DummyMob");
         assert_eq!(mob.get_hp(), 120);
         assert_eq!(mob.get_max_hp(), 120);
