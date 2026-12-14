@@ -42,6 +42,14 @@ impl<'a> GameObjectParameters<'a> {
         self.double_value(parameter_key) as i64
     }
 
+    pub fn shot_range(&self) -> f32 {
+        self.parameters.get_value_or_default(
+            self.game_object_key,
+            ParameterKey::Range,
+            super::DEFAULT_SHOT_RANGE,
+        ) as f32
+    }
+
     pub fn float_value(&self, parameter_key: ParameterKey) -> f32 {
         self.double_value(parameter_key) as f32
     }

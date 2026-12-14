@@ -1,6 +1,7 @@
 //! Port of `J/game/domain/object/prefab/implement/water/TidalWarheadPrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
+use crate::game::domain::object::component::magic::shot::ShotConfig;
 use crate::game::domain::object::component::magic::tidal_warhead_projectile::TidalWarheadProjectile;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::GameObjectRef;
@@ -24,8 +25,11 @@ impl TidalWarheadPrefabInitializer {
         game_object.set_element(ElementType::Water);
         game_object.add_component(TidalWarheadProjectile::new(
             game_object,
-            warhead_parameters.int_value(ParameterKey::Damage),
-            warhead_parameters.float_value(ParameterKey::Speed),
+            ShotConfig {
+                damage: warhead_parameters.int_value(ParameterKey::Damage),
+                speed: warhead_parameters.float_value(ParameterKey::Speed),
+                range: warhead_parameters.shot_range(),
+            },
             warhead_parameters.float_value(ParameterKey::Radius),
         ));
     }

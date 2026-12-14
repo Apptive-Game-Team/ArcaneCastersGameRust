@@ -514,7 +514,8 @@ fn mana_cost(game_context: &GameContext, magic: &BoundMagic) -> i32 {
 }
 
 fn cast_range(game_context: &GameContext, magic: &BoundMagic) -> f64 {
-    use crate::game::domain::object::component::magic::shot::{DEFAULT_SHOT_RANGE, is_ranged_shot};
+    use crate::game::domain::magic::implement::shoot::is_ranged_shot;
+    use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
     let name = parameter_key(magic);
     let parameters = game_context.get_parameters();
     if is_ranged_shot(name) {

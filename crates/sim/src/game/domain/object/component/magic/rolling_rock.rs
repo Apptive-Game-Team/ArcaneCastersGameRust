@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::config::game_config;
 use crate::game::domain::attack_info::AttackInfo;
@@ -34,9 +34,9 @@ impl RollingRock {
     const MAX_BOUNCES: i32 = 2;
     const BOUNCE_SEPARATION: f32 = 0.05;
 
-    pub fn new(game_object: &GameObject, damage: i32, speed: f32, radius: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: ShotConfig, radius: f32) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, speed),
+            shot: Shot::build(game_object, config),
             radius,
             current_direction: Cell::new(None),
             bounce_count: Cell::new(0),
@@ -281,6 +281,7 @@ mod tests {
     fn rock(
         context: &crate::game::service::game_context::GameContext,
         position: Vector3,
+        range: f32,
     ) -> (GameObjectRef, Rc<RollingRock>) {
         let object = detached(
             context,
@@ -288,7 +289,15 @@ mod tests {
             PrefabType::RockRolling,
             position,
         );
-        let rolling_rock = RollingRock::new(&object, 7, 4.0, 0.5);
+        let rolling_rock = RollingRock::new(
+            &object,
+            ShotConfig {
+                damage: 7,
+                speed: 4.0,
+                range,
+            },
+            0.5,
+        );
         object.add_component_immediately(rolling_rock.clone());
         (object, rolling_rock)
     }
@@ -296,7 +305,7 @@ mod tests {
     #[test]
     fn the_direction_is_flattened_onto_the_ground() {
         let context = context();
-        let (_object, rolling_rock) = rock(&context, Vector3::new(5.0, 3.0, 5.0));
+        let (_object, rolling_rock) = rock(&context, Vector3::new(5.0, 3.0, 5.0), 18.0);
 
         rolling_rock.set_target(Vector3::new(9.0, 8.0, 5.0));
 
@@ -307,7 +316,7 @@ mod tests {
     fn moves_along_the_direction_on_the_ground() {
         let context = context();
         context.set_delta_time(0.5);
-        let (object, rolling_rock) = rock(&context, Vector3::new(5.0, 3.0, 5.0));
+        let (object, rolling_rock) = rock(&context, Vector3::new(5.0, 3.0, 5.0), 18.0);
         rolling_rock.set_target(Vector3::new(9.0, 3.0, 5.0));
 
         rolling_rock.update();
@@ -317,14 +326,9 @@ mod tests {
 
     #[test]
     fn wall_bounce_uses_the_remaining_distance() {
-        let ctx =
-            crate::game::domain::object::component::test_support::context_with_parameters(&[(
-                "rock_rolling",
-                "range",
-                3.0,
-            )]);
+        let ctx = context();
         ctx.set_delta_time(1.0);
-        let (object, shot) = rock(&ctx, Vector3::new(16.0, 0.0, 5.0));
+        let (object, shot) = rock(&ctx, Vector3::new(16.0, 0.0, 5.0), 3.0);
         shot.set_target(Vector3::new(17.0, 0.0, 5.0));
         shot.update();
         let wall = object.get_position().x;
@@ -340,7 +344,7 @@ mod tests {
         let context = context();
         context.set_delta_time(1.0);
         // x bound: 0 + 0.5 .. 18 - 0.5
-        let (object, rolling_rock) = rock(&context, Vector3::new(16.0, 0.0, 5.0));
+        let (object, rolling_rock) = rock(&context, Vector3::new(16.0, 0.0, 5.0), 18.0);
         rolling_rock.set_target(Vector3::new(18.0, 0.0, 5.0));
 
         rolling_rock.update();
@@ -361,7 +365,7 @@ mod tests {
     #[test]
     fn reflects_off_an_enemy_and_ignores_it_while_still_touching() {
         let context = context();
-        let (object, rolling_rock) = rock(&context, Vector3::new(5.0, 0.0, 5.0));
+        let (object, rolling_rock) = rock(&context, Vector3::new(5.0, 0.0, 5.0), 18.0);
         object.add_collider(CircleCollider::new(&object, 0.5, false));
         rolling_rock.set_target(Vector3::new(9.0, 0.0, 5.0));
         let target = detached(

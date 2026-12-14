@@ -3,6 +3,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::effect_provider::EffectProvider;
 use crate::game::domain::object::component::magic::push_shot::PushShot;
+use crate::game::domain::object::component::magic::shot::ShotConfig;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
@@ -32,8 +33,11 @@ impl PrefabInitializer for TideCallPrefabInitializer {
         game_object.add_component_immediately(EffectProvider::new(game_object, Effect::Wet));
         game_object.add_component_immediately(PushShot::new(
             game_object,
-            p.int_value(ParameterKey::Damage),
-            p.float_value(ParameterKey::Speed),
+            ShotConfig {
+                damage: p.int_value(ParameterKey::Damage),
+                speed: p.float_value(ParameterKey::Speed),
+                range: p.shot_range(),
+            },
         ));
         game_object.add_component_immediately(TimedSelfDestroyer::new(
             game_object,

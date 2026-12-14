@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
@@ -38,14 +38,13 @@ impl ChainShot {
 
     pub fn new(
         game_object: &GameObject,
-        damage: i32,
-        speed: f32,
+        config: ShotConfig,
         chain_radius: f32,
         min_damage: i32,
     ) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, speed),
-            damage: Cell::new(damage),
+            shot: Shot::build(game_object, config),
+            damage: Cell::new(config.damage),
             chain_radius,
             min_damage,
             direction: Cell::new(None),
@@ -195,16 +194,23 @@ mod tests {
 
     #[test]
     fn chains_to_the_next_target_with_half_the_damage_after_a_delay() {
-        let context = crate::game::domain::object::component::test_support::context_with_parameters(
-            &[("chain_lightning", "range", 1.0)],
-        );
+        let context = context();
         let shot_object = detached(
             &context,
             Master::LeftPlayer,
             PrefabType::ChainLightning,
             Vector3::ZERO,
         );
-        let chain = ChainShot::new(&shot_object, 10, 5.0, 3.0, 2);
+        let chain = ChainShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 10,
+                speed: 5.0,
+                range: 1.0,
+            },
+            3.0,
+            2,
+        );
         let (first, first_hits) = target_at(&context, Vector3::new(1.0, 0.0, 0.0));
         let (second, second_hits) = target_at(&context, Vector3::new(2.0, 0.0, 0.0));
         let physics = Rc::new(FixedPhysics::default());
@@ -246,7 +252,16 @@ mod tests {
             PrefabType::ChainLightning,
             Vector3::ZERO,
         );
-        let chain = ChainShot::new(&shot_object, 10, 5.0, 3.0, 2);
+        let chain = ChainShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 10,
+                speed: 5.0,
+                range: 18.0,
+            },
+            3.0,
+            2,
+        );
         let (first, _) = target_at(&context, Vector3::new(1.0, 0.0, 0.0));
         let physics = Rc::new(FixedPhysics::default());
         physics.objects.borrow_mut().push(first.clone());

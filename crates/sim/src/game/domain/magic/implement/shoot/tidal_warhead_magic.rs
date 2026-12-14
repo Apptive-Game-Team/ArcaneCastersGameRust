@@ -2,13 +2,13 @@
 
 use crate::game::domain::magic::magic::Magic;
 use crate::game::domain::object::component::damageable::Damageable;
-use crate::game::domain::object::component::magic::shot::DEFAULT_SHOT_RANGE;
 use crate::game::domain::object::component::magic::tidal_warhead_projectile::TidalWarheadProjectile;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::detector::target_relation;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
 use crate::game::dto::Master;
 use crate::game::service::game_context::GameContext;
 

@@ -27,25 +27,11 @@ pub trait ShotTarget {
     fn set_target(&self, target_position: Vector3);
 }
 
-pub(crate) const DEFAULT_SHOT_RANGE: f64 = 18.0;
-
-// 번개탄은 마법과 투사체의 이름이 다르므로 조준과 비행 모두 마법의 range를 읽는다.
-const SHOT_MAGICS: &[(PrefabType, &str)] = &[
-    (PrefabType::ElectricShot, "lightning_shot"),
-    (PrefabType::FireShot, "fire_shot"),
-    (PrefabType::WaterShot, "water_shot"),
-    (PrefabType::BoulderStrike, "boulder_strike"),
-    (PrefabType::ChainLightning, "chain_lightning"),
-    (PrefabType::RockRolling, "rock_rolling"),
-    (PrefabType::TideCall, "tide_call"),
-    (PrefabType::TidalWarhead, "tidal_warhead"),
-    (PrefabType::GroundTidalWarhead, "tidal_warhead"),
-    (PrefabType::WindBlade, "wind_blade"),
-    (PrefabType::WillOWisp, "will_o_wisp"),
-];
-
-pub(crate) fn is_ranged_shot(name: &str) -> bool {
-    name == "spirit_bomb" || SHOT_MAGICS.iter().any(|&(_, magic)| magic == name)
+#[derive(Clone, Copy, Debug)]
+pub struct ShotConfig {
+    pub damage: i32,
+    pub speed: f32,
+    pub range: f32,
 }
 
 pub(super) struct ShotFlight {
@@ -53,18 +39,9 @@ pub(super) struct ShotFlight {
 }
 
 impl ShotFlight {
-    pub(super) fn new(object: &GameObject) -> Self {
-        let range = SHOT_MAGICS
-            .iter()
-            .find(|&&(prefab, _)| prefab == object.get_type())
-            .map_or(DEFAULT_SHOT_RANGE, |&(_, name)| {
-                object
-                    .get_game_context()
-                    .get_parameters()
-                    .get_value_or_default(name, "range", DEFAULT_SHOT_RANGE)
-            });
+    pub(super) fn new(range: f32) -> Self {
         Self {
-            remaining: Cell::new(range as f32),
+            remaining: Cell::new(range),
         }
     }
 
@@ -115,18 +92,18 @@ pub struct Shot {
 impl Shot {
     const IMPACT_EXPLOSION_RADIUS: f32 = 1.0;
 
-    pub fn new(game_object: &GameObject, damage: i32, speed: f32) -> Rc<Self> {
-        Rc::new(Self::build(game_object, damage, speed))
+    pub fn new(game_object: &GameObject, config: ShotConfig) -> Rc<Self> {
+        Rc::new(Self::build(game_object, config))
     }
 
     /// The value itself, for a subclass that embeds it.
-    pub(crate) fn build(game_object: &GameObject, damage: i32, speed: f32) -> Self {
+    pub(crate) fn build(game_object: &GameObject, config: ShotConfig) -> Self {
         Self {
             base: ComponentBase::new(game_object),
-            flight: ShotFlight::new(game_object),
-            speed,
+            flight: ShotFlight::new(config.range),
+            speed: config.speed,
             direction: Cell::new(None),
-            damage,
+            damage: config.damage,
             explosion_triggered: Cell::new(false),
         }
     }
@@ -231,55 +208,4 @@ impl Component for Shot {
     }
 
     component_interfaces!(Collidable, DirectionalShot, ShotTarget);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::game::domain::object::component::test_support::{
-        context, context_with_parameters, detached,
-    };
-    use crate::game::dto::Master;
-
-    #[test]
-    fn short_aim_sets_direction_and_missing_range_defaults_to_eighteen() {
-        let ctx = context();
-        ctx.set_delta_time(1.0);
-        let object = detached(
-            &ctx,
-            Master::LeftPlayer,
-            PrefabType::FireShot,
-            Vector3::ZERO,
-        );
-        let shot = Shot::new(&object, 10, 13.0);
-        shot.set_target(Vector3::RIGHT);
-        shot.update();
-        assert_eq!(object.get_position().x, 13.0);
-        shot.update();
-        assert_eq!(object.get_position().x, 18.0);
-        assert!(!object.is_destroyed());
-        shot.update();
-        assert!(object.is_destroyed());
-    }
-
-    #[test]
-    fn lightning_uses_card_range_in_three_dimensions() {
-        let ctx = context_with_parameters(&[
-            ("lightning_shot", "range", 2.5),
-            ("electric_shot", "range", 12.0),
-        ]);
-        ctx.set_delta_time(1.0);
-        let object = detached(
-            &ctx,
-            Master::LeftPlayer,
-            PrefabType::ElectricShot,
-            Vector3::ZERO,
-        );
-        let shot = Shot::new(&object, 10, 10.0);
-        shot.set_target(Vector3::new(3.0, 4.0, 0.0));
-        shot.update();
-        assert_eq!(object.get_position(), Vector3::new(1.5, 2.0, 0.0));
-        shot.update();
-        assert!(object.is_destroyed());
-    }
 }

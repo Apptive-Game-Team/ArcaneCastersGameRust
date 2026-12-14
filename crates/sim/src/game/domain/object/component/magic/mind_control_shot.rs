@@ -26,11 +26,11 @@ pub struct MindControlShot {
 }
 
 impl MindControlShot {
-    pub fn new(game_object: &GameObject, speed: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, speed: f32, range: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
             speed,
-            flight: ShotFlight::new(game_object),
+            flight: ShotFlight::new(range),
             direction: Cell::new(None),
         })
     }
@@ -130,13 +130,11 @@ mod tests {
 
     #[test]
     fn stops_at_range_even_on_long_frames_and_expires_after_collision_check() {
-        let context = crate::game::domain::object::component::test_support::context_with_parameters(
-            &[("will_o_wisp", "range", 6.0)],
-        );
+        let context = context();
         context.set_delta_time(0.75);
         let start = Vector3::new(14.0, 0.0, 2.0);
         let object = detached(&context, Master::RightPlayer, PrefabType::WillOWisp, start);
-        let shot = MindControlShot::new(&object, 5.0);
+        let shot = MindControlShot::new(&object, 5.0, 6.0);
         shot.set_target(Vector3::new(2.0, 0.0, 2.0));
         shot.update();
         assert_eq!(object.get_position().x, 10.25);
@@ -156,7 +154,7 @@ mod tests {
             PrefabType::WillOWisp,
             Vector3::ZERO,
         );
-        let shot = MindControlShot::new(&shot_object, 3.0);
+        let shot = MindControlShot::new(&shot_object, 3.0, 6.0);
         let target = enemy(&context);
         target.set_status(Status::Attack);
 
@@ -176,7 +174,7 @@ mod tests {
             PrefabType::WillOWisp,
             Vector3::ZERO,
         );
-        let shot = MindControlShot::new(&shot_object, 3.0);
+        let shot = MindControlShot::new(&shot_object, 3.0, 6.0);
 
         let immune = enemy(&context);
         immune.add_component_immediately(Rc::new(Immune {

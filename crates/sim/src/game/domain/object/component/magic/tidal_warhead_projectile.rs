@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::shot::ShotFlight;
+use super::shot::{ShotConfig, ShotFlight};
 use super::{can_attack, java_round};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
@@ -32,17 +32,12 @@ pub struct TidalWarheadProjectile {
 impl TidalWarheadProjectile {
     const GROUND_DAMAGE_MULTIPLIER: f32 = 0.5;
 
-    pub fn new(
-        game_object: &GameObject,
-        base_damage: i32,
-        speed: f32,
-        explosion_radius: f32,
-    ) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: ShotConfig, explosion_radius: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
-            flight: ShotFlight::new(game_object),
-            base_damage,
-            speed,
+            flight: ShotFlight::new(config.range),
+            base_damage: config.damage,
+            speed: config.speed,
             explosion_radius,
             target: RefCell::new(None),
             last_target_position: Cell::new(None),
@@ -213,7 +208,15 @@ mod tests {
             .borrow_mut()
             .extend([missile.clone(), enemy.clone(), ally.clone()]);
         context.set_physics(physics);
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, false);
         let before = context
             .get_game_session_data()
@@ -237,14 +240,8 @@ mod tests {
 
     #[test]
     fn pursuing_a_moving_target_cannot_extend_ground_warhead_range() {
-        let ctx =
-            crate::game::domain::object::component::test_support::context_with_parameters(&[(
-                "tidal_warhead",
-                "range",
-                3.0,
-            )]);
+        let ctx = context();
         ctx.set_delta_time(1.0);
-        // 사거리만 주입한 테스트에서는 프리팹 초기화에 필요한 나머지 수치를 읽지 않는다.
         let missile = GameObject::new_detached(
             Master::LeftPlayer,
             PrefabType::GroundTidalWarhead,
@@ -260,7 +257,15 @@ mod tests {
         missile.set_status(Status::Idle);
         enemy.set_status(Status::Idle);
         assert!(enemy.is_active());
-        let shot = TidalWarheadProjectile::new(&missile, 100, 2.0, 1.0);
+        let shot = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 2.0,
+                range: 3.0,
+            },
+            1.0,
+        );
         shot.set_target(&enemy, false);
         shot.update();
         enemy.set_position(Vector3::new(2.0, 0.0, 3.0));
@@ -293,7 +298,15 @@ mod tests {
             .borrow_mut()
             .extend([missile.clone(), enemy.clone()]);
         context.set_physics(physics);
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, true);
 
         projectile.on_collision_with_enemy(&enemy);
@@ -317,7 +330,15 @@ mod tests {
             PrefabType::MiniRock,
             Vector3::new(3.0, 0.0, 0.0),
         );
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, true);
 
         projectile.update();

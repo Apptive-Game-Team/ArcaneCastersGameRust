@@ -36,9 +36,8 @@ impl BotSpellStats {
 
     /// Maximum distance from the caster the target position may be.
     pub fn cast_range(&self, magic: &dyn BotMagic) -> f64 {
-        use crate::game::domain::object::component::magic::shot::{
-            DEFAULT_SHOT_RANGE, is_ranged_shot,
-        };
+        use crate::game::domain::magic::implement::shoot::is_ranged_shot;
+        use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
         let default = if is_ranged_shot(key(magic)) {
             DEFAULT_SHOT_RANGE
         } else {

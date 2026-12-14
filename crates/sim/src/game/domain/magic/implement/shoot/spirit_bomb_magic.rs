@@ -2,12 +2,12 @@
 
 use crate::game::domain::magic::magic::Magic;
 use crate::game::domain::object::component::magic::java_round;
-use crate::game::domain::object::component::magic::shot::DEFAULT_SHOT_RANGE;
 use crate::game::domain::object::component::magic::spirit_bomb_channel::SpiritBombChannel;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::parameter::parameter_key::ParameterKey;
 use crate::game::dto::Master;

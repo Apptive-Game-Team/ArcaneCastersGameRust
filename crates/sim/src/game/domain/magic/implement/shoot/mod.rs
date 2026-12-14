@@ -21,30 +21,47 @@ use std::sync::Arc;
 
 use crate::game::domain::magic::magic_registry::MagicRegistry;
 
+use crate::game::domain::magic::magic::Magic;
+
+type ShotFactory = fn() -> Arc<dyn Magic>;
+
+// 시전과 봇이 같은 등록 목록을 보고 사거리가 빠진 슛에만 기본값을 적용한다.
+const RANGED_SHOTS: &[(&str, ShotFactory)] = &[
+    ("boulder_strike", || {
+        Arc::new(boulder_strike_magic::BoulderStrikeMagic)
+    }),
+    ("chain_lightning", || {
+        Arc::new(chain_lightning_magic::ChainLightningMagic)
+    }),
+    ("fire_shot", || Arc::new(fire_shot_magic::FireShotMagic)),
+    ("lightning_shot", || {
+        Arc::new(lightning_shot_magic::LightningShotMagic)
+    }),
+    ("rock_rolling", || {
+        Arc::new(rock_rolling_magic::RockRollingMagic)
+    }),
+    ("spirit_bomb", || {
+        Arc::new(spirit_bomb_magic::SpiritBombMagic)
+    }),
+    ("tidal_warhead", || {
+        Arc::new(tidal_warhead_magic::TidalWarheadMagic)
+    }),
+    ("tide_call", || Arc::new(tide_call_magic::TideCallMagic)),
+    ("water_shot", || Arc::new(water_shot_magic::WaterShotMagic)),
+    ("will_o_wisp", || {
+        Arc::new(will_o_wisp_magic::WillOWispMagic)
+    }),
+    ("wind_blade", || Arc::new(wind_blade_magic::WindBladeMagic)),
+];
+
+pub(crate) fn is_ranged_shot(name: &str) -> bool {
+    RANGED_SHOTS.iter().any(|&(magic, _)| magic == name)
+}
+
 pub fn register(registry: &mut MagicRegistry) {
-    registry.register(
-        "boulder_strike",
-        Arc::new(boulder_strike_magic::BoulderStrikeMagic),
-    );
-    registry.register(
-        "chain_lightning",
-        Arc::new(chain_lightning_magic::ChainLightningMagic),
-    );
-    registry.register("fire_shot", Arc::new(fire_shot_magic::FireShotMagic));
-    registry.register(
-        "lightning_shot",
-        Arc::new(lightning_shot_magic::LightningShotMagic),
-    );
-    registry.register(
-        "rock_rolling",
-        Arc::new(rock_rolling_magic::RockRollingMagic),
-    );
-    registry.register("spirit_bomb", Arc::new(spirit_bomb_magic::SpiritBombMagic));
-    registry.register(
-        "tidal_warhead",
-        Arc::new(tidal_warhead_magic::TidalWarheadMagic),
-    );
-    registry.register("tide_call", Arc::new(tide_call_magic::TideCallMagic));
+    for &(name, create) in RANGED_SHOTS {
+        registry.register(name, create());
+    }
     registry.register(
         "vine_fan",
         Arc::new(vine_fan_magic::VineFanMagic::new(
@@ -52,9 +69,6 @@ pub fn register(registry: &mut MagicRegistry) {
         )),
     );
     registry.register("vine_toss", Arc::new(vine_toss_magic::VineTossMagic));
-    registry.register("water_shot", Arc::new(water_shot_magic::WaterShotMagic));
-    registry.register("will_o_wisp", Arc::new(will_o_wisp_magic::WillOWispMagic));
-    registry.register("wind_blade", Arc::new(wind_blade_magic::WindBladeMagic));
 }
 
 #[cfg(test)]
