@@ -29,6 +29,7 @@ impl PrefabInitializer for WillOWispPrefabInitializer {
         game_object.add_component_immediately(MindControlShot::new(
             game_object,
             p.float_value(ParameterKey::Speed),
+            p.float_value(ParameterKey::Range),
         ));
     }
 }

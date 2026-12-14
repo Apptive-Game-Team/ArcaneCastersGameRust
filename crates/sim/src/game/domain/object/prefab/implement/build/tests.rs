@@ -355,7 +355,7 @@ mod totem_effect_radius {
         built.context.set_delta_time(1.0);
         let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
         let (_, other) = ally(&built, Vector3::ZERO);
-        let (_, unit) = ally(&built, Vector3::ZERO);
+        let (target, unit) = ally(&built, Vector3::ZERO);
         unit.mob_base().set_max_hp(1000);
         unit.mob_base().set_hp(20);
         for (hp, charge_left) in [
@@ -369,7 +369,23 @@ mod totem_effect_radius {
             assert_eq!(unit.get_hp(), hp);
             assert_eq!(other.get_hp(), 10);
             assert_eq!(charge(&built), charge_left);
+            assert_heal_effect(&built, "LifeTreeHeal", &target);
         }
+    }
+
+    fn assert_heal_effect(built: &Initialized, kind: &str, target: &GameObject) {
+        use crate::game::dto::frame::projectile::{
+            projectile_dto::ProjectileDto, projectile_target::ProjectileTarget,
+        };
+        let events = built.context.drain_events::<ProjectileDto>();
+        assert_eq!(events.len(), 1);
+        let heal = &events[0];
+        assert_eq!(heal.r#type, kind);
+        assert_eq!(heal.duration, 1.0);
+        assert!(
+            matches!(&heal.start, ProjectileTarget::Reference(r) if r.id == built.game_object.get_id())
+        );
+        assert!(matches!(&heal.end, ProjectileTarget::Reference(r) if r.id == target.get_id()));
     }
 
     #[test]
@@ -400,11 +416,14 @@ mod totem_effect_radius {
         wounded.mob_base().set_hp(1);
         built.game_object.update();
         assert_eq!(charge(&built), 240.0);
+        let second = built.context.get_tick_rate();
+        built.context.set_frame_num(second);
         physics.objects.replace(vec![carrier.clone(), other]);
         built.game_object.update();
         assert_eq!(unit.get_hp(), 20);
         assert_eq!(wounded.get_hp(), 1);
         assert_eq!(charge(&built), 270.0);
+        assert_heal_effect(&built, "HealingTotemHeal", &carrier);
         assert_eq!(
             crate::game::util::snapshot_mapper::to_dto(&built.game_object).carrier_id,
             Some(carrier.get_id())
@@ -419,6 +438,18 @@ mod totem_effect_radius {
         built.game_object.update();
         assert_eq!(charge(&built), 310.0);
         assert_eq!(wounded.get_hp(), 1);
+        carrier.set_status(crate::game::dto::Status::Attack);
+        built.context.set_frame_num(2 * second - 1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 310.0);
+        unit.apply_damage(AttackInfo::new(5, ElementType::None));
+        built.context.set_frame_num(2 * second);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 305.0);
+        built.context.set_frame_num(3 * second - 1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 345.0);
         carrier.destroy();
         built.game_object.update();
         assert_eq!(wounded.get_hp(), 20);

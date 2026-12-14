@@ -2,7 +2,6 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
-use crate::game::domain::object::component::physic::static_obstacle::StaticObstacle;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -28,9 +27,8 @@ impl PrefabInitializer for MediumRockRemnantPrefabInitializer {
         game_object.add_collider(CircleCollider::new(
             game_object,
             remnant_parameters.float_value(ParameterKey::Radius),
-            false,
+            true,
         ));
-        game_object.add_component(StaticObstacle::new(game_object));
         game_object.add_component(TimedSelfDestroyer::new(game_object, TIME_TO_LIVE_SECONDS));
         game_object.set_element(ElementType::Rock);
     }
@@ -50,7 +48,7 @@ mod tests {
     use crate::game::domain::parameters::MapParameterSource;
 
     #[test]
-    fn is_large_solid_rock_rubble_without_combat_behaviour() {
+    fn allows_spell_queries_without_blocking_units() {
         let context =
             context_with(MapParameterSource::new().with("medium_rock_remnant", "radius", 1.0));
         let remnant = detached(&context, PrefabType::MediumRockRemnant, Vector3::ZERO);
@@ -59,9 +57,9 @@ mod tests {
 
         let collider = remnant.get_first_circle_collider().expect("collider");
         assert_eq!(collider.as_circle().expect("circle").get_radius(), 1.0);
-        assert!(!collider.is_trigger());
+        assert!(collider.is_trigger());
         assert_eq!(collider.get_inv_mass(), 0.0);
-        assert!(has_any::<dyn Collidable>(&remnant));
+        assert!(!has_any::<dyn Collidable>(&remnant));
         assert!(has_any::<TimedSelfDestroyer>(&remnant));
         assert!(!has_any::<dyn Mob>(&remnant));
         assert!(!has_any::<dyn Damageable>(&remnant));

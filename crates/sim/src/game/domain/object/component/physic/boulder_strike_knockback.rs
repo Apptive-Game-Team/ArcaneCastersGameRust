@@ -120,9 +120,7 @@ impl BoulderStrikeKnockback {
         if std::ptr::eq(other_object.as_ref(), self.game_object().as_ref()) {
             return false;
         }
-        other_object.get_type() == PrefabType::Wall
-            || other_object.get_type() == PrefabType::RockRemnant
-            || self.is_enemy_unit(other_object)
+        other_object.get_type() == PrefabType::Wall || self.is_enemy_unit(other_object)
     }
 
     fn is_enemy_unit(&self, other_object: &GameObjectRef) -> bool {

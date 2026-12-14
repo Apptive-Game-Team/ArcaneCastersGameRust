@@ -182,6 +182,7 @@ impl State for AttackingState {
             return;
         }
 
+        game_object.enter_combat();
         self.target.on_damaged(
             AttackInfo::with_elements(
                 bird.calculate_damage(self.start_pos.get()),
