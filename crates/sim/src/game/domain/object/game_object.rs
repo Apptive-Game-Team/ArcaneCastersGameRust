@@ -258,8 +258,16 @@ impl GameObject {
             .and_then(|collider| collider.as_circle().map(CircleCollider::get_radius))
     }
 
+    pub fn first_body_collider(&self) -> Option<ColliderRef> {
+        self.colliders
+            .borrow()
+            .iter()
+            .find(|collider| !collider.is_trigger() && collider.horizontal_radius().is_some())
+            .cloned()
+    }
+
     pub fn add_collider(&self, collider: ColliderRef) {
-        let radius = collider.as_circle().map(CircleCollider::get_radius);
+        let radius = collider.horizontal_radius();
         self.colliders.borrow_mut().push(collider);
         if let Some(radius) = radius {
             self.gizmos.borrow_mut().push(Gizmo::circle(

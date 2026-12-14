@@ -19,6 +19,7 @@ pub struct TimedSelfDestroyer {
     base: ComponentBase,
     pub(crate) time_to_live: f32,
     pub(crate) elapsed_time: Cell<f32>,
+    waits_for_ground: bool,
 
     // Set by freeze(), consumed by the next update(). While it is set, that update() skips the
     // tick entirely: elapsedTime does not advance and the object is not destroyed. It holds for
@@ -32,19 +33,27 @@ impl TimedSelfDestroyer {
         Rc::new(Self::build(game_object, time_to_live))
     }
 
+    pub fn starting_on_ground(game_object: &GameObject, time_to_live: f32) -> Rc<Self> {
+        let mut timer = Self::build(game_object, time_to_live);
+        timer.waits_for_ground = true;
+        Rc::new(timer)
+    }
+
     pub(crate) fn build(game_object: &GameObject, time_to_live: f32) -> Self {
         Self {
             base: ComponentBase::new(game_object),
             time_to_live,
             elapsed_time: Cell::new(0.0),
+            waits_for_ground: false,
             frozen: Cell::new(false),
         }
     }
 
     /// `update()`: the body of the Java method, shared with the subclass.
     pub(crate) fn tick(&self) {
-        if self.frozen.get() {
-            self.frozen.set(false);
+        if self.frozen.replace(false)
+            || (self.waits_for_ground && self.game_object().get_position().y > 0.0)
+        {
             return;
         }
 

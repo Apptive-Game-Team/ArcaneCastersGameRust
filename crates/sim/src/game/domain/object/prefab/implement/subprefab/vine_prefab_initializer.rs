@@ -44,7 +44,8 @@ impl PrefabInitializer for VinePrefabInitializer {
         game_object.add_component(OnStartAttacker::with_hit_tracker(
             game_object,
             radius,
-            parameters.int_value(ParameterKey::Damage),
+            vine_spawn_context::current_damage()
+                .unwrap_or_else(|| parameters.int_value(ParameterKey::Damage)),
             hit_tracker,
         ));
     }

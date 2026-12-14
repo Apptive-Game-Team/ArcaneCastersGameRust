@@ -37,9 +37,10 @@ impl PrefabInitializer for VineColonyPrefabInitializer {
             game_object,
             p.int_value(ParameterKey::Hp),
             0.0,
-            p.int_value(ParameterKey::AttackInterval) as f32,
-            p.int_value(ParameterKey::AttackRange) as f32,
+            p.float_value(ParameterKey::AttackInterval),
+            p.float_value(ParameterKey::AttackRange),
             PrefabType::Vine,
+            p.int_value(ParameterKey::Damage),
         ));
         game_object.add_component(TimedSelfDestroyer::new(
             game_object,
@@ -71,9 +72,6 @@ mod tests {
             ("mass", 3.0),
             ("radius", 1.0),
             ("hp", 40.0),
-            // DAMAGE stays non-zero even though the initializer no longer reads it: a missing row
-            // would fail the test, but a damage wrongly put back into the speed slot would pass
-            // the classification test unnoticed if it were 0.
             ("damage", 9.0),
             ("attack_interval", 1.0),
             ("attack_range", 3.0),

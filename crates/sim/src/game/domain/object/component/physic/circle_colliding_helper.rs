@@ -4,6 +4,7 @@ use std::any::Any;
 
 use super::circle_collider::CircleCollider;
 use super::colliderable::Colliderable;
+use super::cylinder_collider::CylinderCollider;
 use super::edge_collider::EdgeCollider;
 use crate::game::domain::object::vector3::Vector3;
 
@@ -29,6 +30,10 @@ impl Colliderable for CircleCollidingHelper {
         if let Some(circle_collider) = collider.as_any().downcast_ref::<CircleCollider>() {
             let distance = circle_collider.get_position().distance(self.get_position()) as f32;
             return distance < circle_collider.get_radius() + self.radius;
+        }
+
+        if let Some(cylinder) = collider.as_any().downcast_ref::<CylinderCollider>() {
+            return cylinder.intersects_sphere(self.get_position(), self.radius);
         }
 
         if collider.as_any().is::<EdgeCollider>() {

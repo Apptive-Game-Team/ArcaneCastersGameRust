@@ -30,8 +30,22 @@ pub fn horizontal_edge_distance(source: &GameObject, target: &GameObject) -> f64
 /// Height gap between the two bodies, edge to edge. A bulky target reaches higher, so a source
 /// above it - a drop that burst on its head - measures to its top rather than its centre.
 pub fn vertical_distance(source: &GameObject, target: &GameObject) -> f64 {
-    let center_distance = (source.get_position().y - target.get_position().y).abs() as f64;
-    (center_distance - radius_of(source) as f64 - radius_of(target) as f64).max(0.0)
+    let (source_bottom, source_top) = height_span(source);
+    let (target_bottom, target_top) = height_span(target);
+    (target_bottom - source_top)
+        .max(source_bottom - target_top)
+        .max(0.0)
+}
+
+fn height_span(object: &GameObject) -> (f64, f64) {
+    let y = f64::from(object.get_position().y);
+    if let Some(collider) = object.first_body_collider()
+        && let Some(cylinder) = collider.as_cylinder()
+    {
+        return (y, y + f64::from(cylinder.get_height()));
+    }
+    let radius = f64::from(radius_of(object));
+    (y - radius, y + radius)
 }
 
 /// How far from the source's centre the given range reaches. Use this to position or draw
@@ -41,5 +55,8 @@ pub fn reach_from(source: &GameObject, range: f32) -> f32 {
 }
 
 pub fn radius_of(game_object: &GameObject) -> f32 {
-    game_object.first_circle_radius(false).unwrap_or(0.0)
+    game_object
+        .first_body_collider()
+        .and_then(|collider| collider.horizontal_radius())
+        .unwrap_or(0.0)
 }

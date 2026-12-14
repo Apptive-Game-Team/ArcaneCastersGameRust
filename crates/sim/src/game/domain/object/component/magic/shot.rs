@@ -14,9 +14,11 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::mob::detector::target_category::TargetCategory;
 use crate::game::domain::object::component::mob_status_hooks::DirectionalShot;
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
+use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Status;
 
@@ -91,9 +93,13 @@ impl Collidable for Shot {
         let game_object = self.game_object();
         game_object.set_status(Status::Attack);
 
+        let center = game_object.get_first_circle_collider().map_or_else(
+            || game_object.get_position(),
+            |collider| collider.get_position(),
+        );
         let game_objects = self
             .game_context()
-            .overlap_sphere_all_of(&game_object, Self::IMPACT_EXPLOSION_RADIUS);
+            .overlap_sphere_all(center, Self::IMPACT_EXPLOSION_RADIUS);
         for go in game_objects {
             if Rc::ptr_eq(&go, &game_object) || go.get_master() == game_object.get_master() {
                 continue;
@@ -103,7 +109,14 @@ impl Collidable for Shot {
                 continue;
             }
             go.set_status(Status::Damaged);
-            let info = AttackInfo::with_elements(self.damage, game_object.element_total())
+            let damage = if game_object.get_type() == PrefabType::DragonFlame
+                && TargetCategory::is_large_unit(&go)
+            {
+                self.damage.saturating_mul(2)
+            } else {
+                self.damage
+            };
+            let info = AttackInfo::with_elements(damage, game_object.element_total())
                 .with_attacker(&game_object);
             for damageable in attackable {
                 damageable.on_damaged(info.clone());

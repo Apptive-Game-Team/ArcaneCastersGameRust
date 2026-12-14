@@ -9,6 +9,7 @@ use crate::game::domain::object::component::component::{Component, ComponentBase
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::interval_attacker::IntervalAttacker;
+use crate::game::domain::object::component::magic::vine_spawn_context;
 use crate::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
 use crate::game::domain::object::component::mob::detector::detector::Detector;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
@@ -24,6 +25,7 @@ pub struct SummonMob {
     target_mask: i32,
     attack_range: f32,
     prefab_type: PrefabType,
+    spawned_damage: i32,
     detector: RefCell<Option<Rc<dyn Detector>>>,
 }
 
@@ -35,6 +37,7 @@ impl SummonMob {
         interval: f32,
         attack_range: f32,
         prefab_type: PrefabType,
+        spawned_damage: i32,
     ) -> Rc<Self> {
         Rc::new_cyclic(|this: &Weak<Self>| {
             let parent = TimedBehaviorMob::build(game_object, this, max_hp, speed, interval, None);
@@ -47,6 +50,7 @@ impl SummonMob {
                 target_mask: TargetMask::Ground.bit(),
                 attack_range,
                 prefab_type,
+                spawned_damage,
                 detector: RefCell::new(None),
             }
         })
@@ -68,12 +72,14 @@ impl SummonMob {
         };
 
         let position = target.get_position();
-        GameObject::new(
-            game_object.get_master(),
-            self.prefab_type,
-            position,
-            &self.game_context(),
-        );
+        vine_spawn_context::run_with_damage(self.spawned_damage, || {
+            GameObject::new(
+                game_object.get_master(),
+                self.prefab_type,
+                position,
+                &self.game_context(),
+            );
+        });
         true
     }
 }
