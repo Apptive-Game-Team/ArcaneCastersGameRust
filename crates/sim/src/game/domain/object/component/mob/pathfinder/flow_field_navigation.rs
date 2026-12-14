@@ -220,6 +220,67 @@ impl FlowFieldNavigation {
         found
     }
 
+    /// 도주 시간 안에 도달할 수 있는 칸 중 위협과 가장 먼 칸까지의 경로를 찾는다.
+    pub fn escape_path(
+        &self,
+        start: Vector3,
+        threat: Vector3,
+        travel: f32,
+        radius: f32,
+    ) -> Vec<Vector3> {
+        self.refresh_obstacles();
+        let grid = self.grid.borrow().clone();
+        let origin = grid.cell_of(start);
+        if radius * 2.0 > HEIGHT.min(WIDTH) as f32 {
+            return Vec::new();
+        }
+        // 출발 칸을 목표로 한 필드를 거꾸로 따라가면 후보마다 길을 다시 찾을 필요가 없다.
+        let field = self.field_for(&grid, origin);
+        let mut best = None;
+        let mut distance = start.distance(threat);
+        for cell in 0..grid.cell_count() {
+            if cell == origin || grid.is_blocked(cell) || field.cost_from(cell) > travel.max(1.0) {
+                continue;
+            }
+            // 벽 옆에서 적을 뚫고 맞은편으로 달리지 않도록 위협 쪽으로 향하는 칸을 제외한다.
+            let center = grid.center_of(cell);
+            if center
+                .subtract(grid.center_of(origin))
+                .dot(threat.subtract(start))
+                > 0.0
+            {
+                continue;
+            }
+            let point = Vector3::new(
+                center.x.clamp(radius, WIDTH as f32 - radius),
+                0.0,
+                center.z.clamp(radius, HEIGHT as f32 - radius),
+            );
+            if grid.cell_of(point) != cell {
+                continue;
+            }
+            let separation = point.distance(threat);
+            if separation > distance {
+                distance = separation;
+                best = Some((cell, point));
+            }
+        }
+        let Some((goal, point)) = best else {
+            return Vec::new();
+        };
+        let mut route = Self::walk_down_field(&grid, &field, point, goal, start);
+        route.reverse();
+        Self::pull_taut(&grid, &route)
+    }
+
+    fn field_for(&self, grid: &NavigationGrid, goal_cell: i32) -> Rc<FlowField> {
+        self.fields_by_goal_cell
+            .borrow_mut()
+            .entry(goal_cell)
+            .or_insert_with(|| Rc::new(FlowField::toward(grid, goal_cell)))
+            .clone()
+    }
+
     /// How many times the grid was built from the live objects; the tests use it to see a
     /// skipped rebuild.
     pub fn grid_builds(&self) -> i32 {
@@ -233,14 +294,7 @@ impl PathFinder for FlowFieldNavigation {
 
         let grid = self.grid.borrow().clone();
         let goal_cell = grid.cell_of(end_position);
-        let cached = self.fields_by_goal_cell.borrow().get(&goal_cell).cloned();
-        let field = cached.unwrap_or_else(|| {
-            let field = Rc::new(FlowField::toward(&grid, goal_cell));
-            self.fields_by_goal_cell
-                .borrow_mut()
-                .insert(goal_cell, field.clone());
-            field
-        });
+        let field = self.field_for(&grid, goal_cell);
         let entry_cell = Self::entry_cell(&grid, &field, grid.cell_of(start_position));
         if entry_cell == NO_CELL {
             // Walled off from the goal: nothing better than pushing toward it, as before.

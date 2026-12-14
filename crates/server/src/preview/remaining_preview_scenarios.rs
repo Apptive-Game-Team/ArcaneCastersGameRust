@@ -146,7 +146,12 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
             return;
         }
         let c = self.capture();
-        let target_x = if name == "crater" { 5.5 } else { 7.0 };
+        let target_x = match name {
+            "crater" => 5.5,
+            // 소환 직후 도망가지 않도록 감지 범위 밖에 표적을 둔다.
+            "storm_stag" => 10.5,
+            _ => 7.0,
+        };
         let height = if air { 2.0 } else { 0.0 };
         c.target(Master::RightPlayer, target_x, height, 5.0);
         if AREA_UNITS.contains(&name) {

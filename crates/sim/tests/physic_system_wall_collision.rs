@@ -12,7 +12,7 @@ use ac_sim::game::domain::object::component::mob::detector::target_mask::TargetM
 use ac_sim::game::domain::object::component::mob::movement_speed_tracker::MovementSpeedTracker;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::coward_mob::CowardMob;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::storm_stag_mob::{
-    ChargeState, StormStagMob,
+    PanicState, StormStagMob,
 };
 use ac_sim::game::domain::object::component::physic::circle_collider::CircleCollider;
 use ac_sim::game::domain::object::component::physic::edge_collider::EdgeCollider;
@@ -95,7 +95,7 @@ fn full_map_wall_keeps_coward_inside_during_actual_panic_state() {
 }
 
 #[test]
-fn storm_stag_resumes_charge_after_panic_hits_left_wall() {
+fn storm_stag_flees_along_the_wall_for_the_full_duration() {
     let context = GameContext::for_test();
     context.set_delta_time(0.05);
 
@@ -152,15 +152,22 @@ fn storm_stag_resumes_charge_after_panic_hits_left_wall() {
     let mut physics = PhysicSystem::new();
     stag.update();
     physics.update(&context);
-    assert!(mob.state_machine().is_in_state::<ChargeState>());
+    assert!(mob.state_machine().is_in_state::<PanicState>());
 
     for _ in 1..20 {
         stag.update();
         physics.update(&context);
     }
 
-    assert!(mob.state_machine().is_in_state::<ChargeState>());
-    assert!(stag.get_position().x > 0.8, "{:?}", stag.get_position());
+    assert!(mob.state_machine().is_in_state::<PanicState>());
+    assert!(stag.get_position().x >= 0.8, "{:?}", stag.get_position());
+    assert!((stag.get_position().z - 5.0).abs() > 2.0);
+    for _ in 20..42 {
+        stag.update();
+        physics.update(&context);
+    }
+    assert!(!mob.state_machine().is_in_state::<PanicState>());
+    assert!(!stag.is_destroyed());
 }
 
 #[test]
