@@ -12,7 +12,7 @@ use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::{Master, Status};
 
 /// Marker for the mob classes a `MindControlShot` never takes over: `PlayerHealthComponent`,
-/// `Cannon`, `ManaWellMob`, `Totem` and `Turret`. It is not `FrenzyImmune`: that list also holds
+/// `Cannon`, `ManaWellMob`, `HealingTotem` and `Turret`. It is not `FrenzyImmune`: that list also holds
 /// `PVEBossMob`, which a mind control shot does take over in Java. The mob track lists this trait
 /// in `component_interfaces!` of those five classes.
 pub trait MindControlImmune {}

@@ -213,12 +213,7 @@ impl CommonEffectReceiver {
                 EffectApplyPolicy::RefreshDuration,
                 10.0,
             ),
-            Effect::Bubble => self.apply_effect(
-                StatusEffectKey::BubbleReceive,
-                || BubbleStatusEffect::new(&game_object, 8.0, StatusEffectKey::BubbleReceive),
-                EffectApplyPolicy::RefreshDuration,
-                8.0,
-            ),
+            Effect::Bubble => BubbleStatusEffect::grant(&game_object, 8.0),
             Effect::Inspired => self.apply_effect(
                 StatusEffectKey::InspiredReceive,
                 || InspiredStatusEffect::new(&game_object, 10.0, StatusEffectKey::InspiredReceive),

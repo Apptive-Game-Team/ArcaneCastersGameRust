@@ -9,6 +9,7 @@ pub fn to_dto(g: &GameObject) -> SnapshotObjectDto {
 
     SnapshotObjectDto {
         id: g.get_id(),
+        carrier_id: crate::game::domain::object::component::item::Item::carrier_id(g),
         prefab: g.get_type().name().to_string(),
         x: p.get_x(),
         y: p.get_y(),

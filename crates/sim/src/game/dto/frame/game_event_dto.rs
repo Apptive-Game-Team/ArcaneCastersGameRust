@@ -18,6 +18,14 @@ impl GameEventDto {
         }
     }
 
+    pub fn bubble_pop(actor_id: i32) -> Self {
+        Self {
+            r#type: "bubblePop".to_string(),
+            actor_id,
+            target_id: 0,
+        }
+    }
+
     /// The trap has no target when it discharges with nobody left in range, so `target_id` is unused.
     pub fn shock(actor_id: i32) -> Self {
         Self {

@@ -7,6 +7,9 @@ pub enum ParameterKey {
     AttackInterval,
     AttackOffset,
     AttackRange,
+    BatteryCapacity,
+    BatteryChargePerSecond,
+    BatteryInitialPercent,
     BeamWidth,
     BuildingSnareHeal,
     BurnDuration,
@@ -68,11 +71,14 @@ pub enum ParameterKey {
 }
 
 impl ParameterKey {
-    pub const VALUES: [ParameterKey; 62] = [
+    pub const VALUES: [ParameterKey; 65] = [
         ParameterKey::Acceleration,
         ParameterKey::AttackInterval,
         ParameterKey::AttackOffset,
         ParameterKey::AttackRange,
+        ParameterKey::BatteryCapacity,
+        ParameterKey::BatteryChargePerSecond,
+        ParameterKey::BatteryInitialPercent,
         ParameterKey::BeamWidth,
         ParameterKey::BuildingSnareHeal,
         ParameterKey::BurnDuration,
@@ -140,6 +146,9 @@ impl ParameterKey {
             ParameterKey::AttackInterval => "attack_interval",
             ParameterKey::AttackOffset => "attack_offset",
             ParameterKey::AttackRange => "attack_range",
+            ParameterKey::BatteryCapacity => "battery_capacity",
+            ParameterKey::BatteryChargePerSecond => "battery_charge_per_second",
+            ParameterKey::BatteryInitialPercent => "battery_initial_percent",
             ParameterKey::BeamWidth => "beam_width",
             ParameterKey::BuildingSnareHeal => "building_snare_heal",
             ParameterKey::BurnDuration => "burn_duration",
