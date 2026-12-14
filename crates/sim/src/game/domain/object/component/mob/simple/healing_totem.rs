@@ -14,6 +14,7 @@ use crate::game::domain::object::component::item::Item;
 use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::detector::target_relation::is_unit;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
+use crate::game::domain::object::component::mob::projection::create_projection;
 use crate::game::domain::object::component::mob_status_hooks::{FrenzyImmune, SpeedHolder};
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::vector3::Vector3;
@@ -132,20 +133,32 @@ impl HealingTotem {
         if available == 0 {
             return;
         }
-        let target = self.heal_target(&owner);
-        let mut spent = 0;
-        if let Some(mob) = target {
-            let before = mob.get_hp();
-            let amount = available
-                .min(self.heal_limit)
-                .min(mob.get_max_hp() - before);
-            mob.apply_damage(AttackInfo::new(-amount, ElementType::Nature).with_attacker(&owner));
-            spent = (mob.get_hp() - before).clamp(0, amount);
+        let Some(mob) = self.heal_target(&owner) else {
+            return;
+        };
+        let before = mob.get_hp();
+        let amount = available
+            .min(self.heal_limit)
+            .min(mob.get_max_hp() - before);
+        mob.apply_damage(AttackInfo::new(-amount, ElementType::Nature).with_attacker(&owner));
+        let spent = (mob.get_hp() - before).clamp(0, amount);
+        if spent == 0 {
+            return;
         }
         self.battery.stored.set(available - spent);
-        if spent > 0 {
+        let effect = if owner.has_component::<Item>() {
+            "HealingTotemHeal"
+        } else {
             owner.set_status(Status::Attack);
-        }
+            "LifeTreeHeal"
+        };
+        create_projection(
+            &self.game_context(),
+            &owner,
+            &mob.game_object(),
+            effect,
+            self.heal_cooldown,
+        );
     }
 }
 
@@ -173,6 +186,14 @@ impl Component for HealingTotem {
         while self.next_charge.get().min(self.next_heal.get()) <= elapsed + EPSILON {
             if self.next_charge.get() <= self.next_heal.get() + EPSILON {
                 self.next_charge.set(self.next_charge.get() + 1.0);
+                if self
+                    .game_object()
+                    .get_component::<Item>()
+                    .and_then(|item| item.get_parent())
+                    .is_some_and(|carrier| carrier.in_combat())
+                {
+                    continue;
+                }
                 let charge = self
                     .battery
                     .stored

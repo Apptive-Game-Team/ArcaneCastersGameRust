@@ -251,6 +251,9 @@ pub fn apply_damage(base: &MobBase, attack_info: AttackInfo) {
         attack_info.get_damage(),
         attack_info.get_element()
     );
+    if attack_info.get_damage() > 0 {
+        game_object.enter_combat();
+    }
     if attack_info.get_attacker_id() != 0 && attack_info.get_damage() > 0 {
         base.component.game_context().add_event(GameEventDto::hit(
             attack_info.get_attacker_id(),

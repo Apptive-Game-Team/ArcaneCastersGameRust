@@ -199,7 +199,9 @@ impl Component for VineWitchMob {
 
     fn update(&self) {
         self.parent.update();
-        self.handle_rage_pattern_casts();
+        if !self.behavior_mob().is_stunned() {
+            self.handle_rage_pattern_casts();
+        }
     }
 
     fn on_destroy(&self) {

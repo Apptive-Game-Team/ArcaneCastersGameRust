@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use super::vine_line;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -18,7 +18,14 @@ pub struct VineToss {
 impl VineToss {
     pub fn new(game_object: &GameObject) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, 0, 0.0),
+            shot: Shot::build(
+                game_object,
+                ShotConfig {
+                    damage: 0,
+                    speed: 0.0,
+                    range: 0.0,
+                },
+            ),
         })
     }
 }

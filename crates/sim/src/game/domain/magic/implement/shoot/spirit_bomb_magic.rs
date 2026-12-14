@@ -7,6 +7,7 @@ use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::parameter::parameter_key::ParameterKey;
 use crate::game::dto::Master;
@@ -74,10 +75,11 @@ impl Magic for SpiritBombMagic {
 
         let total_damage = java_round(absorbed_hp as f32 * Self::DAMAGE_FRACTION);
         // 클릭은 방향만 정한다. 빔은 클릭 거리와 상관없이 마법 사거리 끝까지 뻗는다.
-        let beam_length = game_context
-            .get_parameters()
-            .get_value(GameObjectKey::SpiritBomb, ParameterKey::Range)
-            as f32;
+        let beam_length = game_context.get_parameters().get_value_or_default(
+            GameObjectKey::SpiritBomb,
+            ParameterKey::Range,
+            DEFAULT_SHOT_RANGE,
+        ) as f32;
         player.add_component(SpiritBombChannel::new(
             &player,
             position,

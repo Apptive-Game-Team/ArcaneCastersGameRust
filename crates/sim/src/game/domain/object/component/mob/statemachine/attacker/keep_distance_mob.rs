@@ -7,6 +7,7 @@ use tracing::warn;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::effect::statuseffect::stun_status_effect::StunStatusEffect;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
 use crate::game::domain::object::component::mob::detector::detector::{
@@ -101,6 +102,9 @@ impl Component for KeepDistanceMob {
 
     fn update(&self) {
         self.mob.update();
+        if self.game_object().has_component::<StunStatusEffect>() {
+            return;
+        }
         self.detect_timer
             .set(self.detect_timer.get() + self.game_context().get_delta_time());
         if self.detect_timer.get() > DETECTING_INTERVAL as f32 {

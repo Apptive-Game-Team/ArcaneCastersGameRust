@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -25,11 +25,11 @@ impl WindBladeShot {
     const DAMAGE_DECAY_NUMERATOR: i32 = 2;
     const DAMAGE_DECAY_DENOMINATOR: i32 = 3;
 
-    pub fn new(game_object: &GameObject, damage: i32, speed: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: ShotConfig) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, speed),
+            shot: Shot::build(game_object, config),
             pierced_target_ids: RefCell::new(HashSet::new()),
-            current_damage: Cell::new(damage),
+            current_damage: Cell::new(config.damage),
         })
     }
 }
@@ -128,7 +128,15 @@ mod tests {
         let damageable = RecordingDamageable::new(&target);
         target.add_component_immediately(damageable.clone());
 
-        WindBladeShot::new(&shot_object, 9, 5.0).on_collision_with_enemy(&target);
+        WindBladeShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 9,
+                speed: 5.0,
+                range: 18.0,
+            },
+        )
+        .on_collision_with_enemy(&target);
 
         assert_eq!(damageable.hits.borrow().len(), 1);
         assert!(target.get_components_to_add().is_empty());
@@ -143,7 +151,14 @@ mod tests {
             PrefabType::WindBlade,
             Vector3::ZERO,
         );
-        let blade = WindBladeShot::new(&shot_object, 9, 5.0);
+        let blade = WindBladeShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 9,
+                speed: 5.0,
+                range: 18.0,
+            },
+        );
         let mut damages = Vec::new();
         for _ in 0..3 {
             let target = detached(

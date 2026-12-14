@@ -118,7 +118,7 @@ impl Component for FlameLauncher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::magic::shot::Shot;
+    use crate::game::domain::object::component::magic::shot::{Shot, ShotConfig};
     use crate::game::domain::object::component::mob_status_hooks::DirectionalShot;
     use crate::game::domain::object::game_object::GameObjectRef;
     use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -145,8 +145,11 @@ mod tests {
         fn initialize(&self, game_object: &GameObjectRef) {
             game_object.add_component_immediately(Shot::new(
                 game_object,
-                FLAME_DAMAGE,
-                FLAME_SPEED,
+                ShotConfig {
+                    damage: FLAME_DAMAGE,
+                    speed: FLAME_SPEED,
+                    range: 18.0,
+                },
             ));
         }
     }

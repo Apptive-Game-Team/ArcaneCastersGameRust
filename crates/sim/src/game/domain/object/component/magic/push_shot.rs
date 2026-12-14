@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -24,9 +24,9 @@ pub struct PushShot {
 impl PushShot {
     const PUSH_DURATION: f32 = 0.5;
 
-    pub fn new(game_object: &GameObject, damage: i32, speed: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: ShotConfig) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, speed),
+            shot: Shot::build(game_object, config),
             damaged_target_ids: RefCell::new(HashSet::new()),
         })
     }
@@ -131,7 +131,14 @@ mod tests {
         target.add_component_immediately(damageable.clone());
         target.add_component_immediately(RigidBody::new(&target, 10));
 
-        let push_shot = PushShot::new(&shot_object, 4, 3.0);
+        let push_shot = PushShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 4,
+                speed: 3.0,
+                range: 18.0,
+            },
+        );
         push_shot.set_target(Vector3::RIGHT);
         push_shot.on_collision_with_enemy(&target);
         push_shot.on_collision_with_enemy(&target);

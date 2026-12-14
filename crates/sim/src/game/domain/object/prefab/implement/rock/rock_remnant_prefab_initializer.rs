@@ -2,7 +2,6 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
-use crate::game::domain::object::component::physic::static_obstacle::StaticObstacle;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -27,9 +26,8 @@ impl PrefabInitializer for RockRemnantPrefabInitializer {
         game_object.add_collider(CircleCollider::new(
             game_object,
             remnant_parameters.float_value(ParameterKey::Radius),
-            false,
+            true,
         ));
-        game_object.add_component_immediately(StaticObstacle::new(game_object));
         game_object
             .add_component_immediately(TimedSelfDestroyer::new(game_object, TIME_TO_LIVE_SECONDS));
         game_object.set_element(ElementType::Rock);
@@ -76,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn blocks_path_with_immovable_solid_collider() {
+    fn allows_spell_queries_without_blocking_units() {
         let (_context, remnant) = initialized_remnant();
 
         let collider = remnant.get_first_circle_collider().expect("collider");
@@ -84,10 +82,10 @@ mod tests {
             collider.as_circle().expect("circle").get_radius(),
             REMNANT_RADIUS
         );
-        assert!(!collider.is_trigger());
+        assert!(collider.is_trigger());
         assert_eq!(collider.get_inv_mass(), 0.0);
         assert!(!has_any::<RigidBody>(&remnant));
-        assert!(has_any::<dyn Collidable>(&remnant));
+        assert!(!has_any::<dyn Collidable>(&remnant));
     }
 
     #[test]

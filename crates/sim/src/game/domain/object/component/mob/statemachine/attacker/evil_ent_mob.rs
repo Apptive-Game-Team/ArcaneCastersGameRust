@@ -239,7 +239,7 @@ impl EvilEntMob {
 
         self.recharge_pull_charges();
 
-        if self.is_in_grab_sequence() {
+        if self.parent.is_stunned() || self.is_in_grab_sequence() {
             return;
         }
 
@@ -758,6 +758,17 @@ mod tests {
 
     fn victim_hp(victim: &GameObject) -> i32 {
         victim.get_component::<BehaviorMob>().unwrap().get_hp()
+    }
+
+    #[test]
+    fn stun_prevents_a_ready_grab_from_interrupting_it() {
+        let fixture = Fixture::new();
+        let victim = fixture.victim(5.0, 1);
+        let mob = fixture.evil_ent_targeting(&victim, SUB_ATTACK_INTERVAL);
+        mob.parent.set_stun(2.0);
+        mob.update();
+        assert!(mob.parent.is_stunned());
+        assert!(!mob.is_in_grab_sequence());
     }
 
     #[test]

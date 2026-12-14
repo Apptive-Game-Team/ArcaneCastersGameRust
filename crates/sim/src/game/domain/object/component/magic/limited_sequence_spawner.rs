@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::effect::statuseffect::stun_status_effect::StunStatusEffect;
 use crate::game::domain::object::game_object::GameObject;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
@@ -76,6 +77,7 @@ impl Component for LimitedSequenceSpawner {
     fn update(&self) {
         if (self.max_spawn_count > 0 && self.spawned_count.get() >= self.max_spawn_count)
             || self.prefab_types.is_empty()
+            || self.game_object().has_component::<StunStatusEffect>()
         {
             return;
         }
@@ -150,6 +152,38 @@ mod tests {
         // The fourth tick after the first spawn completes the 2s cooldown.
         spawner.update();
         assert_eq!(spawned(&context), 2);
+    }
+
+    #[test]
+    fn shock_delays_fire_lord_child_spawn_until_recovery() {
+        use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
+        use crate::game::dto::Effect;
+        let context = context();
+        context.set_delta_time(TICK_DELTA_SEC);
+        let owner = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::FireLordSpirit,
+            Vector3::ZERO,
+        );
+        owner.add_component(LimitedSequenceSpawner::new(
+            &owner,
+            TICK_DELTA_SEC,
+            1,
+            &[PrefabType::FireChildSpirit],
+        ));
+        owner.add_component(StunStatusEffect::new(
+            &owner,
+            TICK_DELTA_SEC,
+            StatusEffectKey::ShockReceive,
+            Effect::Shock,
+        ));
+        owner.flush_components();
+        owner.update();
+        assert_eq!(spawned(&context), 0);
+        owner.flush_components();
+        owner.update();
+        assert_eq!(spawned(&context), 1);
     }
 
     #[test]

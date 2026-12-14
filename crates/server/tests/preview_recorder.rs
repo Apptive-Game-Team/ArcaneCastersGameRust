@@ -71,6 +71,39 @@ fn created_of_type(clip: &PreviewClip, scenario: usize, prefab: &str) -> usize {
 }
 
 #[test]
+fn storm_stag_survives_retreat_in_the_wall_free_preview() {
+    use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
+    use ac_sim::game::dto::Status;
+    let mut inputs = inputs();
+    for line in include_str!("fixtures/database/parameters.tsv").lines() {
+        if let Some(row) = line.strip_prefix("storm_stag\t") {
+            let (key, value) = row.split_once('\t').unwrap();
+            inputs.insert(format!("storm_stag.{key}"), value.parse().unwrap());
+        }
+    }
+    let clip = recorder().record("storm_stag", &inputs, &magics()).unwrap();
+    let frames = &clip.scenarios[0].frames;
+    let stag = frames
+        .iter()
+        .flat_map(|frame| &frame.objects.create)
+        .find(|unit| unit.r#type == PrefabType::StormStag)
+        .unwrap();
+    let updates: Vec<_> = frames
+        .iter()
+        .flat_map(|frame| &frame.objects.update)
+        .filter(|unit| unit.id == stag.id)
+        .collect();
+    assert!(
+        updates
+            .iter()
+            .any(|unit| unit.effects.contains(&Effect::Panic))
+    );
+    assert!(updates.iter().all(|unit| unit.status != Status::Destroyed
+        && (0.0..=18.0).contains(&unit.position.x)
+        && (0.0..=10.0).contains(&unit.position.z)));
+}
+
+#[test]
 fn current_snapshot_changes_damage_and_swarm_quantity() {
     let recorder = recorder();
     let mut inputs = inputs();
