@@ -2,6 +2,7 @@
 
 use crate::game::domain::magic::magic::Magic;
 use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::magic::shot::DEFAULT_SHOT_RANGE;
 use crate::game::domain::object::component::magic::tidal_warhead_projectile::TidalWarheadProjectile;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::detector::target_relation;
@@ -67,10 +68,17 @@ impl TidalWarheadMagic {
         aim_position: Vector3,
         target_mask: i32,
     ) -> Option<GameObjectRef> {
+        let origin = source.get_position();
+        let range = game_context.get_parameters().get_value_or_default(
+            "tidal_warhead",
+            "range",
+            DEFAULT_SHOT_RANGE,
+        );
         game_context
             .get_active_game_objects()
             .into_iter()
             .filter(|candidate| target_relation::can_attack(source, candidate))
+            .filter(|candidate| origin.distance(candidate.get_position()) <= range)
             .filter(|candidate| !candidate.get_components::<dyn Damageable>().is_empty())
             .filter(|candidate| (TargetMask::of(candidate) & target_mask) != 0)
             .min_by(|a, b| {
@@ -108,6 +116,17 @@ mod tests {
         let object = object(context, master, PrefabType::MiniRock, position);
         object.add_component_immediately(DummyMob::new(&object, 100));
         object
+    }
+
+    #[test]
+    fn skips_air_targets_beyond_the_card_range() {
+        let ctx = context();
+        let source = object(&ctx, Master::LeftPlayer, PrefabType::Player, Vector3::ZERO);
+        let ground = damageable(&ctx, Master::RightPlayer, Vector3::new(18.0, 0.0, 0.0));
+        let air = damageable(&ctx, Master::RightPlayer, Vector3::new(18.0, 2.0, 0.0));
+        assert!(air.is_active() && ground.is_active());
+        let selected = TidalWarheadMagic.select_target(&ctx, &source, air.get_position());
+        assert!(Rc::ptr_eq(&selected.unwrap(), &ground));
     }
 
     #[test]

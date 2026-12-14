@@ -211,9 +211,9 @@ impl Collidable for RollingRock {
         self.current_direction.set(Some(current_direction));
         game_object.set_status(Status::Attack);
         game_object.set_position(
-            game_object
-                .get_position()
-                .plus(current_direction.multiply(Self::BOUNCE_SEPARATION)),
+            game_object.get_position().plus(
+                current_direction.multiply(self.shot.flight.consume(Self::BOUNCE_SEPARATION)),
+            ),
         );
     }
 }
@@ -231,15 +231,19 @@ impl Component for RollingRock {
         let Some(current_direction) = self.current_direction.get() else {
             return;
         };
-        if current_direction == Vector3::ZERO {
-            return;
-        }
-        self.clear_collision_lock_if_separated();
-
         let game_object = self.game_object();
-        let mut next_position = game_object.get_position().plus(
-            current_direction.multiply(self.shot.speed * self.game_context().get_delta_time()),
-        );
+        let distance = self.shot.speed * self.game_context().get_delta_time();
+        let Some(step) = self
+            .shot
+            .flight
+            .limit_step(&game_object, current_direction, distance)
+        else {
+            return;
+        };
+        self.clear_collision_lock_if_separated();
+        let mut next_position = game_object
+            .get_position()
+            .plus(current_direction.multiply(step));
         next_position = Vector3::new(next_position.get_x(), 0.0, next_position.get_z());
 
         let border_bounce_result = self.resolve_border_bounce(current_direction, next_position);
@@ -251,6 +255,12 @@ impl Component for RollingRock {
             self.current_direction
                 .set(Some(border_bounce_result.direction.normalize()));
             next_position = border_bounce_result.position;
+            // 벽에서 잘린 이동분은 남겨 두고 반사 뒤에도 같은 사거리를 쓴다.
+            self.shot
+                .flight
+                .consume(game_object.get_position().distance(next_position) as f32);
+        } else {
+            self.shot.flight.consume(step);
         }
         game_object.set_position(next_position);
     }
@@ -303,6 +313,26 @@ mod tests {
         rolling_rock.update();
 
         assert_eq!(object.get_position(), Vector3::new(7.0, 0.0, 5.0));
+    }
+
+    #[test]
+    fn wall_bounce_uses_the_remaining_distance() {
+        let ctx =
+            crate::game::domain::object::component::test_support::context_with_parameters(&[(
+                "rock_rolling",
+                "range",
+                3.0,
+            )]);
+        ctx.set_delta_time(1.0);
+        let (object, shot) = rock(&ctx, Vector3::new(16.0, 0.0, 5.0));
+        shot.set_target(Vector3::new(17.0, 0.0, 5.0));
+        shot.update();
+        let wall = object.get_position().x;
+        shot.update();
+        let traveled = wall - 16.0 + (wall - object.get_position().x);
+        assert!((traveled - 3.0).abs() < 0.0001);
+        shot.update();
+        assert!(object.is_destroyed());
     }
 
     #[test]
