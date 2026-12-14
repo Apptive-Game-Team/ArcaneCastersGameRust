@@ -4,20 +4,18 @@
 //! real prefab initializers. The frame length is 0.05 s, the loop's 20 frames per second. Walking
 //! speed 3 is a fast ground mob; 6 is a coward's panic flee (twice the walking speed); 8 is the
 //! boulder strike push at mass 1 and 4 is the status knockback at full proximity.
-//!
-//! Java's bodies carry a `DummyMob` for their hp; the mob track has not ported it yet, so a
-//! test-local component stands in as the `Damageable` that makes a body a ground body.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use ac_sim::component_interfaces;
-use ac_sim::game::domain::attack_info::AttackInfo;
 use ac_sim::game::domain::map::terrain::Terrain;
-use ac_sim::game::domain::object::component::damageable::Damageable;
+use ac_sim::game::domain::object::component::mob::mob::Mob;
+use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use ac_sim::game::domain::object::component::physic::circle_collider::CircleCollider;
 use ac_sim::game::domain::object::component::physic::collidable::Collidable;
 use ac_sim::game::domain::object::component::physic::rigid_body::RigidBody;
+use ac_sim::game::domain::object::component::physic::z_physics::ZPhysics;
 use ac_sim::game::domain::object::component::{Component, ComponentBase};
 use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
 use ac_sim::game::domain::object::{GameObject, GameObjectRef, Vector3};
@@ -26,6 +24,7 @@ use ac_sim::game::service::game_context::GameContext;
 use ac_sim::game::service::system::GameSystem;
 use ac_sim::game::service::system::physic_system::PhysicSystem;
 use ac_sim::game::util::collision_checker;
+use ac_sim::game::util::source_key::SourceKey;
 
 const DELTA_TIME: f32 = 0.05;
 
@@ -51,24 +50,6 @@ impl Component for Touchable {
     }
 
     component_interfaces!(Collidable);
-}
-
-/// Stands in for Java's `DummyMob`: it has hp, so the body is a ground body.
-struct Hp {
-    base: ComponentBase,
-}
-
-impl Damageable for Hp {
-    fn on_damaged(&self, _attack_info: AttackInfo) {}
-    fn on_damaged_with_delay(&self, _attack_info: AttackInfo, _delay: f32) {}
-}
-
-impl Component for Hp {
-    fn base(&self) -> &ComponentBase {
-        &self.base
-    }
-
-    component_interfaces!(Damageable);
 }
 
 /// A real context, real session data and the real physics system, with no client-facing
@@ -137,9 +118,7 @@ impl RiverWorld {
         body.add_component(RigidBody::new(&body, mass));
         body.add_collider(CircleCollider::new(&body, 0.5, false));
         body.add_component(touchable(&body));
-        body.add_component(Rc::new(Hp {
-            base: ComponentBase::new(&body),
-        }));
+        body.add_component(DummyMob::new(&body, 100));
         body.flush_components();
         self.add(&body);
         body
@@ -474,38 +453,44 @@ fn water_only_pushes_and_never_reports_a_collision_to_either_side() {
 }
 
 #[test]
-fn a_body_that_ends_up_inside_a_pocket_cannot_leave_it_but_is_not_thrown_across() {
-    // a body moved into the water by set_position: the sides push it back inward, so it stays in
-    // the water cells (8..10, 4..6)
+fn a_unit_moved_into_water_dies_in_the_same_tick() {
     let mut world = RiverWorld::new(river());
-    let directions = [
-        (1.0, 0.0),
-        (-1.0, 0.0),
-        (0.0, 1.0),
-        (0.0, -1.0),
-        (1.0, 1.0),
-        (-1.0, 1.0),
-        (1.0, -1.0),
-        (-1.0, -1.0),
-    ];
-    for direction in directions {
-        let body = world.body(Master::LeftPlayer, Vector3::new(5.0, 0.0, 5.0));
-        body.set_position(Vector3::new(8.3, 0.0, 5.1));
+    let body = world.body(Master::LeftPlayer, Vector3::new(7.4, 0.0, 5.1));
+    push(&body, 16.0, 0.0);
+    world.tick();
 
-        for _ in 0..100 {
-            push(&body, direction.0 * 3.0, direction.1 * 3.0);
-            world.tick();
+    assert!(river().is_water_at(body.get_position()));
+    assert!(body.is_destroyed());
+    assert_eq!(body.get_component::<dyn Mob>().unwrap().get_hp(), 0);
+}
+
+#[test]
+fn a_hovering_unit_dies_only_when_it_lands_in_water() {
+    let mut world = RiverWorld::new(river());
+    let flyer = world.flyer(Vector3::new(8.5, 3.0, 5.1));
+    let vertical_physics = ZPhysics::with_hover(&flyer, 3.0);
+    flyer.add_component(vertical_physics.clone());
+    flyer.flush_components();
+
+    world.tick();
+    assert!(!flyer.is_destroyed());
+
+    vertical_physics.lock_hover(SourceKey::from_raw(1));
+    for _ in 0..80 {
+        world.tick();
+        assert_eq!(flyer.is_destroyed(), flyer.get_position().y <= 0.0);
+        if flyer.is_destroyed() {
+            break;
         }
-
-        let end = body.get_position();
-        assert!(
-            (8.0..=10.0).contains(&end.x),
-            "direction {direction:?} end {end:?}"
-        );
-        assert!(
-            (4.0..=6.0).contains(&end.z),
-            "direction {direction:?} end {end:?}"
-        );
-        world.remove(&body);
     }
+    assert!(flyer.is_destroyed());
+}
+
+#[test]
+fn the_same_position_in_the_open_arena_is_safe() {
+    let mut world = RiverWorld::new(Terrain::none());
+    let body = world.body(Master::LeftPlayer, Vector3::new(8.5, 0.0, 5.1));
+    world.tick();
+
+    assert!(!body.is_destroyed());
 }
