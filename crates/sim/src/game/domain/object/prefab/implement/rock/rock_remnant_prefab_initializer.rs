@@ -9,7 +9,7 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::parameter::parameter_key::ParameterKey;
 
-const TIME_TO_LIVE_SECONDS: f32 = 20.0;
+pub(super) const TIME_TO_LIVE_SECONDS: f32 = 60.0;
 
 #[derive(Debug, Default)]
 pub struct RockRemnantPrefabInitializer;
@@ -98,14 +98,14 @@ mod tests {
     }
 
     #[test]
-    fn expires_after_twenty_seconds() {
+    fn expires_after_one_minute() {
         let (_context, remnant) = initialized_remnant();
 
         let self_destroyer = remnant
             .get_component::<TimedSelfDestroyer>()
             .expect("self destroyer");
         let gauge = self_destroyer.get_gauge();
-        assert_eq!(gauge.max_value, 20.0);
+        assert_eq!(gauge.max_value, 60.0);
         assert_eq!(gauge.category, GaugeCategory::Ttl);
     }
 

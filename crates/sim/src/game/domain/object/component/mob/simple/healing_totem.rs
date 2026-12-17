@@ -8,6 +8,7 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
+use crate::game::domain::object::component::damage_immunity::DamageImmunity;
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::item::Item;
@@ -87,7 +88,11 @@ impl HealingTotem {
             mob: MobBase::new(game_object, this.clone(), max_hp, 0.0),
             elapsed: Cell::new(0.0),
             next_charge: Cell::new(1.0),
-            next_heal: Cell::new(f64::from(attack_interval)),
+            next_heal: Cell::new(if game_object.has_component::<Item>() {
+                f64::from(attack_interval)
+            } else {
+                0.0
+            }),
             battery,
             heal_limit: damage.saturating_neg().max(0),
             heal_cooldown: attack_interval,
@@ -127,7 +132,7 @@ impl HealingTotem {
             })
     }
 
-    fn pulse(&self) {
+    fn pulse(&self, now: f64) {
         let owner = self.game_object();
         let available = self.battery.stored.get();
         if available == 0 {
@@ -149,6 +154,7 @@ impl HealingTotem {
         let effect = if owner.has_component::<Item>() {
             "HealingTotemHeal"
         } else {
+            self.next_heal.set(now + f64::from(self.heal_cooldown));
             owner.set_status(Status::Attack);
             "LifeTreeHeal"
         };
@@ -183,8 +189,18 @@ impl Component for HealingTotem {
         let previous = self.battery.stored.get();
         // Resolve simultaneous events in charge-first order, including on long frames.
         const EPSILON: f64 = 1e-6;
-        while self.next_charge.get().min(self.next_heal.get()) <= elapsed + EPSILON {
-            if self.next_charge.get() <= self.next_heal.get() + EPSILON {
+        let item = self.game_object().has_component::<Item>();
+        // Only the carried totem has periodic pulses. The tree stays ready until it heals.
+        let next_pulse = || {
+            if item {
+                self.next_heal.get()
+            } else {
+                f64::INFINITY
+            }
+        };
+        while self.next_charge.get().min(next_pulse()) <= elapsed + EPSILON {
+            if self.next_charge.get() <= next_pulse() + EPSILON {
+                let charge_at = self.next_charge.get();
                 self.next_charge.set(self.next_charge.get() + 1.0);
                 if self
                     .game_object()
@@ -200,11 +216,21 @@ impl Component for HealingTotem {
                     .get()
                     .saturating_add(self.battery.charge_per_second);
                 self.battery.stored.set(charge.min(self.battery.capacity));
+                // Keep intermediate charges usable when a long frame spans several seconds.
+                if !item
+                    && self.next_charge.get() <= elapsed + EPSILON
+                    && self.next_heal.get() <= charge_at + EPSILON
+                {
+                    self.pulse(charge_at);
+                }
             } else {
-                self.next_heal
-                    .set(self.next_heal.get() + f64::from(self.heal_cooldown));
-                self.pulse();
+                let at = self.next_heal.get();
+                self.next_heal.set(at + f64::from(self.heal_cooldown));
+                self.pulse(at);
             }
+        }
+        if !item && self.next_heal.get() <= elapsed + EPSILON {
+            self.pulse(elapsed);
         }
         if previous != self.battery.stored.get() {
             self.game_object().apply_update();
@@ -214,12 +240,28 @@ impl Component for HealingTotem {
     component_interfaces!(
         Mob,
         Damageable,
+        DamageImmunity,
         SpeedHolder,
         GaugeComponent,
         PveHealthMob,
         FrenzyImmune,
         MindControlImmune,
     );
+}
+
+impl DamageImmunity for HealingTotem {
+    fn is_immune_to(&self, attack: &AttackInfo) -> bool {
+        let owner = self.game_object();
+        attack.get_damage() > 0
+            && owner
+                .get_component::<Item>()
+                .and_then(|item| item.get_parent())
+                .is_some_and(|carrier| {
+                    carrier.is_active()
+                        && !carrier.is_dying()
+                        && carrier.get_master() == owner.get_master()
+                })
+    }
 }
 
 impl Mob for HealingTotem {
