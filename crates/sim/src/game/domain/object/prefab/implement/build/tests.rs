@@ -416,6 +416,9 @@ mod totem_effect_radius {
         wounded.mob_base().set_hp(1);
         built.game_object.update();
         assert_eq!(charge(&built), 240.0);
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 95);
         let second = built.context.get_tick_rate();
         built.context.set_frame_num(second);
         physics.objects.replace(vec![carrier.clone(), other]);
@@ -423,6 +426,8 @@ mod totem_effect_radius {
         assert_eq!(unit.get_hp(), 20);
         assert_eq!(wounded.get_hp(), 1);
         assert_eq!(charge(&built), 270.0);
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 95);
         assert_heal_effect(&built, "HealingTotemHeal", &carrier);
         assert_eq!(
             crate::game::util::snapshot_mapper::to_dto(&built.game_object).carrier_id,
@@ -443,6 +448,7 @@ mod totem_effect_radius {
         built.game_object.update();
         assert_eq!(charge(&built), 310.0);
         unit.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(unit.get_hp(), 15);
         built.context.set_frame_num(2 * second);
         built.game_object.update();
         assert_eq!(unit.get_hp(), 20);
@@ -451,6 +457,8 @@ mod totem_effect_radius {
         built.game_object.update();
         assert_eq!(charge(&built), 345.0);
         carrier.destroy();
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 90);
         built.game_object.update();
         assert_eq!(wounded.get_hp(), 20);
     }
@@ -535,6 +543,40 @@ mod totem_effect_radius {
         built.context.set_delta_time(10.0);
         totem.update();
         assert_eq!(charge(&built), 600.0);
+    }
+
+    #[test]
+    fn life_tree_starts_cooldown_only_after_restoring_hp() {
+        let built = tree();
+        let tree = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        let tick = |dt| {
+            built.context.set_delta_time(dt);
+            tree.update();
+        };
+        tick(2.0);
+        let (target, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_hp(20);
+        tick(0.2);
+        unit.mob_base().set_hp(19);
+        tick(0.1);
+        assert_eq!(unit.get_hp(), 20);
+        assert_heal_effect(&built, "LifeTreeHeal", &target);
+        unit.mob_base().set_hp(10);
+        tick(0.99);
+        assert_eq!(unit.get_hp(), 10);
+        tick(0.01);
+        assert_eq!(unit.get_hp(), 20);
+        assert_heal_effect(&built, "LifeTreeHeal", &target);
+    }
+
+    #[test]
+    fn life_tree_can_heal_on_its_first_frame() {
+        let built = tree();
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        built.context.set_delta_time(0.02);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 170.0);
     }
 
     #[test]

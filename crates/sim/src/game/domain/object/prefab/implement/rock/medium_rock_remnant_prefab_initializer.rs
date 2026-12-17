@@ -9,7 +9,7 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::parameter::parameter_key::ParameterKey;
 
-const TIME_TO_LIVE_SECONDS: f32 = 20.0;
+use super::rock_remnant_prefab_initializer::TIME_TO_LIVE_SECONDS;
 
 #[derive(Debug, Default)]
 pub struct MediumRockRemnantPrefabInitializer;
