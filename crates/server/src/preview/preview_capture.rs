@@ -296,8 +296,8 @@ impl<'a> PreviewCapture<'a> {
             .unwrap_or_else(|| panic!("No value present: pending {prefab_type:?}"))
     }
 
-    /// Lines the pending swarm of that type up at `x`, 0.8 apart around z = 5.
-    pub fn stage_swarm(&self, prefab_type: PrefabType, x: f32) {
+    /// Lines the pending swarm of that type up at `x`, 0.8 apart around the supplied z coordinate.
+    pub fn stage_swarm(&self, prefab_type: PrefabType, x: f32, z: f32) {
         let swarm: Vec<GameObjectRef> = self
             .context
             .get_game_session_data()
@@ -309,12 +309,16 @@ impl<'a> PreviewCapture<'a> {
         for (index, object) in swarm.iter().enumerate() {
             let mut position = object.get_position();
             position.x = x;
-            position.z = 5.0 + (index as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
-            object.set_position_in_place(position);
-            self.staged_positions
-                .borrow_mut()
-                .insert(object.get_id(), position);
+            position.z = z + (index as f32 - (count as f32 - 1.0) / 2.0) * 0.8;
+            self.stage_position(object, position);
         }
+    }
+
+    pub(super) fn stage_position(&self, object: &GameObjectRef, position: Vector3) {
+        object.set_position_in_place(position);
+        self.staged_positions
+            .borrow_mut()
+            .insert(object.get_id(), position);
     }
 
     fn id(&self, original: i32) -> i32 {
