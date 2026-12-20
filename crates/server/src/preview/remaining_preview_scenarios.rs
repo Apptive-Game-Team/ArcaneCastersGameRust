@@ -27,7 +27,7 @@ const AREA_UNITS: [&str; 12] = [
     "bubble_spirit",
     "fire_spirit",
     "cloud_dragon",
-    "sea_serpent",
+    "electric_spearman",
     "electric_tower",
     "dragon_tower",
     "bomb_sprite",
@@ -178,11 +178,7 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
         let height = if air { 2.0 } else { 0.0 };
         c.target(Master::RightPlayer, target_x, height, z);
         if AREA_UNITS.contains(&name) {
-            if name == "sea_serpent" {
-                // Collinear victims and an untouched off-axis control explain the beam.
-                c.target(Master::RightPlayer, 5.8, height, z);
-                c.target(Master::RightPlayer, 8.2, height, z);
-            } else if name == "firework_tower" {
+            if name == "firework_tower" {
                 c.target(Master::RightPlayer, target_x - 0.8, height, 5.95);
                 c.target(Master::RightPlayer, target_x + 0.9, height, 4.15);
             } else if name == "magma_spirit" {
@@ -212,7 +208,8 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
             "rock_drop" | "nature_drop" | "vine_toss" | "tide_call" | "chain_lightning"
             | "shock_overload" => 4.0,
             "magma_explosion" | "firework_tower" | "tornado_strike" | "razor_gale" => 5.5,
-            "chicken_commando" | "lightning_drop" | "stone_gargoyle" | "electric_spearman" => 6.0,
+            "chicken_commando" | "lightning_drop" | "stone_gargoyle" | "electric_spearman"
+            | "sea_serpent" => 6.0,
             "fire_lord_spirit" => 14.0,
             _ if name.ends_with("slime_nest") => 14.0,
             _ => 9.0,
@@ -445,14 +442,9 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 },
             );
         }
-        if ["fire_spirit", "magma_spirit", "cloud_dragon"].contains(&name) {
+        if ["fire_spirit", "magma_spirit"].contains(&name) {
             let c = self.capture();
-            c.target(
-                Master::RightPlayer,
-                4.9,
-                if name == "cloud_dragon" { 2.0 } else { 0.0 },
-                5.0,
-            );
+            c.target(Master::RightPlayer, 4.9, 0.0, 5.0);
             c.record(
                 clips,
                 name,
@@ -559,6 +551,7 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
             "cloud_dragon",
             "sea_serpent",
             "chain_lightning",
+            "electric_spearman",
         ]
         .contains(&name)
         {
@@ -596,8 +589,16 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 clips,
                 name,
                 "multiple",
-                "복수 대상·공격 방식",
-                "Multiple targets and attack mode",
+                if name == "sea_serpent" {
+                    "단일 표적 집중 공격"
+                } else {
+                    "복수 대상 공격"
+                },
+                if name == "sea_serpent" {
+                    "Focused beam attack"
+                } else {
+                    "Multiple target attack"
+                },
                 if name == "chain_lightning" { 3.5 } else { 6.0 },
                 |tick| {
                     if tick == 12 && name != "cloud_dragon" {
@@ -657,7 +658,7 @@ impl<'a, 'b> RemainingPreviewScenarios<'a, 'b> {
                 "Seed evolution and evolved attack",
                 6.0,
                 |tick| {
-                    if tick == 12 {
+                    if tick == 12 || (name == "overgrowth" && tick == 45) {
                         let location = if name == "vine_colony" {
                             v(3.8, 0.0, 6.1)
                         } else {

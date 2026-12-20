@@ -653,6 +653,7 @@ impl LocalDatabase {
     pub fn get_magics(&self, magic_ids: &[i64]) -> Vec<CardsDto> {
         let tables = self.read();
         rows(&tables, "magics")
+            .filter(|row| row.string("purpose").as_deref().unwrap_or("PLAYER") == "PLAYER")
             .filter_map(|row| {
                 let id = row.i64("id")?;
                 magic_ids.contains(&id).then(|| CardsDto {
@@ -822,6 +823,7 @@ fn tag_names(tables: &Tables, tag_ids: &[i64]) -> BTreeSet<String> {
 
 fn magic_names(tables: &Tables) -> HashMap<i64, String> {
     rows(tables, "magics")
+        .filter(|row| row.string("purpose").as_deref().unwrap_or("PLAYER") == "PLAYER")
         .filter_map(|row| Some((row.i64("id")?, row.string("name")?)))
         .collect()
 }

@@ -29,7 +29,7 @@ pub async fn get_selected_deck<'e>(
          JOIN decks ON decks.id = users.selected_deck_id \
          JOIN deck_cards ON deck_cards.deck_id = decks.id \
          JOIN magics ON magics.id = deck_cards.magic_id \
-         WHERE users.id = $1",
+         WHERE users.id = $1 AND magics.purpose = 'PLAYER'",
     )
     .bind(user_id)
     .fetch_all(db)
@@ -43,7 +43,7 @@ pub async fn get_deck<'e>(db: impl PgExecutor<'e>, deck_id: i64) -> DataResult<V
          FROM decks \
          JOIN deck_cards ON deck_cards.deck_id = decks.id \
          JOIN magics ON magics.id = deck_cards.magic_id \
-         WHERE decks.id = $1",
+         WHERE decks.id = $1 AND magics.purpose = 'PLAYER'",
     )
     .bind(deck_id)
     .fetch_all(db)
@@ -66,9 +66,11 @@ pub async fn get_magics<'e>(
     if magic_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query("SELECT id, name, 1 AS count FROM magics WHERE id = ANY($1)")
-        .bind(magic_ids)
-        .fetch_all(db)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT id, name, 1 AS count FROM magics WHERE id = ANY($1) AND purpose = 'PLAYER'",
+    )
+    .bind(magic_ids)
+    .fetch_all(db)
+    .await?;
     Ok(rows.iter().map(map).collect::<Result<_, _>>()?)
 }

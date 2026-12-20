@@ -10,4 +10,6 @@ pub enum GaugeCategory {
     Battery,
     #[serde(rename = "BUBBLE_LAYERS")]
     BubbleLayers,
+    #[serde(rename = "PULL_CHARGES")]
+    PullCharges,
 }

@@ -121,6 +121,7 @@ pub enum GameObjectKey {
     Towerback,
     RepairTotem,
     TreeGolem,
+    SaplingGolem,
     Vine,
     VineColony,
     VineSpirit,
@@ -148,7 +149,7 @@ pub enum GameObjectKey {
 }
 
 impl GameObjectKey {
-    pub const VALUES: [GameObjectKey; 142] = [
+    pub const VALUES: [GameObjectKey; 143] = [
         GameObjectKey::AquaArcher,
         GameObjectKey::BombSprite,
         GameObjectKey::BombSpriteBomb,
@@ -267,6 +268,7 @@ impl GameObjectKey {
         GameObjectKey::Towerback,
         GameObjectKey::RepairTotem,
         GameObjectKey::TreeGolem,
+        GameObjectKey::SaplingGolem,
         GameObjectKey::Vine,
         GameObjectKey::VineColony,
         GameObjectKey::VineSpirit,
@@ -414,6 +416,7 @@ impl GameObjectKey {
             GameObjectKey::Towerback => "towerback",
             GameObjectKey::RepairTotem => "repair_totem",
             GameObjectKey::TreeGolem => "tree_golem",
+            GameObjectKey::SaplingGolem => "sapling_golem",
             GameObjectKey::Vine => "vine",
             GameObjectKey::VineColony => "vine_colony",
             GameObjectKey::VineSpirit => "vine_spirit",

@@ -145,7 +145,7 @@ fn all_production_magic_scenarios_run() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!(magics.len(), 87);
-    assert_eq!(scenarios, 124);
+    assert_eq!(scenarios, 123);
 }
 
 #[test]
@@ -317,6 +317,15 @@ fn ground_attack_previews_show_spearman_and_diving_gargoyle_landing_hits() {
         );
         let clip = recorder().record(name, &inputs, &magics).unwrap();
         assert_eq!(created_of_type(&clip, 0, prefab), 1);
+        if name == "electric_spearman" {
+            assert!(
+                clip.scenarios
+                    .iter()
+                    .flat_map(|scene| &scene.frames)
+                    .flat_map(|frame| &frame.objects.projectile)
+                    .any(|projectile| projectile.r#type == "ElectricSpearmanChain")
+            );
+        }
         let scene = &clip.scenarios[0];
         let target = scene.fixture_target_ids[0];
         assert!(

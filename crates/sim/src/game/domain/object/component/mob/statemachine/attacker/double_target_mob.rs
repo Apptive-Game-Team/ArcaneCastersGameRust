@@ -132,8 +132,9 @@ fn shoot(
         projectile_duration,
     );
     if let Some(damageable) = target.get_component::<dyn Damageable>() {
-        damageable.on_damaged(
+        damageable.on_damaged_with_delay(
             AttackInfo::with_elements(damage, shooter.element_total()).with_attacker(shooter),
+            projectile_duration,
         );
         shooter.set_status(Status::Attack);
     }

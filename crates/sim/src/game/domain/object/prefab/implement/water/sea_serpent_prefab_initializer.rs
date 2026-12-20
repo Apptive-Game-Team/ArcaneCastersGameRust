@@ -42,7 +42,6 @@ impl PrefabInitializer for SeaSerpentPrefabInitializer {
             sea_serpent.int_value(ParameterKey::Damage),
             sea_serpent.float_value(ParameterKey::AttackInterval),
             sea_serpent.float_value(ParameterKey::AttackRange),
-            sea_serpent.float_value(ParameterKey::BeamWidth),
         ));
         game_object.set_element(ElementType::Water);
         game_object.add_component(CommonEffectReceiver::new(game_object));

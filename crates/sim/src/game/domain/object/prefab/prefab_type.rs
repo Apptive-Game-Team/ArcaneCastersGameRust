@@ -69,6 +69,7 @@ pub enum PrefabType {
     LightningRune,
     WindRune,
     TreeGolem,
+    SaplingGolem,
     VineSpirit,
     ThunderBird,
     StoneGargoyle,
@@ -147,7 +148,7 @@ pub enum PrefabType {
 }
 
 impl PrefabType {
-    pub const VALUES: [PrefabType; 137] = [
+    pub const VALUES: [PrefabType; 138] = [
         PrefabType::FireShot,
         PrefabType::FireExplode,
         PrefabType::FireField,
@@ -210,6 +211,7 @@ impl PrefabType {
         PrefabType::LightningRune,
         PrefabType::WindRune,
         PrefabType::TreeGolem,
+        PrefabType::SaplingGolem,
         PrefabType::VineSpirit,
         PrefabType::ThunderBird,
         PrefabType::StoneGargoyle,
@@ -351,6 +353,7 @@ impl PrefabType {
             PrefabType::LightningRune => "lightning_rune_prefab",
             PrefabType::WindRune => "wind_rune_prefab",
             PrefabType::TreeGolem => "tree_golem_prefab",
+            PrefabType::SaplingGolem => "sapling_golem_prefab",
             PrefabType::VineSpirit => "vine_spirit_prefab",
             PrefabType::ThunderBird => "thunder_bird_prefab",
             PrefabType::StoneGargoyle => "stone_gargoyle_prefab",
@@ -494,6 +497,7 @@ impl PrefabType {
             PrefabType::LightningRune => "LightningRune",
             PrefabType::WindRune => "WindRune",
             PrefabType::TreeGolem => "TreeGolem",
+            PrefabType::SaplingGolem => "SaplingGolem",
             PrefabType::VineSpirit => "VineSpirit",
             PrefabType::ThunderBird => "ThunderBird",
             PrefabType::StoneGargoyle => "StoneGargoyle",
@@ -586,7 +590,7 @@ mod tests {
 
     #[test]
     fn has_every_java_entry() {
-        assert_eq!(PrefabType::VALUES.len(), 137);
+        assert_eq!(PrefabType::VALUES.len(), 138);
         assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
         assert_eq!(

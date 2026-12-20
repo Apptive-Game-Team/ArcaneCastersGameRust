@@ -3,7 +3,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::seed_spirit_evolver::SeedSpiritEvolver;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -117,11 +116,25 @@ impl Component for OvergrowthExplosion {
         let game_object = self.game_object();
         let owner = game_object.get_master();
         self.bind_enemies(owner);
-        let transformed_count = SeedSpiritEvolver::evolve_allied_seed_spirits(
-            &game_object,
-            self.effect_radius,
-            PrefabType::TreeGolem,
-        );
+        let targets = self
+            .game_context()
+            .overlap_sphere_all_of(&game_object, self.effect_radius);
+        let mut transformed_count = 0;
+        for target in targets {
+            if target.is_destroyed() || (owner != Master::None && target.get_master() != owner) {
+                continue;
+            }
+            let evolved = match target.get_type() {
+                PrefabType::SeedSpirit => PrefabType::SaplingGolem,
+                PrefabType::SaplingGolem => PrefabType::TreeGolem,
+                _ => continue,
+            };
+            let position = target.get_position();
+            let master = target.get_master();
+            target.destroy();
+            GameObject::new(master, evolved, position, &self.game_context());
+            transformed_count += 1;
+        }
         if transformed_count == 0 {
             self.summon_seed_spirits(owner);
         }
@@ -199,8 +212,23 @@ mod tests {
             PrefabType::SeedSpirit,
             Vector3::new(6.0, 0.0, 5.0),
         );
+        let sapling = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::SaplingGolem,
+            Vector3::new(6.5, 0.0, 5.0),
+        );
+        let enemy = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::SeedSpirit,
+            Vector3::new(4.0, 0.0, 5.0),
+        );
         let physics = Rc::new(FixedPhysics::default());
-        physics.objects.borrow_mut().push(spirit.clone());
+        physics
+            .objects
+            .borrow_mut()
+            .extend([spirit.clone(), sapling.clone(), enemy.clone()]);
         context.set_physics(physics);
 
         explosion.update();
@@ -209,8 +237,11 @@ mod tests {
         let created = context
             .get_game_session_data()
             .game_objects_to_add_snapshot();
-        assert_eq!(created.len(), 1);
-        assert_eq!(created[0].get_type(), PrefabType::TreeGolem);
+        assert_eq!(created.len(), 2);
+        assert_eq!(created[0].get_type(), PrefabType::SaplingGolem);
+        assert_eq!(created[1].get_type(), PrefabType::TreeGolem);
         assert!(spirit.is_destroyed());
+        assert!(sapling.is_destroyed());
+        assert!(!enemy.is_destroyed());
     }
 }

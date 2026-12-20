@@ -2,7 +2,6 @@
 
 use crate::game::config::game_config::AERIAL_MOB_INIT_HEIGHT;
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::effect::area_effect_provider::AreaEffectProvider;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use crate::game::domain::object::component::mob::statemachine::attacker::cloud_dragon_mob::CloudDragonMob;
@@ -14,7 +13,6 @@ use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
 use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::GameObjectKey;
 use crate::game::domain::parameter::ParameterKey;
-use crate::game::dto::effect::Effect;
 
 #[derive(Debug, Default)]
 pub struct CloudDragonPrefabInitializer;
@@ -50,12 +48,5 @@ impl PrefabInitializer for CloudDragonPrefabInitializer {
             ElementType::Lightning,
         ]);
         game_object.add_component(CommonEffectReceiver::new(game_object));
-        // Java keeps a commented-out trigger CircleCollider of attack range here.
-        game_object.add_component(AreaEffectProvider::new(
-            game_object,
-            1.0,
-            p.float_value(ParameterKey::AttackRange),
-            Effect::Wet,
-        ));
     }
 }

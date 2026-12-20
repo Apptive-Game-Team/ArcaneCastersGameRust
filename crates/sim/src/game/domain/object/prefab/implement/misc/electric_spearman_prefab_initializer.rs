@@ -1,4 +1,12 @@
-//! 비전 보병과 같은 지상 단일 근접 공격을 사용하는 전기 창병.
+//! 지상 표적을 찌르고 가까운 적 한 명에게 번개를 전달하는 전기 창병.
+
+use std::rc::Rc;
+
+use crate::game::domain::attack_info::AttackInfo;
+use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::mob::detector::target_relation;
+use crate::game::domain::object::component::mob::projection;
+use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
@@ -36,7 +44,7 @@ impl PrefabInitializer for ElectricSpearmanPrefabInitializer {
             stats.float_value(ParameterKey::Radius),
             false,
         ));
-        game_object.add_component(AttackMob::new(
+        let mob = AttackMob::new(
             game_object,
             stats.int_value(ParameterKey::Hp),
             stats.float_value(ParameterKey::Speed),
@@ -44,7 +52,60 @@ impl PrefabInitializer for ElectricSpearmanPrefabInitializer {
             stats.int_value(ParameterKey::Damage),
             stats.float_value(ParameterKey::AttackInterval),
             stats.float_value(ParameterKey::AttackRange),
-        ));
+        );
+        let damage = stats.int_value(ParameterKey::Damage);
+        let chain_damage = stats.int_value_or_default(ParameterKey::SubDamage, 32);
+        let chain_radius = context.get_parameters().get_value_or_default(
+            GameObjectKey::ElectricSpearman,
+            ParameterKey::ChainRadius,
+            2.0,
+        ) as f32;
+        let strike = AttackMob::attack_behavior(game_object, damage);
+        let owner = game_object.downgrade();
+        mob.as_behavior_mob()
+            .set_behavior(Some(Rc::new(move |target| {
+                let Some(owner) = owner.upgrade() else {
+                    return false;
+                };
+                let context = owner.get_game_context();
+                let origin = target.get_position();
+                let next = context
+                    .overlap_sphere_all_of(target, chain_radius)
+                    .into_iter()
+                    .filter(|candidate| {
+                        !Rc::ptr_eq(target, candidate)
+                            && TargetMask::of(candidate) == TargetMask::Ground.bit()
+                            && origin.distance(candidate.get_position()) <= f64::from(chain_radius)
+                            && target_relation::can_attack(&owner, candidate)
+                            && candidate.get_component::<dyn Damageable>().is_some()
+                    })
+                    .min_by(|a, b| {
+                        origin
+                            .distance(a.get_position())
+                            .total_cmp(&origin.distance(b.get_position()))
+                            .then_with(|| a.get_id().cmp(&b.get_id()))
+                    });
+                if !strike(target) {
+                    return false;
+                }
+                if let Some(next) = next {
+                    projection::create_projection_between_positions(
+                        &context,
+                        origin.plus_xyz(0.0, 0.5, 0.0),
+                        next.get_position().plus_xyz(0.0, 0.5, 0.0),
+                        "ElectricSpearmanChain",
+                        0.15,
+                    );
+                    if let Some(receiver) = next.get_component::<dyn Damageable>() {
+                        receiver.on_damaged(
+                            AttackInfo::with_elements(chain_damage, owner.element_total())
+                                .with_attacker(&owner),
+                        );
+                    }
+                }
+                true
+            })));
+        game_object.add_component(mob);
         game_object.set_element(ElementType::Lightning);
         game_object.add_component(CommonEffectReceiver::new(game_object));
     }
@@ -56,8 +117,7 @@ mod tests {
     use crate::game::domain::magic::magic_registry::MagicRegistry;
     use crate::game::domain::object::component::component::Component;
     use crate::game::domain::object::component::mob::mob::Mob;
-    use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
-    use crate::game::domain::object::component::test_support::TestMob;
+    use crate::game::domain::object::component::test_support::{FixedPhysics, TestMob};
     use crate::game::domain::object::game_object::GameObject;
     use crate::game::domain::object::prefab::implement::misc::test_support::context_with;
     use crate::game::domain::object::vector3::Vector3;
@@ -72,7 +132,9 @@ mod tests {
         let mut source = MapParameterSource::new();
         for (key, value) in [
             ("hp", 306.0),
-            ("damage", 77.0),
+            ("damage", 63.0),
+            ("sub_damage", 32.0),
+            ("chain_radius", 2.0),
             ("speed", 1.82),
             ("attack_interval", 1.0 / 1.10),
             ("attack_range", 0.5),
@@ -132,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_air_targets_and_repeats_single_target_stabs_at_the_configured_rate() {
+    fn rejects_air_targets_and_chains_to_one_nearby_enemy_each_attack() {
         let context = context();
         let object = spawn(&context);
         let attack = object.get_component::<AttackMob>().unwrap();
@@ -140,17 +202,26 @@ mod tests {
         let (flying, flying_hp) = target(&context, 3.0);
         assert!(!behavior.is_valid_target(Some(&flying)));
         let (ground, ground_hp) = target(&context, 0.0);
-        let (_, bystander_hp) = target(&context, 0.0);
+        let (bystander, bystander_hp) = target(&context, 0.0);
+        let (farther, farther_hp) = target(&context, 0.0);
+        farther.set_position(Vector3::new(6.5, 0.0, 5.0));
+        let physics = Rc::new(FixedPhysics::default());
+        physics
+            .objects
+            .borrow_mut()
+            .extend([ground.clone(), bystander, farther, flying.clone()]);
+        context.set_physics(physics);
         assert!(behavior.is_valid_target(Some(&ground)));
         behavior.take_target(ground);
         behavior.set_attack();
         for _ in 0..200 {
             Component::update(attack.as_ref());
         }
-        let hits = (10_000 - ground_hp.get_hp()) / 77;
+        let hits = (10_000 - ground_hp.get_hp()) / 63;
         assert!((10..=11).contains(&hits), "10 seconds produced {hits} hits");
-        assert_eq!((10_000 - ground_hp.get_hp()) % 77, 0);
+        assert_eq!((10_000 - ground_hp.get_hp()) % 63, 0);
         assert_eq!(flying_hp.get_hp(), 10_000);
-        assert_eq!(bystander_hp.get_hp(), 10_000);
+        assert_eq!(bystander_hp.get_hp(), 10_000 - hits * 32);
+        assert_eq!(farther_hp.get_hp(), 10_000);
     }
 }
