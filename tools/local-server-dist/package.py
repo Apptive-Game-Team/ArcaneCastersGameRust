@@ -24,7 +24,7 @@ import sys
 import tomllib
 import zipfile
 
-PLATFORMS = ("windows-x64", "macos-x64", "macos-arm64", "linux-x64")
+PLATFORMS = ("windows-x64", "macos-arm64", "linux-x64")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Fixed entry times, so the same binary always gives the same zip.
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
