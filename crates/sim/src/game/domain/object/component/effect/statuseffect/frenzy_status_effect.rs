@@ -50,7 +50,7 @@ impl FrenzyStatusEffect {
         if !game_object.has_component::<dyn Mob>() {
             return false;
         }
-        // PlayerHealthComponent, Cannon, ManaWellMob, PVEBossMob, Totem and Turret
+        // PlayerHealthComponent, Cannon, ManaWellMob, PVEBossMob, HealingTotem and Turret
         !game_object.has_component::<dyn PlayerHealth>()
             && !game_object.has_component::<dyn FrenzyImmune>()
     }

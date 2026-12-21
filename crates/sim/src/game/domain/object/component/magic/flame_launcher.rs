@@ -35,6 +35,9 @@ pub struct FlameLauncher {
 }
 
 impl FlameLauncher {
+    const MUZZLE_FORWARD: f32 = 0.45;
+    pub const MUZZLE_HEIGHT: f32 = 2.9;
+
     pub fn new(game_object: &GameObject, attack_interval: f32, attack_range: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
@@ -51,7 +54,11 @@ impl FlameLauncher {
             return;
         };
 
-        let origin = game_object.get_position();
+        let origin = game_object
+            .get_position()
+            .plus(forward.multiply(Self::MUZZLE_FORWARD))
+            .plus_xyz(0.0, Self::MUZZLE_HEIGHT, 0.0);
+        let flight_range = (self.attack_range - Self::MUZZLE_FORWARD).max(0.0);
         let flame = GameObject::new(
             game_object.get_master(),
             PrefabType::DragonFlame,
@@ -61,12 +68,8 @@ impl FlameLauncher {
         flame
             .get_component::<dyn ShotTarget>()
             .expect("NullPointerException: the DragonFlame prefab has no Shot")
-            .set_target(origin.plus(forward.multiply(self.attack_range)));
-        flame.add_component(DistanceSelfDestroyer::new(
-            &flame,
-            origin,
-            self.attack_range,
-        ));
+            .set_target(origin.plus(forward.multiply(flight_range)));
+        flame.add_component(DistanceSelfDestroyer::new(&flame, origin, flight_range));
         game_object.set_status(Status::Attack);
     }
 }
@@ -115,7 +118,7 @@ impl Component for FlameLauncher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::domain::object::component::magic::shot::Shot;
+    use crate::game::domain::object::component::magic::shot::{Shot, ShotConfig};
     use crate::game::domain::object::component::mob_status_hooks::DirectionalShot;
     use crate::game::domain::object::game_object::GameObjectRef;
     use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -142,8 +145,11 @@ mod tests {
         fn initialize(&self, game_object: &GameObjectRef) {
             game_object.add_component_immediately(Shot::new(
                 game_object,
-                FLAME_DAMAGE,
-                FLAME_SPEED,
+                ShotConfig {
+                    damage: FLAME_DAMAGE,
+                    speed: FLAME_SPEED,
+                    range: 18.0,
+                },
             ));
         }
     }
@@ -187,7 +193,7 @@ mod tests {
         let flame = &created[0];
         assert_eq!(flame.get_type(), PrefabType::DragonFlame);
         assert_eq!(flame.get_master(), Master::LeftPlayer);
-        assert_eq!(flame.get_position(), Vector3::new(4.0, 0.0, 5.0));
+        assert_eq!(flame.get_position(), Vector3::new(4.45, 2.9, 5.0));
         let shot = flame.get_component::<dyn DirectionalShot>().unwrap();
         assert_eq!(shot.get_direction(), Some(Vector3::RIGHT));
     }
@@ -205,10 +211,10 @@ mod tests {
         let flame = flames(&context).remove(0);
         let self_destroyers = flame.get_components_to_add_of::<DistanceSelfDestroyer>();
         assert_eq!(self_destroyers.len(), 1);
-        flame.set_position(Vector3::new(4.0 + ATTACK_RANGE - 0.01, 0.0, 5.0));
+        flame.set_position(Vector3::new(4.0 + ATTACK_RANGE - 0.01, 2.9, 5.0));
         self_destroyers[0].update();
         assert!(!flame.is_destroyed());
-        flame.set_position(Vector3::new(4.0 + ATTACK_RANGE, 0.0, 5.0));
+        flame.set_position(Vector3::new(4.0 + ATTACK_RANGE + 0.001, 2.9, 5.0));
         self_destroyers[0].update();
         assert!(flame.is_destroyed());
     }
@@ -223,6 +229,7 @@ mod tests {
 
         let created = flames(&context);
         assert_eq!(created.len(), 1);
+        assert_eq!(created[0].get_position(), Vector3::new(13.55, 2.9, 5.0));
         let shot = created[0].get_component::<dyn DirectionalShot>().unwrap();
         assert_eq!(shot.get_direction(), Some(Vector3::LEFT));
     }

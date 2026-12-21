@@ -22,6 +22,7 @@ use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
+use crate::game::domain::object::component::gauge_component::GaugeComponent;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob::statemachine::state_machine_mob::State;
@@ -29,6 +30,7 @@ use crate::game::domain::object::component::physic::forced_movement;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
+use crate::game::dto::frame::{gauge_category::GaugeCategory, gauge_dto::GaugeDto};
 use crate::game::dto::{Effect, Status};
 use crate::game::util::combat_range;
 
@@ -65,6 +67,31 @@ pub trait AsEvilEntMob: AsBehaviorMob {
     fn as_evil_ent_mob(&self) -> &EvilEntMob;
 }
 
+struct PullChargeGauge {
+    base: ComponentBase,
+    charges: Cell<i32>,
+    recharge_fraction: Cell<f32>,
+}
+
+impl Component for PullChargeGauge {
+    fn base(&self) -> &ComponentBase {
+        &self.base
+    }
+
+    crate::component_interfaces!(GaugeComponent);
+}
+
+impl GaugeComponent for PullChargeGauge {
+    fn get_gauge(&self) -> GaugeDto {
+        GaugeDto {
+            category: GaugeCategory::PullCharges,
+            value: (self.charges.get() as f32 + self.recharge_fraction.get())
+                .min(MAX_PULL_CHARGES as f32),
+            max_value: MAX_PULL_CHARGES as f32,
+        }
+    }
+}
+
 pub struct EvilEntMob {
     parent: BehaviorMob,
     this: Weak<dyn AsEvilEntMob>,
@@ -75,7 +102,7 @@ pub struct EvilEntMob {
     sub_attack_interval: f32,
     pull_mass_limit: f32,
 
-    pull_charges: Cell<i32>,
+    pull_charges: Rc<PullChargeGauge>,
     pull_recharge_timer: Cell<f32>,
 }
 
@@ -150,6 +177,12 @@ impl EvilEntMob {
                 .is_some_and(|owner| owner.as_evil_ent_mob().punch(victim))
         });
         parent.set_behavior(Some(punch));
+        let pull_charges = Rc::new(PullChargeGauge {
+            base: ComponentBase::new(game_object),
+            charges: Cell::new(0),
+            recharge_fraction: Cell::new(0.0),
+        });
+        game_object.add_component(pull_charges.clone());
         Self {
             parent,
             this: this_ent,
@@ -159,7 +192,7 @@ impl EvilEntMob {
             sub_attack_range,
             sub_attack_interval,
             pull_mass_limit,
-            pull_charges: Cell::new(0),
+            pull_charges,
             pull_recharge_timer: Cell::new(0.0),
         }
     }
@@ -167,11 +200,16 @@ impl EvilEntMob {
     // ---- accessors (the Java tests reach these fields by reflection) ----
 
     pub fn get_pull_charges(&self) -> i32 {
-        self.pull_charges.get()
+        self.pull_charges.charges.get()
     }
 
     pub fn set_pull_charges(&self, charges: i32) {
-        self.pull_charges.set(charges);
+        if self.pull_charges.charges.replace(charges) != charges {
+            if charges == MAX_PULL_CHARGES {
+                self.pull_charges.recharge_fraction.set(0.0);
+            }
+            self.game_object().apply_update();
+        }
     }
 
     pub fn get_pull_recharge_timer(&self) -> f32 {
@@ -239,11 +277,11 @@ impl EvilEntMob {
 
         self.recharge_pull_charges();
 
-        if self.is_in_grab_sequence() {
+        if self.parent.is_stunned() || self.is_in_grab_sequence() {
             return;
         }
 
-        if self.pull_charges.get() == 0 {
+        if self.get_pull_charges() == 0 {
             return;
         }
         let target = self.parent.get_target();
@@ -261,13 +299,13 @@ impl EvilEntMob {
             return;
         }
 
-        self.pull_charges.set(self.pull_charges.get() - 1);
+        self.set_pull_charges(self.get_pull_charges() - 1);
         self.parent
             .set_state(Rc::new(GrabState::new(self.this.clone(), target)));
     }
 
     fn recharge_pull_charges(&self) {
-        if self.pull_charges.get() == MAX_PULL_CHARGES {
+        if self.get_pull_charges() == MAX_PULL_CHARGES {
             self.pull_recharge_timer.set(0.0);
             return;
         }
@@ -275,14 +313,19 @@ impl EvilEntMob {
         self.pull_recharge_timer
             .set(self.pull_recharge_timer.get() + self.delta_time());
         while self.pull_recharge_timer.get() >= self.sub_attack_interval
-            && self.pull_charges.get() < MAX_PULL_CHARGES
+            && self.get_pull_charges() < MAX_PULL_CHARGES
         {
             self.pull_recharge_timer
                 .set(self.pull_recharge_timer.get() - self.sub_attack_interval);
-            self.pull_charges.set(self.pull_charges.get() + 1);
+            self.set_pull_charges(self.get_pull_charges() + 1);
         }
-        if self.pull_charges.get() == MAX_PULL_CHARGES {
+        if self.get_pull_charges() == MAX_PULL_CHARGES {
             self.pull_recharge_timer.set(0.0);
+        }
+
+        let fraction = (self.pull_recharge_timer.get() / self.sub_attack_interval).clamp(0.0, 1.0);
+        if self.pull_charges.recharge_fraction.replace(fraction) != fraction {
+            self.game_object().apply_update();
         }
     }
 
@@ -761,6 +804,17 @@ mod tests {
     }
 
     #[test]
+    fn stun_prevents_a_ready_grab_from_interrupting_it() {
+        let fixture = Fixture::new();
+        let victim = fixture.victim(5.0, 1);
+        let mob = fixture.evil_ent_targeting(&victim, SUB_ATTACK_INTERVAL);
+        mob.parent.set_stun(2.0);
+        mob.update();
+        assert!(mob.parent.is_stunned());
+        assert!(!mob.is_in_grab_sequence());
+    }
+
+    #[test]
     fn grab_arm_stuns_and_smoothly_moves_a_light_victim_to_the_ent_front_before_the_fire_fist() {
         let fixture = Fixture::new();
         let victim = fixture.victim(5.0, 1);
@@ -798,6 +852,17 @@ mod tests {
     }
 
     #[test]
+    fn charge_gauge_reports_fractional_recharge() {
+        let fixture = Fixture::new();
+        let victim = fixture.victim(5.0, 1);
+        let mob = fixture.evil_ent_targeting(&victim, 10.0);
+        mob.recharge_pull_charges();
+        let gauge = mob.pull_charges.get_gauge();
+        assert!(gauge.value > 0.0 && gauge.value < 1.0);
+        assert_eq!(gauge.max_value, 3.0);
+    }
+
+    #[test]
     fn pull_charges_recover_one_per_interval_and_cap_at_three() {
         let fixture = Fixture::new();
         let victim = fixture.victim(5.0, 1);
@@ -809,6 +874,10 @@ mod tests {
         }
 
         assert_eq!(mob.get_pull_charges(), 3);
+        let gauge = mob.pull_charges.get_gauge();
+        assert_eq!(gauge.category, GaugeCategory::PullCharges);
+        assert_eq!(gauge.value, 3.0);
+        assert_eq!(gauge.max_value, 3.0);
     }
 
     #[test]
@@ -820,6 +889,7 @@ mod tests {
 
         mob.update();
         assert_eq!(mob.get_pull_charges(), 2);
+        assert_eq!(mob.pull_charges.get_gauge().value, 2.0);
 
         mob.parent.set_idle();
         mob.update();

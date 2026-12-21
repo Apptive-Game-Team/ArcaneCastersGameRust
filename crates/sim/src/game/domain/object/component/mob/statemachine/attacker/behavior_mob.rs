@@ -61,6 +61,10 @@ pub trait AsBehaviorMob: Mob {
         self.as_behavior_mob().get_attack_range()
     }
 
+    fn try_attack_target(&self, target: &GameObjectRef) -> bool {
+        self.as_behavior_mob().try_attack_target(target)
+    }
+
     /// `isValidTarget(target)`, which a subclass may override. The default is
     /// [`BehaviorMob::super_is_valid_target`].
     fn is_valid_target(&self, target: Option<&GameObject>) -> bool {
@@ -341,6 +345,10 @@ impl BehaviorMob {
         self.state_machine.is_in_state::<S>()
     }
 
+    pub fn is_stunned(&self) -> bool {
+        self.is_in_state::<StunState>()
+    }
+
     pub fn speed_total(&self) -> f32 {
         self.mob_base().speed().borrow().total()
     }
@@ -483,6 +491,11 @@ impl BehaviorMob {
         self.attack_timer
             .set(self.attack_timer.get() + delta_time_of(self));
         let game_object = self.game_object();
+        // 감전 중에는 집결 명령이 기절 상태를 이동으로 덮어쓰지 않도록 한다.
+        if self.is_stunned() {
+            self.state_machine.update();
+            return;
+        }
         match self.observed_master.get() {
             None => self.observed_master.set(Some(game_object.get_master())),
             Some(observed) if observed != game_object.get_master() => {
@@ -911,7 +924,7 @@ impl State for AttackState {
             let Some(target) = mob.get_target() else {
                 return;
             };
-            if !mob.try_attack_target(&target) {
+            if !owner.try_attack_target(&target) {
                 mob.set_idle();
             }
         }

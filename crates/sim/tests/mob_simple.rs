@@ -15,8 +15,8 @@ use ac_sim::game::domain::object::component::mob::pve_scenario_components_impl::
     PveScenarioComponentsImpl, SpawnerFactory,
 };
 use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
+use ac_sim::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use ac_sim::game::domain::object::component::mob::simple::mana_well_mob::ManaWellMob;
-use ac_sim::game::domain::object::component::mob::simple::totem::Totem;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::pve_boss_mob::AsPveBossMob;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::vine_witch_mob::{
     VineFan, VineWitchMob,
@@ -43,23 +43,44 @@ fn object(
 }
 
 #[test]
-fn a_totem_applies_its_damage_to_allies_in_range_once_per_interval() {
+fn a_totem_heals_only_injured_allied_units() {
+    use ac_sim::game::domain::object::component::mob::simple::player_health_component::PlayerHealthComponent;
+    use ac_sim::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
     let context = GameContext::for_test();
     context.set_delta_time(1.0);
     let totem_object = object(
         &context,
         Master::LeftPlayer,
-        PrefabType::ZapMouse,
+        PrefabType::HealingTotem,
         Vector3::ZERO,
     );
-    let totem = Totem::new(&totem_object, 10, -3, 1.0, 5.0, 3);
+    use ac_sim::game::domain::parameter::GameObjectKey;
+    use ac_sim::game::domain::parameters::{MapParameterSource, Parameters};
+    let source = MapParameterSource::new()
+        .with("healing_totem", "hp", 10.0)
+        .with("healing_totem", "damage", -3.0)
+        .with("healing_totem", "attack_interval", 1.0)
+        .with("healing_totem", "effect_radius", 5.0);
+    let params = Parameters::new(std::sync::Arc::new(source));
+    HealingTotem::install(&totem_object, params.object(GameObjectKey::HealingTotem));
+    let totem = totem_object.get_component::<HealingTotem>().unwrap();
+    let player = object(
+        &context,
+        Master::LeftPlayer,
+        PrefabType::Player,
+        Vector3::ZERO,
+    );
+    let health = PlayerHealthComponent::new(&player, 100);
+    player.add_component_immediately(health.clone());
+    health.mob_base().set_hp(1);
+    totem.mob_base().set_hp(1);
     let ally = object(
         &context,
         Master::LeftPlayer,
         PrefabType::ZapMouse,
         Vector3::new(1.0, 0.0, 0.0),
     );
-    let ally_mob = DummyMob::new(&ally, 20);
+    let ally_mob = Slime::new(&ally, 20, 1.0, 1, 10, 1.0);
     ally.add_component_immediately(ally_mob.clone());
     let enemy = object(
         &context,
@@ -67,13 +88,15 @@ fn a_totem_applies_its_damage_to_allies_in_range_once_per_interval() {
         PrefabType::ZapMouse,
         Vector3::new(1.0, 0.0, 0.0),
     );
-    let enemy_mob = DummyMob::new(&enemy, 20);
+    let enemy_mob = Slime::new(&enemy, 20, 1.0, 1, 10, 1.0);
     enemy.add_component_immediately(enemy_mob.clone());
     ally_mob.apply_damage(AttackInfo::new(10, ElementType::None));
     enemy_mob.apply_damage(AttackInfo::new(10, ElementType::None));
 
     totem.update();
 
+    assert_eq!(health.get_hp(), 1);
+    assert_eq!(totem.get_hp(), 1);
     assert_eq!(ally_mob.get_hp(), 13);
     assert_eq!(enemy_mob.get_hp(), 10);
     assert_eq!(totem_object.get_status(), Status::Attack);

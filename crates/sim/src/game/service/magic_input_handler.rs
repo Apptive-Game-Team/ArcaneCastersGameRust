@@ -514,9 +514,15 @@ fn mana_cost(game_context: &GameContext, magic: &BoundMagic) -> i32 {
 }
 
 fn cast_range(game_context: &GameContext, magic: &BoundMagic) -> f64 {
-    game_context
-        .get_parameters()
-        .get_value(parameter_key(magic), "range")
+    use crate::game::domain::magic::implement::shoot::is_ranged_shot;
+    use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
+    let name = parameter_key(magic);
+    let parameters = game_context.get_parameters();
+    if is_ranged_shot(name) {
+        parameters.get_value_or_default(name, "range", DEFAULT_SHOT_RANGE)
+    } else {
+        parameters.get_value(name, "range")
+    }
 }
 
 // game_objects.name equals magics.name, so mana_cost and range are read under the magic's own

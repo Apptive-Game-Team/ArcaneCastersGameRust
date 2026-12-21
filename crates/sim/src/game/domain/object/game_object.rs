@@ -30,6 +30,7 @@ pub struct GameObject {
 
     prefab_type: PrefabType,
     status: Cell<Status>,
+    combat_until_frame: Cell<i32>,
 
     effects: RefCell<Vec<Effect>>,
     element: RefCell<Element>,
@@ -120,6 +121,7 @@ impl GameObject {
             master: Cell::new(master),
             prefab_type,
             status: Cell::new(Status::Initializing),
+            combat_until_frame: Cell::new(0),
             effects: RefCell::new(Vec::new()),
             element: RefCell::new(Element::new()),
             position: Cell::new(position),
@@ -156,6 +158,16 @@ impl GameObject {
 
     pub fn get_type(&self) -> PrefabType {
         self.prefab_type
+    }
+
+    pub(crate) fn enter_combat(&self) {
+        let context = self.get_game_context();
+        self.combat_until_frame
+            .set(context.get_frame_num() + context.get_tick_rate());
+    }
+
+    pub(crate) fn in_combat(&self) -> bool {
+        self.get_game_context().get_frame_num() < self.combat_until_frame.get()
     }
 
     pub fn get_status(&self) -> Status {
@@ -258,8 +270,16 @@ impl GameObject {
             .and_then(|collider| collider.as_circle().map(CircleCollider::get_radius))
     }
 
+    pub fn first_body_collider(&self) -> Option<ColliderRef> {
+        self.colliders
+            .borrow()
+            .iter()
+            .find(|collider| !collider.is_trigger() && collider.horizontal_radius().is_some())
+            .cloned()
+    }
+
     pub fn add_collider(&self, collider: ColliderRef) {
-        let radius = collider.as_circle().map(CircleCollider::get_radius);
+        let radius = collider.horizontal_radius();
         self.colliders.borrow_mut().push(collider);
         if let Some(radius) = radius {
             self.gizmos.borrow_mut().push(Gizmo::circle(
@@ -414,6 +434,9 @@ impl GameObject {
         }
         if previous == status && !Self::is_repeatable_status(status) {
             return;
+        }
+        if status == Status::Attack {
+            self.enter_combat();
         }
         self.status.set(status);
         self.publish_status_change(previous, status);

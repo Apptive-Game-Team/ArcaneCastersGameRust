@@ -1,13 +1,13 @@
 //! Port of `J/game/domain/object/component/magic/ChainShot.java`.
 //!
-//! Java's `ChainShot` shadows `Shot.direction`, `damage` and `speed` with fields of its own, so
+//! Java's `ChainShot` shadows `Shot.direction` and `damage` with fields of its own, so
 //! the inherited `getDirection()` stays null for the whole life of a chain shot. The port keeps
 //! that: [`DirectionalShot::get_direction`] answers `None`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::debug::gizmo_category::GizmoCategory;
@@ -22,7 +22,6 @@ use crate::game::dto::Status;
 pub struct ChainShot {
     shot: Shot,
     damage: Cell<i32>,
-    speed: f32,
     chain_radius: f32,
     min_damage: i32,
     direction: Cell<Option<Vector3>>,
@@ -39,15 +38,13 @@ impl ChainShot {
 
     pub fn new(
         game_object: &GameObject,
-        damage: i32,
-        speed: f32,
+        config: ShotConfig,
         chain_radius: f32,
         min_damage: i32,
     ) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, speed),
-            damage: Cell::new(damage),
-            speed,
+            shot: Shot::build(game_object, config),
+            damage: Cell::new(config.damage),
             chain_radius,
             min_damage,
             direction: Cell::new(None),
@@ -131,6 +128,8 @@ impl Collidable for ChainShot {
             return;
         };
         game_object.set_position(other.get_position());
+        // 첫 타격 뒤에는 카드 사거리 대신 전이 반경으로 다음 대상을 추적한다.
+        self.shot.flight.start_chain(self.chain_radius);
         ShotTarget::set_target(self, next.get_position());
     }
 }
@@ -163,15 +162,7 @@ impl Component for ChainShot {
         let Some(direction) = self.direction.get() else {
             return;
         };
-        if direction == Vector3::ZERO {
-            return;
-        }
-        let game_object = self.game_object();
-        game_object.set_position(
-            game_object
-                .get_position()
-                .plus(direction.multiply(self.speed * delta_time)),
-        );
+        self.shot.advance(direction);
     }
 
     component_interfaces!(Collidable, DirectionalShot, ShotTarget);
@@ -210,7 +201,16 @@ mod tests {
             PrefabType::ChainLightning,
             Vector3::ZERO,
         );
-        let chain = ChainShot::new(&shot_object, 10, 5.0, 3.0, 2);
+        let chain = ChainShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 10,
+                speed: 5.0,
+                range: 1.0,
+            },
+            3.0,
+            2,
+        );
         let (first, first_hits) = target_at(&context, Vector3::new(1.0, 0.0, 0.0));
         let (second, second_hits) = target_at(&context, Vector3::new(2.0, 0.0, 0.0));
         let physics = Rc::new(FixedPhysics::default());
@@ -220,6 +220,10 @@ mod tests {
             .extend([first.clone(), second.clone()]);
         context.set_physics(physics);
 
+        context.set_delta_time(1.0);
+        chain.set_target(first.get_position());
+        chain.update();
+        assert_eq!(shot_object.get_position(), first.get_position());
         chain.on_collision_with_enemy(&first);
         assert_eq!(first_hits.hits.borrow()[0].0.damage, 10);
         assert_eq!(shot_object.get_position(), first.get_position());
@@ -233,6 +237,8 @@ mod tests {
             chain.update();
         }
         chain.update();
+        assert!(shot_object.get_position().x > first.get_position().x);
+        assert!(!shot_object.is_destroyed());
         chain.on_collision_with_enemy(&second);
         assert_eq!(second_hits.hits.borrow()[0].0.damage, 5);
     }
@@ -246,7 +252,16 @@ mod tests {
             PrefabType::ChainLightning,
             Vector3::ZERO,
         );
-        let chain = ChainShot::new(&shot_object, 10, 5.0, 3.0, 2);
+        let chain = ChainShot::new(
+            &shot_object,
+            ShotConfig {
+                damage: 10,
+                speed: 5.0,
+                range: 18.0,
+            },
+            3.0,
+            2,
+        );
         let (first, _) = target_at(&context, Vector3::new(1.0, 0.0, 0.0));
         let physics = Rc::new(FixedPhysics::default());
         physics.objects.borrow_mut().push(first.clone());

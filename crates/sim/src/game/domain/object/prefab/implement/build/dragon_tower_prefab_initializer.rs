@@ -4,7 +4,7 @@ use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
-use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+use crate::game::domain::object::component::physic::cylinder_collider::CylinderCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
@@ -28,9 +28,10 @@ impl PrefabInitializer for DragonTowerPrefabInitializer {
             game_object,
             p.int_value(ParameterKey::Mass),
         ));
-        game_object.add_collider(CircleCollider::new(
+        game_object.add_collider(CylinderCollider::new(
             game_object,
             p.float_value(ParameterKey::Radius),
+            3.0,
             false,
         ));
         game_object.add_component(DummyMob::new(game_object, p.int_value(ParameterKey::Hp)));

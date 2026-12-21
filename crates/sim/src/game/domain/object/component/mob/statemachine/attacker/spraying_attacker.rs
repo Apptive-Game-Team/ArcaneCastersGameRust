@@ -113,6 +113,7 @@ fn spray(
     if mobs.is_empty() {
         return false;
     }
+    sprayer.enter_combat();
     for collided_mob in &mobs {
         collided_mob.on_damaged(attack_info.clone());
     }

@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::shot::ShotFlight;
 use crate::component_interfaces;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::mob::mob::Mob;
@@ -12,7 +13,7 @@ use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::{Master, Status};
 
 /// Marker for the mob classes a `MindControlShot` never takes over: `PlayerHealthComponent`,
-/// `Cannon`, `ManaWellMob`, `Totem` and `Turret`. It is not `FrenzyImmune`: that list also holds
+/// `Cannon`, `ManaWellMob`, `HealingTotem` and `Turret`. It is not `FrenzyImmune`: that list also holds
 /// `PVEBossMob`, which a mind control shot does take over in Java. The mob track lists this trait
 /// in `component_interfaces!` of those five classes.
 pub trait MindControlImmune {}
@@ -20,14 +21,16 @@ pub trait MindControlImmune {}
 pub struct MindControlShot {
     base: ComponentBase,
     speed: f32,
+    flight: ShotFlight,
     direction: Cell<Option<Vector3>>,
 }
 
 impl MindControlShot {
-    pub fn new(game_object: &GameObject, speed: f32) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, speed: f32, range: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
             speed,
+            flight: ShotFlight::new(range),
             direction: Cell::new(None),
         })
     }
@@ -87,11 +90,8 @@ impl Component for MindControlShot {
             return;
         };
         let game_object = self.game_object();
-        game_object.set_position(
-            game_object
-                .get_position()
-                .plus(direction.multiply(self.speed * self.game_context().get_delta_time())),
-        );
+        let distance = self.speed * self.game_context().get_delta_time();
+        self.flight.advance(&game_object, direction, distance);
     }
 
     component_interfaces!(Collidable);
@@ -129,6 +129,23 @@ mod tests {
     }
 
     #[test]
+    fn stops_at_range_even_on_long_frames_and_expires_after_collision_check() {
+        let context = context();
+        context.set_delta_time(0.75);
+        let start = Vector3::new(14.0, 0.0, 2.0);
+        let object = detached(&context, Master::RightPlayer, PrefabType::WillOWisp, start);
+        let shot = MindControlShot::new(&object, 5.0, 6.0);
+        shot.set_target(Vector3::new(2.0, 0.0, 2.0));
+        shot.update();
+        assert_eq!(object.get_position().x, 10.25);
+        shot.update();
+        assert_eq!(object.get_position().x, 8.0);
+        assert!(!object.is_destroyed());
+        shot.update();
+        assert!(object.is_destroyed());
+    }
+
+    #[test]
     fn flips_an_enemy_summon_to_the_caster_s_opponent_side_and_vanishes() {
         let context = context();
         let shot_object = detached(
@@ -137,7 +154,7 @@ mod tests {
             PrefabType::WillOWisp,
             Vector3::ZERO,
         );
-        let shot = MindControlShot::new(&shot_object, 3.0);
+        let shot = MindControlShot::new(&shot_object, 3.0, 6.0);
         let target = enemy(&context);
         target.set_status(Status::Attack);
 
@@ -157,7 +174,7 @@ mod tests {
             PrefabType::WillOWisp,
             Vector3::ZERO,
         );
-        let shot = MindControlShot::new(&shot_object, 3.0);
+        let shot = MindControlShot::new(&shot_object, 3.0, 6.0);
 
         let immune = enemy(&context);
         immune.add_component_immediately(Rc::new(Immune {

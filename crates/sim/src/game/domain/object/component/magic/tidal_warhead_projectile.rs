@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use super::shot::{ShotConfig, ShotFlight};
 use super::{can_attack, java_round};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
@@ -18,6 +19,7 @@ use crate::game::dto::Status;
 
 pub struct TidalWarheadProjectile {
     base: ComponentBase,
+    flight: ShotFlight,
     base_damage: i32,
     speed: f32,
     explosion_radius: f32,
@@ -30,16 +32,12 @@ pub struct TidalWarheadProjectile {
 impl TidalWarheadProjectile {
     const GROUND_DAMAGE_MULTIPLIER: f32 = 0.5;
 
-    pub fn new(
-        game_object: &GameObject,
-        base_damage: i32,
-        speed: f32,
-        explosion_radius: f32,
-    ) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: ShotConfig, explosion_radius: f32) -> Rc<Self> {
         Rc::new(Self {
             base: ComponentBase::new(game_object),
-            base_damage,
-            speed,
+            flight: ShotFlight::new(config.range),
+            base_damage: config.damage,
+            speed: config.speed,
             explosion_radius,
             target: RefCell::new(None),
             last_target_position: Cell::new(None),
@@ -133,12 +131,21 @@ impl Component for TidalWarheadProjectile {
         let game_object = self.game_object();
         let position = game_object.get_position();
         let to_target = last_target_position.subtract(position);
-        let travel_distance = self.speed * self.game_context().get_delta_time();
+        let distance = self.speed * self.game_context().get_delta_time();
+        if position == last_target_position {
+            self.explode();
+            return;
+        }
+        let Some(travel_distance) = self.flight.limit_step(&game_object, to_target, distance)
+        else {
+            return;
+        };
         if position.distance(last_target_position) <= travel_distance as f64 {
             game_object.set_position(last_target_position);
             self.explode();
             return;
         }
+        self.flight.consume(travel_distance);
         game_object.set_position(position.plus(to_target.normalize().multiply(travel_distance)));
     }
 
@@ -201,7 +208,15 @@ mod tests {
             .borrow_mut()
             .extend([missile.clone(), enemy.clone(), ally.clone()]);
         context.set_physics(physics);
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, false);
         let before = context
             .get_game_session_data()
@@ -221,6 +236,44 @@ mod tests {
             created.last().unwrap().get_type(),
             PrefabType::TidalWarheadExplosion
         );
+    }
+
+    #[test]
+    fn pursuing_a_moving_target_cannot_extend_ground_warhead_range() {
+        let ctx = context();
+        ctx.set_delta_time(1.0);
+        let missile = GameObject::new_detached(
+            Master::LeftPlayer,
+            PrefabType::GroundTidalWarhead,
+            Vector3::ZERO,
+            &ctx,
+        );
+        let enemy = GameObject::new_detached(
+            Master::RightPlayer,
+            PrefabType::MiniRock,
+            Vector3::new(3.0, 0.0, 0.0),
+            &ctx,
+        );
+        missile.set_status(Status::Idle);
+        enemy.set_status(Status::Idle);
+        assert!(enemy.is_active());
+        let shot = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 2.0,
+                range: 3.0,
+            },
+            1.0,
+        );
+        shot.set_target(&enemy, false);
+        shot.update();
+        enemy.set_position(Vector3::new(2.0, 0.0, 3.0));
+        shot.update();
+        assert_eq!(missile.get_position(), Vector3::new(2.0, 0.0, 1.0));
+        shot.update();
+        assert!(missile.is_destroyed());
+        assert!(!shot.exploded.get());
     }
 
     #[test]
@@ -245,7 +298,15 @@ mod tests {
             .borrow_mut()
             .extend([missile.clone(), enemy.clone()]);
         context.set_physics(physics);
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, true);
 
         projectile.on_collision_with_enemy(&enemy);
@@ -269,7 +330,15 @@ mod tests {
             PrefabType::MiniRock,
             Vector3::new(3.0, 0.0, 0.0),
         );
-        let projectile = TidalWarheadProjectile::new(&missile, 100, 8.0, 3.0);
+        let projectile = TidalWarheadProjectile::new(
+            &missile,
+            ShotConfig {
+                damage: 100,
+                speed: 8.0,
+                range: 18.0,
+            },
+            3.0,
+        );
         projectile.set_target(&enemy, true);
 
         projectile.update();

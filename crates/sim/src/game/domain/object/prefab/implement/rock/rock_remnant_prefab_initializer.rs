@@ -2,7 +2,6 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
-use crate::game::domain::object::component::physic::static_obstacle::StaticObstacle;
 use crate::game::domain::object::component::timed_self_destroyer::TimedSelfDestroyer;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -10,7 +9,7 @@ use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::parameter::game_object_key::GameObjectKey;
 use crate::game::domain::parameter::parameter_key::ParameterKey;
 
-const TIME_TO_LIVE_SECONDS: f32 = 20.0;
+pub(super) const TIME_TO_LIVE_SECONDS: f32 = 60.0;
 
 #[derive(Debug, Default)]
 pub struct RockRemnantPrefabInitializer;
@@ -27,9 +26,8 @@ impl PrefabInitializer for RockRemnantPrefabInitializer {
         game_object.add_collider(CircleCollider::new(
             game_object,
             remnant_parameters.float_value(ParameterKey::Radius),
-            false,
+            true,
         ));
-        game_object.add_component_immediately(StaticObstacle::new(game_object));
         game_object
             .add_component_immediately(TimedSelfDestroyer::new(game_object, TIME_TO_LIVE_SECONDS));
         game_object.set_element(ElementType::Rock);
@@ -76,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn blocks_path_with_immovable_solid_collider() {
+    fn allows_spell_queries_without_blocking_units() {
         let (_context, remnant) = initialized_remnant();
 
         let collider = remnant.get_first_circle_collider().expect("collider");
@@ -84,10 +82,10 @@ mod tests {
             collider.as_circle().expect("circle").get_radius(),
             REMNANT_RADIUS
         );
-        assert!(!collider.is_trigger());
+        assert!(collider.is_trigger());
         assert_eq!(collider.get_inv_mass(), 0.0);
         assert!(!has_any::<RigidBody>(&remnant));
-        assert!(has_any::<dyn Collidable>(&remnant));
+        assert!(!has_any::<dyn Collidable>(&remnant));
     }
 
     #[test]
@@ -100,14 +98,14 @@ mod tests {
     }
 
     #[test]
-    fn expires_after_twenty_seconds() {
+    fn expires_after_one_minute() {
         let (_context, remnant) = initialized_remnant();
 
         let self_destroyer = remnant
             .get_component::<TimedSelfDestroyer>()
             .expect("self destroyer");
         let gauge = self_destroyer.get_gauge();
-        assert_eq!(gauge.max_value, 20.0);
+        assert_eq!(gauge.max_value, 60.0);
         assert_eq!(gauge.category, GaugeCategory::Ttl);
     }
 

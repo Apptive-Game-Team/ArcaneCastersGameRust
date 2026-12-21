@@ -14,6 +14,7 @@ use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::status_effect_key::StatusEffectKey;
 use crate::game::domain::object::component::effect::statuseffect::base_status_effect::BaseStatusEffect;
 use crate::game::domain::object::component::effect::statuseffect::panic_status_effect::PanicStatusEffect;
+use crate::game::domain::object::component::effect::statuseffect::stun_status_effect::StunStatusEffect;
 use crate::game::domain::object::component::mob::detector::detector::{
     DETECTING_INTERVAL, Detector,
 };
@@ -31,7 +32,6 @@ use crate::game::domain::object::component::mob::statemachine::state_machine_mob
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
-use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::{Effect, Status};
 use crate::game::util::combat_range;
@@ -206,20 +206,15 @@ impl StormStagMob {
 
     /// `update()`.
     pub fn update(&self) {
+        if self.game_object().has_component::<StunStatusEffect>() {
+            self.mob_base().update();
+            return;
+        }
         if self.panic_cooldown_remaining.get() > 0.0 {
             self.panic_cooldown_remaining
                 .set((self.panic_cooldown_remaining.get() - self.delta_time()).max(0.0));
         }
         self.state_machine.update();
-    }
-
-    fn handle_wall_collision(&self) {
-        self.panic_cooldown_remaining.set(PANIC_COOLDOWN);
-        if self.is_valid_target(self.get_target().as_deref()) {
-            self.set_state(self.charge_state());
-        } else {
-            self.set_state(self.target_search_state());
-        }
     }
 
     fn is_valid_target(&self, candidate: Option<&GameObject>) -> bool {
@@ -470,35 +465,49 @@ impl State for ChargeState {
             mob.set_state(mob.target_search_state());
             return;
         }
-        let waypoint = {
-            let mut path = self.path.borrow_mut();
-            // 경유점을 일찍 넘기면 장애물 모서리를 가로지른다. 마지막 지점은 충돌할 때까지 남긴다.
-            while path.len() > 1 && current_position.distance(path[0]) <= WAYPOINT_REACH_EPSILON {
-                path.remove(0);
-            }
-            path[0]
-        };
         self.current_speed.set(
             mob.speed_total()
                 .min(self.current_speed.get() + mob.acceleration * delta_time),
         );
-        let offset = waypoint.subtract(current_position);
-        // 한 프레임에 경유점을 지나쳐 앞뒤로 왕복하지 않도록 제한한다.
-        let step_speed = if delta_time > 0.0 {
-            self.current_speed
-                .get()
-                .min(current_position.distance(waypoint) as f32 / delta_time)
-        } else {
-            0.0
-        };
-        rigid_body.add_velocity(offset.normalize().multiply(step_speed));
+        follow_path(
+            &self.path,
+            current_position,
+            &rigid_body,
+            self.current_speed.get(),
+            delta_time,
+        );
+    }
+}
+
+fn follow_path(
+    path: &RefCell<Vec<Vector3>>,
+    position: Vector3,
+    body: &RigidBody,
+    speed: f32,
+    delta: f32,
+) {
+    if delta <= 0.0 {
+        return;
+    }
+    let mut path = path.borrow_mut();
+    // 경유점을 일찍 넘기면 장애물 모서리를 가로지른다.
+    while path.len() > 1 && position.distance(path[0]) <= WAYPOINT_REACH_EPSILON {
+        path.remove(0);
+    }
+    let waypoint = path.first().copied();
+    drop(path);
+    if let Some(waypoint) = waypoint {
+        let offset = waypoint.subtract(position);
+        let step_speed = speed.min(position.distance(waypoint) as f32 / delta);
+        body.add_velocity(offset.normalize().multiply(step_speed));
     }
 }
 
 pub struct PanicState {
     owner: Weak<StormStagMob>,
     threat: GameObjectRef,
-    flee_direction: Cell<Vector3>,
+    path: RefCell<Vec<Vector3>>,
+    path_timer: Cell<f32>,
     timer: Cell<f32>,
 }
 
@@ -507,7 +516,8 @@ impl PanicState {
         Self {
             owner,
             threat,
-            flee_direction: Cell::new(Vector3::ZERO),
+            path: RefCell::new(Vec::new()),
+            path_timer: Cell::new(DETECTING_INTERVAL as f32),
             timer: Cell::new(0.0),
         }
     }
@@ -521,16 +531,6 @@ impl State for PanicState {
         mob.speed_tracker().reset();
         self.timer.set(0.0);
         let game_object = mob.game_object();
-        let mut flee_direction = game_object
-            .get_position()
-            .subtract(self.threat.get_position())
-            .grounded()
-            .normalize();
-        if flee_direction.distance(Vector3::ZERO) == 0.0 {
-            let game_context = game_object.get_game_context();
-            flee_direction = Vector3::random_unit_vector(&mut **game_context.rng());
-        }
-        self.flee_direction.set(flee_direction);
         mob.add_panic_effect();
         game_object.set_status(Status::Hindered);
     }
@@ -545,14 +545,25 @@ impl State for PanicState {
         let Some(mob) = self.owner.upgrade() else {
             return;
         };
-        self.timer.set(self.timer.get() + mob.delta_time());
-        if let Some(rigid_body) = mob.get_rigid_body() {
-            rigid_body.add_velocity(
-                self.flee_direction
-                    .get()
-                    .multiply(mob.speed_total() * PANIC_SPEED_MULTIPLIER),
+        let delta = mob.delta_time();
+        let speed = mob.speed_total() * PANIC_SPEED_MULTIPLIER;
+        let object = mob.game_object();
+        let position = object.get_position().grounded();
+        self.path_timer.set(self.path_timer.get() + delta);
+        if self.path_timer.get() >= DETECTING_INTERVAL as f32 {
+            let route = FlowFieldNavigation::of(&object.get_game_context()).escape_path(
+                position,
+                self.threat.get_position().grounded(),
+                speed * (mob.panic_duration - self.timer.get()),
+                combat_range::radius_of(&object),
             );
+            *self.path.borrow_mut() = route;
+            self.path_timer.set(0.0);
         }
+        if let Some(body) = mob.get_rigid_body() {
+            follow_path(&self.path, position, &body, speed, delta);
+        }
+        self.timer.set(self.timer.get() + delta);
         if self.timer.get() < mob.panic_duration {
             return;
         }
@@ -565,16 +576,9 @@ impl State for PanicState {
 // ---- the component impls ----
 
 impl Collidable for StormStagMob {
-    fn on_collision(&self, other_object: &GameObjectRef) {
-        if other_object.get_type() == PrefabType::Wall
-            && self.state_machine.is_in_state::<PanicState>()
-        {
-            self.handle_wall_collision();
-        }
-    }
-
     fn on_collision_with_enemy(&self, other_object: &GameObjectRef) {
-        if !self.state_machine.is_in_state::<ChargeState>()
+        if self.game_object().has_component::<StunStatusEffect>()
+            || !self.state_machine.is_in_state::<ChargeState>()
             || !self.is_valid_target(Some(other_object))
             || other_object.get_component::<dyn Damageable>().is_none()
         {
@@ -634,6 +638,7 @@ mod tests {
     use crate::game::domain::object::component::test_support::{
         RecordingDamageable, TestMob, context, detached,
     };
+    use crate::game::domain::object::prefab::prefab_type::PrefabType;
     use crate::game::dto::Master;
     use crate::game::service::game_context::GameContext;
 
@@ -738,6 +743,55 @@ mod tests {
     }
 
     #[test]
+    fn shock_pauses_charge_and_blocks_contact_damage_until_expiry() {
+        let fixture = set_up();
+        let target = begin_charge(&fixture, Vector3::new(5.0, 0.0, 0.0));
+        fixture.stag.add_component(StunStatusEffect::new(
+            &fixture.stag,
+            0.1,
+            StatusEffectKey::ShockReceive,
+            Effect::Shock,
+        ));
+        fixture.stag.flush_components();
+        for _ in 0..2 {
+            fixture.stag.update();
+            fixture.mob.on_collision_with_enemy(&target);
+            fixture
+                .stag
+                .get_component::<RigidBody>()
+                .unwrap()
+                .apply_velocity();
+            fixture.stag.flush_components();
+        }
+        assert_eq!(fixture.stag.get_position(), Vector3::ZERO);
+        assert_eq!(damage_taken(&target), 0);
+        advance_charge(&fixture);
+        assert!(fixture.stag.get_position().x > 0.0);
+        fixture.mob.on_collision_with_enemy(&target);
+        assert!(damage_taken(&target) > 0);
+    }
+
+    #[test]
+    fn escape_avoids_a_blocked_corridor_and_stays_inside_the_arena() {
+        let fixture = set_up();
+        let start = Vector3::new(11.5, 0.0, 5.5);
+        let threat = Vector3::new(12.5, 0.0, 5.5);
+        fixture.stag.set_position(start);
+        let rock = obstacle(&fixture);
+        rock.set_position(Vector3::new(9.5, 0.0, 5.5));
+        let target = target(&fixture, TargetCategory::Unit, threat);
+        fixture.mob.set_state(fixture.mob.panic_state(target));
+        for _ in 0..20 {
+            advance_charge(&fixture);
+            let position = fixture.stag.get_position();
+            assert!(position.distance(rock.get_position()) > 1.5);
+            assert!((0.0..=18.0).contains(&position.x));
+            assert!((0.0..=10.0).contains(&position.z));
+        }
+        assert!(fixture.stag.get_position().distance(threat) > 4.0);
+    }
+
+    #[test]
     fn enters_panic_immediately_after_charge_impact() {
         let fixture = set_up();
         let target = target(&fixture, TargetCategory::Unit, Vector3::ZERO);
@@ -785,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn resumes_charge_when_panic_flee_hits_wall() {
+    fn wall_contact_cannot_end_panic_early() {
         let fixture = set_up();
         let target = target(&fixture, TargetCategory::Unit, Vector3::new(5.0, 0.0, 0.0));
         let wall = detached(
@@ -800,9 +854,19 @@ mod tests {
 
         Collidable::on_collision(fixture.mob.as_ref(), &wall);
 
-        assert!(fixture.mob.state_machine().is_in_state::<ChargeState>());
+        assert!(fixture.mob.state_machine().is_in_state::<PanicState>());
+        for _ in 0..19 {
+            fixture.mob.update();
+            assert!(fixture.mob.state_machine().is_in_state::<PanicState>());
+        }
+        fixture.mob.update();
+        assert!(
+            fixture
+                .mob
+                .state_machine()
+                .is_in_state::<TargetSearchState>()
+        );
         assert_eq!(fixture.mob.get_panic_cooldown_remaining(), 10.0);
-        assert_eq!(fixture.stag.get_status(), Status::Move);
     }
 
     #[test]

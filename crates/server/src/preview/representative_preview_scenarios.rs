@@ -28,6 +28,18 @@ pub(super) fn mob(object: &GameObjectRef) -> Rc<dyn Mob> {
         .unwrap_or_else(|| panic!("{:?} has no Mob", object.get_type()))
 }
 
+/// A passive fixture normally has zero base speed and cannot receive unit-only heals.
+/// Give it unit stats without attaching AI that would walk out of the demonstration.
+pub(super) fn injured_ally(c: &PreviewCapture, x: f32) -> GameObjectRef {
+    let ally = c.target(Master::LeftPlayer, x, 0.0, 5.0);
+    let unit = mob(&ally);
+    unit.get_speed()
+        .replace(ac_sim::game::domain::stat::Stat::new(1.0));
+    unit.override_max_hp(400);
+    unit.mob_base().set_hp(100);
+    ally
+}
+
 pub(super) fn v(x: f32, y: f32, z: f32) -> Vector3 {
     Vector3::new(x, y, z)
 }
@@ -140,14 +152,13 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
         }
         if self.selected("healing_totem") {
             let c = self.capture();
-            let ally = c.target(Master::LeftPlayer, 6.0, 0.0, 5.0);
-            mob(&ally).on_damaged(AttackInfo::new(500, ElementType::None));
+            injured_ally(&c, 5.0);
             c.record(
                 &mut clips,
                 "healing_totem",
                 "heal",
-                "부상당한 아군 회복",
-                "Heal an injured ally",
+                "토템을 업은 아군 회복",
+                "Heal the totem carrier",
                 4.0,
                 |tick| {
                     if tick == 12 {
@@ -160,7 +171,7 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
             if self.selected("fire_shot") {
                 let c = self.capture();
                 let target = c.target(Master::RightPlayer, 8.0, 0.0, 5.0);
-                c.target(Master::RightPlayer, 8.0, 0.0, 5.7);
+
                 if wet {
                     target
                         .get_component::<CommonEffectReceiver>()
@@ -194,7 +205,7 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
             let c = self.capture();
             c.target(Master::RightPlayer, 6.0, 0.0, 5.0);
             c.target(Master::RightPlayer, 6.8, 0.0, 5.0);
-            c.target(Master::RightPlayer, 10.0, 0.0, 5.0);
+            c.target(Master::RightPlayer, 9.0, 0.0, 5.0);
             c.record(
                 &mut clips,
                 "lightning_explosion",
@@ -211,7 +222,9 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
         }
         if self.selected("sand_storm") {
             let c = self.capture();
-            c.target(Master::RightPlayer, 6.5, 0.0, 5.0);
+            c.target(Master::RightPlayer, 4.8, 0.0, 4.5);
+            c.target(Master::RightPlayer, 6.0, 0.0, 5.8);
+            c.target(Master::RightPlayer, 7.2, 0.0, 4.5);
             c.record(
                 &mut clips,
                 "sand_storm",
@@ -398,7 +411,7 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
                 let c = self.capture();
                 c.target(Master::RightPlayer, 6.5, 0.0, 5.0);
                 c.target(Master::RightPlayer, 7.0, 0.0, 5.0);
-                c.target(Master::RightPlayer, 10.0, 0.0, 5.0);
+                c.target(Master::RightPlayer, 9.0, 0.0, 5.0);
                 let magic = c.bean(name);
                 c.record(
                     clips,
@@ -472,6 +485,11 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
             };
             if self.selected(name) {
                 let c = self.capture();
+                let z = if prefab_type == PrefabType::ThunderBird {
+                    3.5
+                } else {
+                    5.0
+                };
                 c.target(
                     Master::RightPlayer,
                     if prefab_type == PrefabType::WaterSlime {
@@ -480,7 +498,7 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
                         6.5
                     },
                     0.0,
-                    5.0,
+                    z,
                 );
                 let magic = c.bean(name);
                 c.record(
@@ -492,8 +510,8 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
                     6.0,
                     |tick| {
                         if tick == 12 {
-                            c.cast(&*magic, v(4.0, 0.0, 5.0));
-                            c.stage_swarm(prefab_type, 4.0);
+                            c.cast(&*magic, v(4.0, 0.0, z));
+                            c.stage_swarm(prefab_type, 4.0, z);
                         }
                     },
                 );
@@ -502,7 +520,7 @@ impl<'a, 'b> RepresentativePreviewScenarios<'a, 'b> {
         if self.selected("thunder_bird_swarm") {
             let c = self.capture();
             c.cast(&*c.bean("thunder_bird_swarm"), v(5.0, 0.0, 5.0));
-            c.stage_swarm(PrefabType::ThunderBird, 5.0);
+            c.stage_swarm(PrefabType::ThunderBird, 5.0, 3.5);
             let dying = c.pending(PrefabType::ThunderBird);
             c.record(
                 clips,

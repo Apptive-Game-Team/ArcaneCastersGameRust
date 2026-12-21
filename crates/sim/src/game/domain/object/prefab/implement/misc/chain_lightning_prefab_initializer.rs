@@ -3,6 +3,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::effect_provider::EffectProvider;
 use crate::game::domain::object::component::magic::chain_shot::ChainShot;
+use crate::game::domain::object::component::magic::shot::ShotConfig;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -33,8 +34,11 @@ impl PrefabInitializer for ChainLightningPrefabInitializer {
         game_object.add_component_immediately(EffectProvider::new(game_object, Effect::Shock));
         game_object.add_component_immediately(ChainShot::new(
             game_object,
-            p.int_value(ParameterKey::Damage),
-            p.int_value(ParameterKey::Speed) as f32,
+            ShotConfig {
+                damage: p.int_value(ParameterKey::Damage),
+                speed: p.int_value(ParameterKey::Speed) as f32,
+                range: p.shot_range(),
+            },
             p.float_value(ParameterKey::AttackRange),
             p.int_value(ParameterKey::MinDamage),
         ));

@@ -23,8 +23,8 @@ use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher
 use crate::game::domain::object::component::magic::shock_trap_detector::ShockTrapDetector;
 use crate::game::domain::object::component::mob::mob::Mob;
 use crate::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
+use crate::game::domain::object::component::mob::simple::healing_totem::HealingTotem;
 use crate::game::domain::object::component::mob::simple::titan_remnant_mob::TitanRemnantMob;
-use crate::game::domain::object::component::mob::simple::totem::Totem;
 use crate::game::domain::object::component::mob::simple::tower::Tower;
 use crate::game::domain::object::component::physic::collider::Collider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -109,7 +109,11 @@ mod dragon_tower {
         let tower = &built.game_object;
 
         assert!(tower.get_element().has(ElementType::Fire));
-        assert_eq!(circle_radius(tower), (0.8, false));
+        let body = tower.first_body_collider().expect("body collider");
+        let cylinder = body.as_cylinder().expect("cylinder");
+        assert_eq!(cylinder.get_radius(), 0.8);
+        assert_eq!(cylinder.get_height(), 3.0);
+        assert!(!body.is_trigger());
         let mob = component::<DummyMob>(tower).expect("a DummyMob");
         assert_eq!(mob.get_hp(), 120);
         assert_eq!(mob.get_max_hp(), 120);
@@ -343,35 +347,254 @@ mod totem_effect_radius {
     use super::*;
     use crate::game::domain::object::prefab::implement::build::life_tree_prefab_initializer::LifeTreePrefabInitializer;
 
+    use crate::game::domain::object::component::mob::statemachine::attacker::slime::Slime;
+
     #[test]
-    fn life_tree_heals_within_effect_radius() {
+    fn heals_the_lowest_health_fraction_once_per_second_until_empty() {
+        let built = tree();
+        built.context.set_delta_time(1.0);
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        let (_, other) = ally(&built, Vector3::ZERO);
+        let (target, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_max_hp(1000);
+        unit.mob_base().set_hp(20);
+        for (hp, charge_left) in [
+            (120, 130.0),
+            (220, 80.0),
+            (320, 30.0),
+            (400, 0.0),
+            (450, 0.0),
+        ] {
+            totem.update();
+            assert_eq!(unit.get_hp(), hp);
+            assert_eq!(other.get_hp(), 10);
+            assert_eq!(charge(&built), charge_left);
+            assert_heal_effect(&built, "LifeTreeHeal", &target);
+        }
+    }
+
+    fn assert_heal_effect(built: &Initialized, kind: &str, target: &GameObject) {
+        use crate::game::dto::frame::projectile::{
+            projectile_dto::ProjectileDto, projectile_target::ProjectileTarget,
+        };
+        let events = built.context.drain_events::<ProjectileDto>();
+        assert_eq!(events.len(), 1);
+        let heal = &events[0];
+        assert_eq!(heal.r#type, kind);
+        assert_eq!(heal.duration, 1.0);
+        assert!(
+            matches!(&heal.start, ProjectileTarget::Reference(r) if r.id == built.game_object.get_id())
+        );
+        assert!(matches!(&heal.end, ProjectileTarget::Reference(r) if r.id == target.get_id()));
+    }
+
+    #[test]
+    fn healing_totem_saves_charge_until_carried_and_only_heals_its_carrier() {
+        use crate::game::domain::object::component::test_support::FixedPhysics;
+        use crate::game::domain::object::prefab::implement::misc::healing_totem_prefab_initializer::HealingTotemPrefabInitializer;
+        let built = build(
+            &HealingTotemPrefabInitializer,
+            Vector3::ZERO,
+            &[
+                ("healing_totem", "mass", 1.0),
+                ("healing_totem", "hp", 100.0),
+                ("healing_totem", "damage", -100.0),
+                ("healing_totem", "radius", 0.5),
+                ("healing_totem", "effect_radius", 1.5),
+                ("healing_totem", "attack_interval", 1.0),
+                ("healing_totem", "duration", 60.0),
+                ("healing_totem", "battery_capacity", 800.0),
+                ("healing_totem", "battery_initial_percent", 25.0),
+                ("healing_totem", "battery_charge_per_second", 40.0),
+            ],
+        );
+        let physics = Rc::new(FixedPhysics::default());
+        built.context.set_physics(physics.clone());
+        built.context.set_delta_time(1.0);
+        let (carrier, unit) = ally(&built, Vector3::ZERO);
+        let (other, wounded) = ally(&built, Vector3::ZERO);
+        wounded.mob_base().set_hp(1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 240.0);
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 95);
+        let second = built.context.get_tick_rate();
+        built.context.set_frame_num(second);
+        physics.objects.replace(vec![carrier.clone(), other]);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(wounded.get_hp(), 1);
+        assert_eq!(charge(&built), 270.0);
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 95);
+        assert_heal_effect(&built, "HealingTotemHeal", &carrier);
+        assert_eq!(
+            crate::game::util::snapshot_mapper::to_dto(&built.game_object).carrier_id,
+            Some(carrier.get_id())
+        );
+        assert_eq!(
+            crate::game::dto::updated_object_dto::UpdatedObjectDto::from_game_object(
+                &built.game_object
+            )
+            .carrier_id,
+            Some(carrier.get_id())
+        );
+        built.game_object.update();
+        assert_eq!(charge(&built), 310.0);
+        assert_eq!(wounded.get_hp(), 1);
+        carrier.set_status(crate::game::dto::Status::Attack);
+        built.context.set_frame_num(2 * second - 1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 310.0);
+        unit.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(unit.get_hp(), 15);
+        built.context.set_frame_num(2 * second);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 305.0);
+        built.context.set_frame_num(3 * second - 1);
+        built.game_object.update();
+        assert_eq!(charge(&built), 345.0);
+        carrier.destroy();
+        totem.apply_damage(AttackInfo::new(5, ElementType::None));
+        assert_eq!(totem.get_hp(), 90);
+        built.game_object.update();
+        assert_eq!(wounded.get_hp(), 20);
+    }
+
+    #[test]
+    fn charge_rate_is_independent_of_heal_interval() {
         let built = build(
             &LifeTreePrefabInitializer,
             Vector3::ZERO,
             &[
                 ("life_tree", "mass", 1.0),
                 ("life_tree", "hp", 100.0),
-                ("life_tree", "damage", -3.0),
+                ("life_tree", "damage", -100.0),
+                ("life_tree", "radius", 0.5),
+                ("life_tree", "effect_radius", 1.5),
+                ("life_tree", "duration", 60.0),
+                ("life_tree", "attack_interval", 0.5),
+                ("life_tree", "battery_capacity", 600.0),
+                ("life_tree", "battery_initial_percent", 0.0),
+                ("life_tree", "battery_charge_per_second", 4.0),
+            ],
+        );
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        built.context.set_delta_time(2.5);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 18);
+        assert_eq!(charge(&built), 0.0);
+    }
+
+    fn tree() -> Initialized {
+        build(
+            &LifeTreePrefabInitializer,
+            Vector3::ZERO,
+            &[
+                ("life_tree", "mass", 1.0),
+                ("life_tree", "hp", 100.0),
+                ("life_tree", "damage", -100.0),
                 ("life_tree", "radius", 0.5),
                 ("life_tree", "range", 6.0),
                 ("life_tree", "effect_radius", 1.5),
                 ("life_tree", "attack_interval", 1.0),
-                ("life_tree", "duration", 30.0),
+                ("life_tree", "duration", 60.0),
             ],
+        )
+    }
+
+    fn charge(built: &Initialized) -> f32 {
+        let gauges = crate::game::util::gauge_extractor::extract_gauge_dto(&built.game_object);
+        assert!(gauges.iter().any(|g| g.category == GaugeCategory::Hp));
+        assert!(gauges.iter().any(|g| g.category == GaugeCategory::Ttl));
+        let battery = gauges
+            .iter()
+            .find(|g| g.category == GaugeCategory::Battery)
+            .unwrap();
+        assert_eq!(
+            battery.max_value,
+            if built
+                .game_object
+                .has_component::<crate::game::domain::object::component::item::Item>()
+            {
+                800.0
+            } else {
+                600.0
+            }
         );
+        battery.value
+    }
+
+    #[test]
+    fn battery_stores_unused_healing_and_charges_only_for_missing_hp() {
+        let built = tree();
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        assert_eq!(charge(&built), 180.0);
+        built.context.set_delta_time(0.5);
+        totem.update();
+        assert_eq!(charge(&built), 180.0);
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_hp(19);
+        totem.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 229.0);
+        built.context.set_delta_time(10.0);
+        totem.update();
+        assert_eq!(charge(&built), 600.0);
+    }
+
+    #[test]
+    fn life_tree_starts_cooldown_only_after_restoring_hp() {
+        let built = tree();
+        let tree = components_of::<HealingTotem>(&built.game_object)[0].clone();
+        let tick = |dt| {
+            built.context.set_delta_time(dt);
+            tree.update();
+        };
+        tick(2.0);
+        let (target, unit) = ally(&built, Vector3::ZERO);
+        unit.mob_base().set_hp(20);
+        tick(0.2);
+        unit.mob_base().set_hp(19);
+        tick(0.1);
+        assert_eq!(unit.get_hp(), 20);
+        assert_heal_effect(&built, "LifeTreeHeal", &target);
+        unit.mob_base().set_hp(10);
+        tick(0.99);
+        assert_eq!(unit.get_hp(), 10);
+        tick(0.01);
+        assert_eq!(unit.get_hp(), 20);
+        assert_heal_effect(&built, "LifeTreeHeal", &target);
+    }
+
+    #[test]
+    fn life_tree_can_heal_on_its_first_frame() {
+        let built = tree();
+        let (_, unit) = ally(&built, Vector3::ZERO);
+        built.context.set_delta_time(0.02);
+        built.game_object.update();
+        assert_eq!(unit.get_hp(), 20);
+        assert_eq!(charge(&built), 170.0);
+    }
+
+    #[test]
+    fn life_tree_heals_within_effect_radius() {
+        let built = tree();
         built.context.set_delta_time(1.0);
         let near = ally(&built, Vector3::new(1.0, 0.0, 0.0));
         let far = ally(&built, Vector3::new(3.0, 0.0, 0.0));
-        let totem = components_of::<Totem>(&built.game_object)[0].clone();
+        let totem = components_of::<HealingTotem>(&built.game_object)[0].clone();
 
         totem.update();
 
-        assert_eq!(near.1.get_hp(), 13);
+        assert_eq!(near.1.get_hp(), 20);
         assert_eq!(far.1.get_hp(), 10);
     }
 
     /// An injured ally of the totem's master: hp 10 of 20.
-    fn ally(built: &Initialized, position: Vector3) -> (GameObjectRefHolder, Rc<DummyMob>) {
+    fn ally(built: &Initialized, position: Vector3) -> (GameObjectRefHolder, Rc<Slime>) {
         let object = GameObject::new_detached(
             Master::LeftPlayer,
             PrefabType::ZapMouse,
@@ -383,7 +606,7 @@ mod totem_effect_radius {
             .context
             .get_game_session_data()
             .push_game_object(object.clone());
-        let mob = DummyMob::new(&object, 20);
+        let mob = Slime::new(&object, 20, 1.0, 1, 10, 1.0);
         object.add_component_immediately(mob.clone());
         mob.apply_damage(AttackInfo::new(10, ElementType::None));
         (object, mob)

@@ -135,7 +135,8 @@ impl Component for CloudDragonMob {
         );
         let mob = self.as_behavior_mob();
         let target = mob.get_target();
-        if self.chain_lightning_timer.get() < self.chain_lightning_cooldown
+        if mob.is_stunned()
+            || self.chain_lightning_timer.get() < self.chain_lightning_cooldown
             || !mob.is_valid_target(target.as_deref())
         {
             return;
@@ -216,6 +217,11 @@ mod tests {
         assert_eq!(shots.borrow().len(), 1);
 
         context.set_delta_time(0.1);
+        mob.update();
+        assert_eq!(shots.borrow().len(), 2);
+
+        mob.as_behavior_mob().set_stun(20.0);
+        context.set_delta_time(15.0);
         mob.update();
         assert_eq!(shots.borrow().len(), 2);
     }

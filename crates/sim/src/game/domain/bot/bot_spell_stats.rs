@@ -36,8 +36,15 @@ impl BotSpellStats {
 
     /// Maximum distance from the caster the target position may be.
     pub fn cast_range(&self, magic: &dyn BotMagic) -> f64 {
+        use crate::game::domain::magic::implement::shoot::is_ranged_shot;
+        use crate::game::domain::parameter::DEFAULT_SHOT_RANGE;
+        let default = if is_ranged_shot(key(magic)) {
+            DEFAULT_SHOT_RANGE
+        } else {
+            0.0
+        };
         self.parameters
-            .get_value_or_default(key(magic), "range", 0.0)
+            .get_value_or_default(key(magic), "range", default)
     }
 
     /// Radius around the target position that the spell is expected to cover.

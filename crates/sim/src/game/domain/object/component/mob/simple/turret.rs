@@ -15,10 +15,12 @@ use crate::game::domain::object::component::interval_attacker::IntervalAttacker;
 use crate::game::domain::object::component::magic::mind_control_shot::MindControlImmune;
 use crate::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
 use crate::game::domain::object::component::mob::detector::detector::Detector;
+use crate::game::domain::object::component::mob::detector::target_category::TargetCategory;
 use crate::game::domain::object::component::mob::mob::{Mob, MobBase};
 use crate::game::domain::object::component::mob::projection;
 use crate::game::domain::object::component::mob_status_hooks::{FrenzyImmune, SpeedHolder};
 use crate::game::domain::object::game_object::GameObject;
+use crate::game::domain::object::prefab::prefab_type::PrefabType;
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::domain::pve::pve_health_mob::PveHealthMob;
 use crate::game::dto::Status;
@@ -86,6 +88,11 @@ impl Turret {
     /// The `Behavior` lambda.
     fn behave(&self) -> bool {
         let game_object = self.game_object();
+        let is_rock_turret = game_object.get_type() == PrefabType::RockTurret;
+        if is_rock_turret && game_object.get_position().y > 0.0 {
+            return false;
+        }
+
         // Java: detector is null until start() and throws a NullPointerException.
         let detector = self
             .detector
@@ -93,7 +100,8 @@ impl Turret {
             .clone()
             .expect("turret attacked before start");
         let Some(target) = detector.detect_with(&game_object, &|candidate| {
-            combat_range::contains(&game_object, candidate, self.attack_range as f64)
+            (!is_rock_turret || TargetCategory::of(candidate) != TargetCategory::Player)
+                && combat_range::contains(&game_object, candidate, self.attack_range as f64)
         }) else {
             return false;
         };

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::shot::{Shot, ShotTarget};
+use super::shot::{Shot, ShotConfig, ShotTarget};
 use crate::component_interfaces;
 use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
@@ -15,6 +15,13 @@ use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::Status;
 
+pub struct BoulderStrikeConfig {
+    pub shot: ShotConfig,
+    pub collision_damage: i32,
+    pub knockback_speed: f32,
+    pub knockback_duration: f32,
+}
+
 pub struct BoulderStrikeShot {
     shot: Shot,
     collision_damage: i32,
@@ -24,19 +31,12 @@ pub struct BoulderStrikeShot {
 }
 
 impl BoulderStrikeShot {
-    pub fn new(
-        game_object: &GameObject,
-        damage: i32,
-        projectile_speed: f32,
-        collision_damage: i32,
-        knockback_speed: f32,
-        knockback_duration: f32,
-    ) -> Rc<Self> {
+    pub fn new(game_object: &GameObject, config: BoulderStrikeConfig) -> Rc<Self> {
         Rc::new(Self {
-            shot: Shot::build(game_object, damage, projectile_speed),
-            collision_damage,
-            knockback_speed,
-            knockback_duration,
+            shot: Shot::build(game_object, config.shot),
+            collision_damage: config.collision_damage,
+            knockback_speed: config.knockback_speed,
+            knockback_duration: config.knockback_duration,
             hit: Cell::new(false),
         })
     }

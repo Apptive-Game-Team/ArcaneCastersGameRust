@@ -29,6 +29,37 @@ impl PrefabInitializer for WillOWispPrefabInitializer {
         game_object.add_component_immediately(MindControlShot::new(
             game_object,
             p.float_value(ParameterKey::Speed),
+            p.shot_range(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::domain::object::component::component::Component;
+    use crate::game::domain::object::component::test_support::context_with_parameters;
+    use crate::game::domain::object::game_object::GameObject;
+    use crate::game::domain::object::vector3::Vector3;
+    use crate::game::dto::Master;
+
+    #[test]
+    fn uses_the_wisp_range_instead_of_the_default() {
+        let ctx = context_with_parameters(&[
+            ("will_o_wisp", "speed", 10.0),
+            ("will_o_wisp", "radius", 0.5),
+            ("will_o_wisp", "range", 6.0),
+        ]);
+        ctx.set_delta_time(1.0);
+        let object = GameObject::new(
+            Master::LeftPlayer,
+            PrefabType::WillOWisp,
+            Vector3::ZERO,
+            &ctx,
+        );
+        let shot = object.get_component::<MindControlShot>().unwrap();
+        shot.set_target(Vector3::RIGHT);
+        shot.update();
+        assert_eq!(object.get_position().x, 6.0);
     }
 }

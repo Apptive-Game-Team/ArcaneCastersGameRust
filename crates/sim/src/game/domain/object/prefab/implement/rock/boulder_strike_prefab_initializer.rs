@@ -1,7 +1,10 @@
 //! Port of `J/game/domain/object/prefab/implement/rock/BoulderStrikePrefabInitializer.java`.
 
 use crate::game::domain::magic::element_type::ElementType;
-use crate::game::domain::object::component::magic::boulder_strike_shot::BoulderStrikeShot;
+use crate::game::domain::object::component::magic::boulder_strike_shot::{
+    BoulderStrikeConfig, BoulderStrikeShot,
+};
+use crate::game::domain::object::component::magic::shot::ShotConfig;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -33,11 +36,16 @@ impl PrefabInitializer for BoulderStrikePrefabInitializer {
         game_object.set_element(ElementType::Wind);
         game_object.add_component(BoulderStrikeShot::new(
             game_object,
-            strike_parameters.int_value(ParameterKey::Damage),
-            strike_parameters.float_value(ParameterKey::Speed),
-            strike_parameters.int_value(ParameterKey::SubDamage),
-            strike_parameters.float_value(ParameterKey::PushForce),
-            KNOCKBACK_DURATION,
+            BoulderStrikeConfig {
+                shot: ShotConfig {
+                    damage: strike_parameters.int_value(ParameterKey::Damage),
+                    speed: strike_parameters.float_value(ParameterKey::Speed),
+                    range: strike_parameters.shot_range(),
+                },
+                collision_damage: strike_parameters.int_value(ParameterKey::SubDamage),
+                knockback_speed: strike_parameters.float_value(ParameterKey::PushForce),
+                knockback_duration: KNOCKBACK_DURATION,
+            },
         ));
     }
 }

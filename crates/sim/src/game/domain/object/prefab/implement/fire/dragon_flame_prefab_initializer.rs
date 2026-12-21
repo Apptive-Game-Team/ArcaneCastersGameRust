@@ -2,8 +2,10 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::effect_provider::EffectProvider;
-use crate::game::domain::object::component::magic::shot::Shot;
+use crate::game::domain::object::component::magic::flame_launcher::FlameLauncher;
+use crate::game::domain::object::component::magic::shot::{Shot, ShotConfig};
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
+use crate::game::domain::object::vector3::Vector3;
 use crate::game::dto::effect::Effect;
 
 use crate::game::domain::object::game_object::GameObjectRef;
@@ -28,17 +30,22 @@ impl PrefabInitializer for DragonFlamePrefabInitializer {
     fn initialize(&self, game_object: &GameObjectRef) {
         let context = game_object.get_game_context();
         let shoot_parameters = context.get_parameters().object(GameObjectKey::DragonFlame);
-        game_object.add_collider(CircleCollider::new(
+        // 불길은 입 높이에서 보이고 지상 공격 판정은 기존 높이를 따른다.
+        game_object.add_collider(CircleCollider::with_offset(
             game_object,
             shoot_parameters.float_value(ParameterKey::Radius),
             true,
+            Vector3::new(0.0, -FlameLauncher::MUZZLE_HEIGHT, 0.0),
         ));
         game_object.set_element(ElementType::Fire);
         game_object.add_component_immediately(EffectProvider::new(game_object, Effect::Burn));
         game_object.add_component_immediately(Shot::new(
             game_object,
-            shoot_parameters.int_value(ParameterKey::Damage),
-            shoot_parameters.float_value(ParameterKey::Speed),
+            ShotConfig {
+                damage: shoot_parameters.int_value(ParameterKey::Damage),
+                speed: shoot_parameters.float_value(ParameterKey::Speed),
+                range: shoot_parameters.shot_range(),
+            },
         ));
     }
 }
@@ -51,7 +58,6 @@ mod tests {
     use crate::game::domain::object::prefab::implement::fire::test_support::{
         context_with, detached,
     };
-    use crate::game::domain::object::vector3::Vector3;
     use crate::game::domain::parameters::MapParameterSource;
     use crate::game::dto::effect::Effect;
 

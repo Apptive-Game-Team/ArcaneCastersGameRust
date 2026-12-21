@@ -2,6 +2,7 @@
 
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::magic::rolling_rock::RollingRock;
+use crate::game::domain::object::component::magic::shot::ShotConfig;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::game_object::GameObjectRef;
 use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
@@ -25,8 +26,11 @@ impl PrefabInitializer for RockRollingPrefabInitializer {
         game_object.set_element(ElementType::Rock);
         game_object.add_component_immediately(RollingRock::new(
             game_object,
-            shoot_parameters.int_value(ParameterKey::Damage),
-            shoot_parameters.float_value(ParameterKey::Speed),
+            ShotConfig {
+                damage: shoot_parameters.int_value(ParameterKey::Damage),
+                speed: shoot_parameters.float_value(ParameterKey::Speed),
+                range: shoot_parameters.shot_range(),
+            },
             radius,
         ));
     }

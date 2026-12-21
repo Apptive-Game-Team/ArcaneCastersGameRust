@@ -2,11 +2,13 @@
 
 use std::rc::{Rc, Weak};
 
-use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob};
+use super::behavior_mob::{AsBehaviorMob, Behavior, BehaviorMob, DirectiveMoveState, MoveState};
 use super::melee_attack_mob::MeleeAttackMob;
 use crate::game::domain::attack_info::AttackInfo;
+use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damageable::Damageable;
 use crate::game::domain::object::component::effect::receiver::effect_receiver::EffectReceiver;
+use crate::game::domain::object::component::mob::mob::{self, Mob, MobBase};
 use crate::game::domain::object::game_object::{GameObject, GameObjectRef};
 use crate::game::dto::{Effect, Status};
 
@@ -91,7 +93,49 @@ impl AsBehaviorMob for RockGolemMob {
     }
 }
 
-crate::impl_behavior_mob_component!(RockGolemMob);
+impl Component for RockGolemMob {
+    fn base(&self) -> &ComponentBase {
+        self.mob_base().component_base()
+    }
+
+    fn start(&self) {
+        self.as_behavior_mob().start();
+    }
+
+    fn update(&self) {
+        self.as_behavior_mob().update();
+    }
+
+    fn on_destroy(&self) {
+        self.as_behavior_mob().on_destroy();
+    }
+
+    crate::behavior_mob_interfaces!();
+}
+
+impl Mob for RockGolemMob {
+    fn mob_base(&self) -> &MobBase {
+        self.as_behavior_mob().mob_base()
+    }
+
+    fn on_death(&self) {
+        self.as_behavior_mob().on_death();
+    }
+
+    fn apply_damage(&self, mut attack_info: AttackInfo) {
+        let behavior = self.as_behavior_mob();
+        if attack_info.damage > 0
+            && (behavior.is_in_state::<MoveState>() || behavior.is_in_state::<DirectiveMoveState>())
+        {
+            attack_info.damage = attack_info.damage / 2 + attack_info.damage % 2;
+        }
+        mob::apply_damage(self.mob_base(), attack_info);
+    }
+}
+
+crate::impl_mob_damageable!(RockGolemMob);
+crate::impl_mob_traits!(RockGolemMob);
+crate::impl_behavior_mob_traits!(RockGolemMob);
 
 #[cfg(test)]
 mod tests {
@@ -100,7 +144,6 @@ mod tests {
     use super::*;
     use crate::component_interfaces;
     use crate::game::domain::magic::element_type::ElementType;
-    use crate::game::domain::object::component::component::{Component, ComponentBase};
     use crate::game::domain::object::component::physic::collidable::Collidable;
     use crate::game::domain::object::component::test_support::{
         RecordingDamageable, context, detached,
@@ -132,6 +175,45 @@ mod tests {
         }
 
         component_interfaces!(Collidable, EffectReceiver);
+    }
+
+    #[test]
+    fn guard_halves_damage_only_while_moving_and_preserves_healing() {
+        let context = context();
+        let object = detached(
+            &context,
+            Master::LeftPlayer,
+            PrefabType::RockGolem,
+            Vector3::ZERO,
+        );
+        let enemy = detached(
+            &context,
+            Master::RightPlayer,
+            PrefabType::FireSlime,
+            Vector3::new(5.0, 0.0, 0.0),
+        );
+        enemy.set_status(Status::Idle);
+        enemy.add_collider(
+            crate::game::domain::object::component::physic::circle_collider::CircleCollider::new(
+                &enemy, 0.3, false,
+            ),
+        );
+        let mob = RockGolemMob::new(&object, 100, 1.0, 1, 7, 1.0);
+        mob.as_behavior_mob().take_target(enemy);
+        mob.as_behavior_mob().set_move();
+        assert!(mob.as_behavior_mob().is_in_state::<MoveState>());
+        mob.on_damaged(AttackInfo::new(20, ElementType::Rock));
+        assert_eq!(mob.get_hp(), 90);
+        mob.apply_damage(AttackInfo::new(5, ElementType::Fire));
+        assert_eq!(mob.get_hp(), 87);
+        mob.on_damaged(AttackInfo::new(-10, ElementType::Nature));
+        assert_eq!(mob.get_hp(), 97);
+        mob.as_behavior_mob().set_attack();
+        mob.on_damaged(AttackInfo::new(20, ElementType::Rock));
+        assert_eq!(mob.get_hp(), 77);
+        mob.as_behavior_mob().set_idle();
+        mob.on_damaged(AttackInfo::new(20, ElementType::Rock));
+        assert_eq!(mob.get_hp(), 57);
     }
 
     #[test]

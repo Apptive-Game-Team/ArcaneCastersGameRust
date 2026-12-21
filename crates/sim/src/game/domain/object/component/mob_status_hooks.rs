@@ -26,7 +26,7 @@ pub trait StunnableBehavior {
 pub trait PlayerHealth {}
 
 /// Marker for the mob classes a Frenzy never takes over: `Cannon`, `ManaWellMob`, `PVEBossMob`,
-/// `Totem` and `Turret` (and `PlayerHealthComponent`, which also lists [`PlayerHealth`]).
+/// `HealingTotem` and `Turret` (and `PlayerHealthComponent`, which also lists [`PlayerHealth`]).
 pub trait FrenzyImmune {}
 
 /// The part of `Shot` the knockback provider reads.

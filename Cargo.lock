@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ac-data"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "sqlx",
@@ -15,7 +15,7 @@ dependencies = [
 
 [[package]]
 name = "ac-game-server"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ac-data",
  "ac-protocol",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "ac-parity"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ac-game-server",
  "ac-sim",
@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "ac-protocol"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "ac-sim"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "ac-smoke"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ac-protocol",
  "anyhow",
