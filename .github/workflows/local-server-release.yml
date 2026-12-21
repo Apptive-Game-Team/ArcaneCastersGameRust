@@ -97,8 +97,14 @@ jobs:
           echo "AR_$key=llvm-ar" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_${key^^}_LINKER=$cc" >> "$GITHUB_ENV"
 
+      # 로컬 모드는 관리 서버를 시작하지 않는다. macOS의 libproc 바인딩 생성은 Apple SDK가 필요하다.
       - name: Build ac-game
-        run: cargo ${{ matrix.platform == 'macos-arm64' && 'zigbuild' || 'build' }} --release --locked -p ac-game-server --bin ac-game --target ${{ matrix.target }}
+        run: |
+          args=(build)
+          if [[ "${{ matrix.platform }}" == macos-arm64 ]]; then
+            args=(zigbuild --no-default-features)
+          fi
+          cargo "${args[@]}" --release --locked -p ac-game-server --bin ac-game --target ${{ matrix.target }}
 
       - name: Pack the bundle
         shell: bash
