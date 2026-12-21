@@ -350,7 +350,10 @@ impl TutorialBattle {
     fn spawn(&self, prefab: PrefabType, count: i32, x: f32, z: f32, spacing: f32) {
         for i in 0..count {
             let height = if prefab == PrefabType::BubbleSpirit {
-                AERIAL_MOB_INIT_HEIGHT
+                self.context()
+                    .get_parameters()
+                    .object(ac_sim::game::domain::parameter::GameObjectKey::BubbleSpirit)
+                    .spawn_height_or(AERIAL_MOB_INIT_HEIGHT)
             } else {
                 0.0
             };

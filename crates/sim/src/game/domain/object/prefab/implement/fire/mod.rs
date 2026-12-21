@@ -59,13 +59,11 @@ mod tests {
         }
     }
 
-    // PrefabType::EmberSpirit resolves to fire_slime_prefab, so ember_spirit_prefab is registered
-    // but never looked up, as in Java; it builds a fire slime from the ember_spirit rows.
     #[test]
-    fn ember_spirit_prefab_is_a_fire_slime_built_from_the_ember_spirit_rows() {
+    fn ember_spirit_has_its_own_prefab() {
         let initializer = super::ember_spirit_prefab_initializer::ember_spirit_prefab_initializer();
 
-        assert_eq!(initializer.prefab_type(), PrefabType::FireSlime);
+        assert_eq!(initializer.prefab_type(), PrefabType::EmberSpirit);
     }
 }
 

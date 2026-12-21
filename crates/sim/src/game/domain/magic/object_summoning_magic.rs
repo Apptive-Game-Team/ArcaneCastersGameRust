@@ -31,7 +31,7 @@ pub trait ObjectSummoningMagic {
 
     /// Whether the bodies appear in the air. Flyers may be placed over anything, and cast
     /// placement does not check them for overlap.
-    fn summons_airborne(&self) -> bool {
+    fn summons_airborne(&self, _parameters: &Parameters) -> bool {
         false
     }
 }

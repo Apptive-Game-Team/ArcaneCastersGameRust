@@ -26,7 +26,10 @@ impl PrefabInitializer for BubbleSpiritPrefabInitializer {
         let p = context.get_parameters().object(GameObjectKey::BubbleSpirit);
         // Java reads the same row twice (`bubbleSpiritParameters`, `shootParameters`).
         game_object.add_component(RigidBody::new(game_object, p.int_value(ParameterKey::Mass)));
-        game_object.add_component(ZPhysics::with_hover(game_object, AERIAL_MOB_INIT_HEIGHT));
+        game_object.add_component(ZPhysics::with_hover(
+            game_object,
+            p.spawn_height_or(AERIAL_MOB_INIT_HEIGHT),
+        ));
         game_object.add_collider(CircleCollider::new(
             game_object,
             p.float_value(ParameterKey::Radius),

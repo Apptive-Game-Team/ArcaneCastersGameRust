@@ -34,7 +34,10 @@ impl Default for FireSlimePrefabInitializer {
 
 impl PrefabInitializer for FireSlimePrefabInitializer {
     fn prefab_type(&self) -> PrefabType {
-        PrefabType::FireSlime
+        match self.game_object_key {
+            GameObjectKey::EmberSpirit => PrefabType::EmberSpirit,
+            _ => PrefabType::FireSlime,
+        }
     }
 
     fn initialize(&self, game_object: &GameObjectRef) {
