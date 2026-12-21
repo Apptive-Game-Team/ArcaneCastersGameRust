@@ -18,9 +18,7 @@ impl TargetCategory {
     pub fn is_large_unit(target: &GameObject) -> bool {
         matches!(
             target.get_type(),
-            PrefabType::EvilEnt
-                | PrefabType::SeaSerpent
-                | PrefabType::WallGolem
+            PrefabType::WallGolem
                 | PrefabType::MagmaSpirit
                 | PrefabType::TreeGolem
                 | PrefabType::FireLordSpirit

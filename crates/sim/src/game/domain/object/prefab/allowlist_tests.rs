@@ -169,6 +169,7 @@ fn every_misc_prefab_type_has_its_initializer_registered_under_the_java_bean_nam
         PrefabType::EvilEnt,
         PrefabType::ThunderBird,
         PrefabType::TreeGolem,
+        PrefabType::SaplingGolem,
         PrefabType::VineSpirit,
     ] {
         let initializer = provider
