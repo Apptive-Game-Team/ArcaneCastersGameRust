@@ -61,6 +61,10 @@ pub trait AsBehaviorMob: Mob {
         self.as_behavior_mob().get_attack_range()
     }
 
+    fn try_attack_target(&self, target: &GameObjectRef) -> bool {
+        self.as_behavior_mob().try_attack_target(target)
+    }
+
     /// `isValidTarget(target)`, which a subclass may override. The default is
     /// [`BehaviorMob::super_is_valid_target`].
     fn is_valid_target(&self, target: Option<&GameObject>) -> bool {
@@ -920,7 +924,7 @@ impl State for AttackState {
             let Some(target) = mob.get_target() else {
                 return;
             };
-            if !mob.try_attack_target(&target) {
+            if !owner.try_attack_target(&target) {
                 mob.set_idle();
             }
         }
