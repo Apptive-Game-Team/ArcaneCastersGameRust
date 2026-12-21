@@ -153,7 +153,12 @@ mod tests {
     fn spawn(context: &GameContext) -> GameObjectRef {
         let registry = MagicRegistry::standard();
         let magic = registry.get_bean("electric_spearman").unwrap();
-        assert!(!magic.as_object_summoning().unwrap().summons_airborne());
+        assert!(
+            !magic
+                .as_object_summoning()
+                .unwrap()
+                .summons_airborne(context.get_parameters())
+        );
         magic.run(context, Master::LeftPlayer, Vector3::new(5.0, 3.0, 5.0));
         GameObjectAddRemoteSystem.update(context);
         let objects = context.get_game_objects();

@@ -26,11 +26,6 @@ impl PrefabInitializer for FireworkTowerPrefabInitializer {
         let p = context
             .get_parameters()
             .object(GameObjectKey::FireworkTower);
-        // firework_tower.attack_range is not read here: it exists only so the client indicator
-        // can draw the blast radius before it happens. The real explosion radius comes from
-        // firework_shell.radius, and the database migration is what keeps the two equal. If they
-        // ever drift apart the indicator will show a blast area that does not match the real
-        // explosion.
         game_object.add_component_immediately(RigidBody::new(
             game_object,
             p.int_value(ParameterKey::Mass),

@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Every prefab the server can spawn. The variant name is the wire name (`type` in the object
-/// DTOs); [`bean_name`](Self::bean_name) selects the prefab initializer, and two variants may share
-/// one (`EmberSpirit` uses `fire_slime_prefab`).
+/// DTOs); [`bean_name`](Self::bean_name) selects the prefab initializer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PrefabType {
     FireShot,
@@ -379,7 +378,7 @@ impl PrefabType {
             PrefabType::PveBrickGolem => "pve_brick_golem_prefab",
             PrefabType::PveCorruptedVineSpirit => "pve_corrupted_vine_spirit_prefab",
             PrefabType::PveCorruptedWindSpirit => "pve_corrupted_wind_spirit_prefab",
-            PrefabType::EmberSpirit => "fire_slime_prefab",
+            PrefabType::EmberSpirit => "ember_spirit_prefab",
             PrefabType::SeedSpirit => "seed_spirit_prefab",
             PrefabType::ZapMouse => "zap_mouse_prefab",
             PrefabType::StormStag => "storm_stag_prefab",
@@ -591,7 +590,10 @@ mod tests {
     #[test]
     fn has_every_java_entry() {
         assert_eq!(PrefabType::VALUES.len(), 138);
-        assert_eq!(PrefabType::EmberSpirit.get_bean_name(), "fire_slime_prefab");
+        assert_eq!(
+            PrefabType::EmberSpirit.get_bean_name(),
+            "ember_spirit_prefab"
+        );
         assert_eq!(PrefabType::value_of("Player"), Some(PrefabType::Player));
         assert_eq!(
             PrefabType::value_of("ElectricSpearman"),

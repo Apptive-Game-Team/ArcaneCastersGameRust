@@ -42,6 +42,19 @@ impl<'a> GameObjectParameters<'a> {
         self.double_value(parameter_key) as i64
     }
 
+    pub fn spawn_height_or(&self, fallback: f32) -> f32 {
+        let height = self.parameters.get_value_or_default(
+            self.game_object_key,
+            ParameterKey::SpawnHeight,
+            f64::from(fallback),
+        ) as f32;
+        if height.is_finite() && height >= 0.0 {
+            height
+        } else {
+            fallback
+        }
+    }
+
     pub fn shot_range(&self) -> f32 {
         self.parameters.get_value_or_default(
             self.game_object_key,

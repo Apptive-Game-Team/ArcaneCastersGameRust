@@ -34,11 +34,12 @@ impl Magic for RockBlastMagic {
             let remnant_master = remnant.get_master();
             remnant.destroy();
             match size {
-                RockRemnantSize::Small => GameObject::new(
+                RockRemnantSize::Small => GameObject::new_with_prefab_initializer(
                     master,
                     PrefabType::RockExplode,
                     explosion_position,
                     game_context,
+                    RockExplodePrefabInitializer::initialize_small_blast,
                 ),
                 RockRemnantSize::Medium => GameObject::new_with_prefab_initializer(
                     master,
@@ -88,7 +89,7 @@ mod tests {
                 source.load_fixture_sql(&sql).expect("fixture parses");
             }
             Err(_) => {
-                source.insert("rock_explode", "damage", 20.0);
+                source.insert("rock_blast", "damage", 20.0);
             }
         }
         source.insert("rock_explode", "radius", 1.5);
@@ -138,9 +139,10 @@ mod tests {
         };
         let context = context_with_parameters(&[
             ("rock_explode", "radius", 1.0),
-            ("rock_explode", "damage", 150.0),
+            ("rock_explode", "damage", 1.0),
+            ("rock_blast", "damage", 150.0),
             ("rock_explode", "medium_blast_radius", 1.5),
-            ("rock_explode", "medium_blast_damage", 350.0),
+            ("rock_blast", "medium_blast_damage", 350.0),
         ]);
         context.set_delta_time(0.5);
         for (medium, expected) in [(false, 150), (true, 350)] {
@@ -153,8 +155,7 @@ mod tests {
             if medium {
                 RockExplodePrefabInitializer::initialize_medium_blast(&object);
             } else {
-                use crate::game::domain::object::prefab::prefab_initializer::PrefabInitializer;
-                RockExplodePrefabInitializer::new().initialize(&object);
+                RockExplodePrefabInitializer::initialize_small_blast(&object);
             }
             let victim = detached(
                 &context,

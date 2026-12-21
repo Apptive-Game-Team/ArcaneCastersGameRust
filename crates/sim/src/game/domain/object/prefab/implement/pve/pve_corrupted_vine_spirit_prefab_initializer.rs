@@ -6,6 +6,7 @@
 use crate::game::domain::magic::element_type::ElementType;
 use crate::game::domain::object::component::effect::receiver::common_effect_receiver::CommonEffectReceiver;
 use crate::game::domain::object::component::mob::detector::target_mask::TargetMask;
+use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
 use crate::game::domain::object::component::mob::statemachine::attacker::melee_attack_mob::MeleeAttackMob;
 use crate::game::domain::object::component::physic::circle_collider::CircleCollider;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -39,14 +40,17 @@ impl PrefabInitializer for PveCorruptedVineSpiritPrefabInitializer {
             corrupted_parameters.float_value(ParameterKey::Radius),
             false,
         ));
-        game_object.add_component(MeleeAttackMob::new(
+        let mob = MeleeAttackMob::new(
             game_object,
             corrupted_parameters.int_value(ParameterKey::Hp),
             corrupted_parameters.float_value(ParameterKey::Speed),
             TargetMask::Ground.bit(),
             corrupted_parameters.int_value(ParameterKey::Damage),
             corrupted_parameters.float_value(ParameterKey::AttackInterval),
-        ));
+        );
+        mob.as_behavior_mob()
+            .set_attack_range(corrupted_parameters.float_value(ParameterKey::AttackRange));
+        game_object.add_component(mob);
         game_object.set_element(ElementType::Nature);
         game_object.add_component(CommonEffectReceiver::new(game_object));
     }

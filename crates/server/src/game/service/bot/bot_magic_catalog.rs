@@ -34,7 +34,7 @@ impl ParsedBotMagic {
         let summoning = magic.as_object_summoning().map(|summoning| SummonedBodies {
             prefab: summoning.summoned_prefab(),
             quantity: summoning.summoned_quantity(parameters),
-            airborne: summoning.summons_airborne(),
+            airborne: summoning.summons_airborne(parameters),
         });
         Self {
             id: magic.id,

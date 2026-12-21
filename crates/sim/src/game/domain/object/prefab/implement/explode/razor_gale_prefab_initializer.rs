@@ -26,6 +26,11 @@ impl PrefabInitializer for RazorGalePrefabInitializer {
             game_object,
             radius,
             parameters.int_value(ParameterKey::Damage),
+            context.get_parameters().get_value_or_default(
+                GameObjectKey::RazorGale,
+                ParameterKey::AttackInterval,
+                1.0,
+            ),
             parameters.float_value(ParameterKey::Duration),
             0.0,
             true,
