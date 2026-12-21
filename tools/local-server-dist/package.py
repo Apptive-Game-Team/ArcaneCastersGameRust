@@ -20,6 +20,7 @@ working directory, where the Java bundle ran jre/bin/java -jar local-server.jar.
 import argparse
 import hashlib
 import pathlib
+import struct
 import sys
 import tomllib
 import zipfile
@@ -43,6 +44,29 @@ def entry(name: str, mode: int) -> zipfile.ZipInfo:
     info.external_attr = (0o100000 | mode) << 16
     info.create_system = 3
     return info
+
+
+def has_arm64_signature(binary: bytes) -> bool:
+    # ARM64 Mach-O 실행 파일은 코드 서명이 있어야 Apple Silicon에서 시작할 수 있다.
+    if len(binary) < 32 or binary[:8] != bytes.fromhex("cffaedfe 0c000001"):
+        return False
+    kind, count, size = struct.unpack_from("<III", binary, 12)
+    end = 32 + size
+    if kind != 2 or end > len(binary):
+        return False
+    offset = 32
+    for _ in range(count):
+        if offset + 8 > end:
+            return False
+        command, length = struct.unpack_from("<II", binary, offset)
+        if length < 8 or offset + length > end:
+            return False
+        if command == 0x1D and length == 16:  # LC_CODE_SIGNATURE
+            start, length = struct.unpack_from("<II", binary, offset + 8)
+            return (start >= end and length >= 12 and start + length <= len(binary)
+                    and binary[start:start + 4] == bytes.fromhex("fade0cc0"))
+        offset += length
+    return False
 
 
 def main() -> int:
@@ -69,6 +93,9 @@ def main() -> int:
                 binary[offset:offset + 6] != b"PE\0\0" + expected.to_bytes(2, "little")):
             print(f"Unexpected PE architecture for {arguments.platform}", file=sys.stderr)
             return 1
+    if arguments.platform == "macos-arm64" and not has_arm64_signature(binary):
+        print("Expected an ARM64 Mach-O executable with a signature", file=sys.stderr)
+        return 1
     version = workspace_version()
     arguments.out.mkdir(parents=True, exist_ok=True)
     (arguments.out / "VERSION").write_text(version + "\n", encoding="utf-8")
