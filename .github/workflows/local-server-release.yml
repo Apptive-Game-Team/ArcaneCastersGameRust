@@ -9,6 +9,7 @@ name: Local server release
 # person's gh login, as the deploy skill does, does.
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [dev]
     paths:
@@ -22,82 +23,42 @@ permissions:
   contents: read
 
 jobs:
-  resolve:
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.source.outputs.tag }}
-    steps:
-      # 워크플로 PR에서는 최신 정식 릴리스의 소스로 패키징만 검증한다.
-      - name: Resolve the released tag
-        id: source
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          fi
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
   bundle:
-    needs: resolve
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           # 22.04 rather than latest: the binary links the glibc of the build host, and an older
           # one runs on more players' distributions.
           - platform: linux-x64
-            runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: ac-game
           - platform: macos-arm64
-            runner: macos-latest
             target: aarch64-apple-darwin
             executable: ac-game
           - platform: windows-x64
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-gnullvm
             executable: ac-game.exe
           - platform: windows-arm64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
+            target: aarch64-pc-windows-gnullvm
             executable: ac-game.exe
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
 
     steps:
-      - name: Checkout the released tag
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.resolve.outputs.tag }}
           persist-credentials: false
-
-      # 새 플랫폼을 추가한 PR은 기존 태그의 서버를 새 패키징 코드로 검증한다.
-      - name: Checkout proposed packaging tools
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v4
-        with:
-          path: proposed
-          sparse-checkout: tools/local-server-dist
-          persist-credentials: false
-
-      - name: Use proposed packaging tools
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: cp proposed/tools/local-server-dist/{package,smoke}.py tools/local-server-dist/
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Check the tag matches the workspace version
+        if: github.event_name == 'release'
         shell: bash
         env:
-          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           version="$(python tools/local-server-dist/package.py --print-version)"
           if [ "$TAG" != "v$version" ]; then
@@ -113,9 +74,30 @@ jobs:
         with:
           key: local-server-${{ matrix.target }}
 
+      - name: Install Zig for Apple Silicon
+        if: matrix.platform == 'macos-arm64'
+        run: python -m pip install --only-binary=:all: cargo-zigbuild==0.25.1 ziglang==0.15.2
+
+      - name: Install LLVM-MinGW for Windows
+        if: startsWith(matrix.platform, 'windows-')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o toolchain.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+          echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  toolchain.tar.xz" | sha256sum -c -
+          mkdir mingw
+          tar -xJf toolchain.tar.xz --strip-components=1 -C mingw
+          echo "$RUNNER_TEMP/mingw/bin" >> "$GITHUB_PATH"
+          cc="${TARGET%%-*}-w64-mingw32-clang"
+          key="${TARGET//-/_}"
+          echo "CC_$key=$cc" >> "$GITHUB_ENV"
+          echo "AR_$key=llvm-ar" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${key^^}_LINKER=$cc" >> "$GITHUB_ENV"
+
       - name: Build ac-game
-        shell: bash
-        run: cargo build --release --locked -p ac-game-server --bin ac-game --target ${{ matrix.target }}
+        run: cargo ${{ matrix.platform == 'macos-arm64' && 'zigbuild' || 'build' }} --release --locked -p ac-game-server --bin ac-game --target ${{ matrix.target }}
 
       - name: Pack the bundle
         shell: bash
@@ -125,7 +107,15 @@ jobs:
             --binary target/${{ matrix.target }}/release/${{ matrix.executable }} \
             --out target/local-server
 
+      - name: Inspect Windows DLL dependencies
+        if: startsWith(matrix.platform, 'windows-')
+        shell: bash
+        run: |
+          llvm-readobj --coff-imports target/${{ matrix.target }}/release/ac-game.exe | grep 'Name:' | tee imports
+          if grep -Ei 'lib(unwind|gcc|winpthread|stdc|c\+\+)' imports; then exit 1; fi
+
       - name: Check the bundle starts
+        if: matrix.platform == 'linux-x64'
         shell: bash
         run: python tools/local-server-dist/smoke.py target/local-server/local-server-${{ matrix.platform }}.zip
 
@@ -136,6 +126,33 @@ jobs:
             target/local-server/local-server-${{ matrix.platform }}.zip
             target/local-server/local-server-${{ matrix.platform }}.zip.sha256
           if-no-files-found: error
+
+  native-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-latest
+          - platform: windows-x64
+            runner: windows-latest
+          - platform: windows-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-server-${{ matrix.platform }}
+      - run: python tools/local-server-dist/smoke.py local-server-${{ matrix.platform }}.zip
 
   upload:
     if: github.event_name == 'release'
