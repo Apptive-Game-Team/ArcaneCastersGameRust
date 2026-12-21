@@ -102,6 +102,8 @@ jobs:
         run: |
           args=(build)
           if [[ "${{ matrix.platform }}" == macos-arm64 ]]; then
+            # iana-time-zone과 whoami가 참조하는 macOS 시스템 함수만 링크용으로 선언한다.
+            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-L framework=$PWD/tools/local-server-dist/frameworks"
             args=(zigbuild --no-default-features)
           fi
           cargo "${args[@]}" --release --locked -p ac-game-server --bin ac-game --target ${{ matrix.target }}

@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono"] }
-chrono = { version = "0.4.41", default-features = false, features = ["now"] }
+chrono = { version = "0.4.41", default-features = false, features = ["clock"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
