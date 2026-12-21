@@ -32,6 +32,7 @@ pub fn install_recorder() -> anyhow::Result<PrometheusHandle> {
     let handle = PrometheusBuilder::new()
         .add_global_label("application", APPLICATION_NAME)
         .install_recorder()?;
+    #[cfg(feature = "process-metrics")]
     metrics_process::Collector::default().describe();
     metrics::describe_gauge!(
         "process_uptime_seconds",
@@ -45,6 +46,7 @@ pub fn install_recorder() -> anyhow::Result<PrometheusHandle> {
 pub struct ManagementState {
     prometheus: PrometheusHandle,
     health: Arc<dyn HealthHooks>,
+    #[cfg(feature = "process-metrics")]
     collector: Arc<metrics_process::Collector>,
     started_at: Instant,
 }
@@ -54,6 +56,7 @@ impl ManagementState {
         ManagementState {
             prometheus,
             health,
+            #[cfg(feature = "process-metrics")]
             collector: Arc::new(metrics_process::Collector::default()),
             started_at: Instant::now(),
         }
@@ -77,6 +80,7 @@ async fn health(State(state): State<ManagementState>) -> Response {
 }
 
 async fn prometheus(State(state): State<ManagementState>) -> Response {
+    #[cfg(feature = "process-metrics")]
     state.collector.collect();
     metrics::gauge!("process_uptime_seconds").set(state.started_at.elapsed().as_secs_f64());
     ([(CONTENT_TYPE, PROMETHEUS_TEXT)], state.prometheus.render()).into_response()

@@ -436,7 +436,9 @@ mod tests {
             .and_then(|listener| listener.local_addr())
             .expect("free port")
             .port();
-        let http = ReqwestLlmHttpClient::new(TIMEOUT, runtime.handle().clone()).expect("client");
+        // Windows에서 연결 거부를 돌려주기 전에 요청 제한 시간이 지나지 않도록 한다.
+        let http = ReqwestLlmHttpClient::new(Duration::from_secs(10), runtime.handle().clone())
+            .expect("client");
 
         let error = http
             .post(&format!("http://127.0.0.1:{port}/v1"), &[], "{}")
