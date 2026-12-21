@@ -38,7 +38,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mkdir bundles
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'local-server-*.zip*' --dir bundles
-          for platform in linux-x64 macos-arm64 windows-x64; do
+          for platform in linux-x64 macos-arm64 windows-x64 windows-arm64; do
             file="local-server-$platform.zip"
             checksum="$(tr -d '\r\n' < "bundles/$file.sha256")"
             [[ "$checksum" =~ ^[a-fA-F0-9]{64}$ ]]
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "public-bundles/$TAG"
-          for platform in linux-x64 macos-arm64 windows-x64; do
+          for platform in linux-x64 macos-arm64 windows-x64 windows-arm64; do
             cp "bundles/local-server-$platform.zip" "bundles/local-server-$platform.zip.sha256" "public-bundles/$TAG/"
           done
           cd public-bundles
@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           base="https://raw.githubusercontent.com/Apptive-Game-Team/ArcaneCastersPlay/local-server-bundles/$TAG"
-          for platform in linux-x64 macos-arm64 windows-x64; do
+          for platform in linux-x64 macos-arm64 windows-x64 windows-arm64; do
             file="local-server-$platform.zip"
             curl --fail --location --retry 5 --retry-all-errors --retry-delay 10 "$base/$file" --output "download-$file"
             checksum="$(tr -d '\r\n' < "bundles/$file.sha256")"

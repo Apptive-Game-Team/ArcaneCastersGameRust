@@ -11,7 +11,10 @@ name: Local server release
 on:
   pull_request:
     branches: [dev]
-    paths: [.github/workflows/local-server-release.yml]
+    paths:
+      - .github/workflows/local-server-release.yml
+      - .github/workflows/public-local-server-release.yml
+      - tools/local-server-dist/**
   release:
     types: [published]
 
@@ -59,6 +62,10 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             executable: ac-game.exe
+          - platform: windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            executable: ac-game.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
 
@@ -68,6 +75,20 @@ jobs:
         with:
           ref: refs/tags/${{ needs.resolve.outputs.tag }}
           persist-credentials: false
+
+      # 새 플랫폼을 추가한 PR은 기존 태그의 서버를 새 패키징 코드로 검증한다.
+      - name: Checkout proposed packaging tools
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          path: proposed
+          sparse-checkout: tools/local-server-dist
+          persist-credentials: false
+
+      - name: Use proposed packaging tools
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: cp proposed/tools/local-server-dist/{package,smoke}.py tools/local-server-dist/
 
       - uses: actions/setup-python@v5
         with:
@@ -135,6 +156,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           gh release upload "$TAG" \
+            bundles/local-server-windows-arm64.zip \
+            bundles/local-server-windows-arm64.zip.sha256 \
             bundles/local-server-windows-x64.zip \
             bundles/local-server-windows-x64.zip.sha256 \
             bundles/local-server-macos-arm64.zip \

@@ -24,7 +24,8 @@ import sys
 import tomllib
 import zipfile
 
-PLATFORMS = ("windows-x64", "macos-arm64", "linux-x64")
+WINDOWS_MACHINES = {"windows-x64": 0x8664, "windows-arm64": 0xAA64}
+PLATFORMS = (*WINDOWS_MACHINES, "macos-arm64", "linux-x64")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Fixed entry times, so the same binary always gives the same zip.
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -59,6 +60,15 @@ def main() -> int:
     if not arguments.binary.is_file():
         print(f"{arguments.binary} is not a file", file=sys.stderr)
         return 1
+    binary = arguments.binary.read_bytes()
+    if arguments.platform in WINDOWS_MACHINES:
+        # Windows ARM의 x64 에뮬레이션에서는 실행 검사만으로 잘못된 패키지를 구분할 수 없다.
+        offset = int.from_bytes(binary[60:64], "little")
+        expected = WINDOWS_MACHINES[arguments.platform]
+        if (binary[:2] != b"MZ" or offset < 64 or
+                binary[offset:offset + 6] != b"PE\0\0" + expected.to_bytes(2, "little")):
+            print(f"Unexpected PE architecture for {arguments.platform}", file=sys.stderr)
+            return 1
     version = workspace_version()
     arguments.out.mkdir(parents=True, exist_ok=True)
     (arguments.out / "VERSION").write_text(version + "\n", encoding="utf-8")
@@ -67,7 +77,7 @@ def main() -> int:
     archive = arguments.out / f"local-server-{arguments.platform}.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
         bundle.writestr(entry("local-server/VERSION", 0o644), version + "\n")
-        bundle.writestr(entry(f"local-server/{executable}", 0o755), arguments.binary.read_bytes())
+        bundle.writestr(entry(f"local-server/{executable}", 0o755), binary)
 
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     pathlib.Path(f"{archive}.sha256").write_text(digest + "\n", encoding="utf-8")
