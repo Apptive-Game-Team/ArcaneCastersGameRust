@@ -17,7 +17,9 @@ use tracing::error;
 
 use super::game_system::GameSystem;
 use crate::game::config::game_config;
+use crate::game::domain::map::terrain::Terrain;
 use crate::game::domain::object::component::damageable::Damageable;
+use crate::game::domain::object::component::mob::mob::{Mob, complete_death};
 use crate::game::domain::object::component::physic::collidable::Collidable;
 use crate::game::domain::object::component::physic::collider::ColliderRef;
 use crate::game::domain::object::component::physic::rigid_body::RigidBody;
@@ -259,12 +261,35 @@ impl PhysicSystem {
     }
 
     // apply rigidbody velocity and clear velocity
-    fn on_update_end(&mut self, game_objects: &[GameObjectRef]) {
+    fn on_update_end(&mut self, game_objects: &[GameObjectRef], terrain: &Terrain) {
+        let has_water = !terrain.is_empty();
         for game_object in game_objects {
             Self::handle_applying_rigid_body(game_object);
             Self::handle_applying_z_physics(game_object);
+            if has_water {
+                Self::handle_drowning(game_object, terrain);
+            }
         }
         self.collided_pairs.clear();
+    }
+
+    fn handle_drowning(game_object: &GameObject, terrain: &Terrain) {
+        let position = game_object.get_position();
+        if position.y > 0.0 || !terrain.is_water_at(position) || !Self::is_collidable(game_object) {
+            return;
+        }
+        if !game_object
+            .get_component::<RigidBody>()
+            .is_some_and(|body| body.get_mass() >= 0)
+        {
+            return;
+        }
+        if let Some(mob) = game_object.get_component::<dyn Mob>() {
+            // 익사는 피해 판정 없이 일반 사망 효과를 실행한다.
+            mob.mob_base().set_hp(0);
+            game_object.apply_update();
+            complete_death(mob.as_ref());
+        }
     }
 
     fn handle_applying_rigid_body(game_object: &GameObject) {
@@ -325,7 +350,10 @@ impl GameSystem for PhysicSystem {
         // deliberately re-read: collision handlers, and the out-of-bounds destroy inside
         // set_position, can remove objects mid-frame, so the velocity pass wants the fresher list
         // rather than the one the broad phase started from
-        self.on_update_end(&game_context.get_active_game_objects());
+        self.on_update_end(
+            &game_context.get_active_game_objects(),
+            game_context.get_terrain(),
+        );
     }
 }
 
