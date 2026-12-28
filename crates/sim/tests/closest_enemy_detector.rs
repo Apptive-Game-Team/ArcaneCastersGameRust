@@ -3,6 +3,7 @@
 //! Java mocks the `GameContext` and some of the objects; here they are real detached objects in a
 //! test context. A `DummyMob` stands in for Java's `TestMob` (a `Mob` with hp, so a `Damageable`).
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use ac_sim::game::config::game_config::AERIAL_MOB_INIT_HEIGHT;
@@ -11,7 +12,11 @@ use ac_sim::game::domain::object::component::effect::status_effect_key::StatusEf
 use ac_sim::game::domain::object::component::effect::statuseffect::frenzy_status_effect::FrenzyStatusEffect;
 use ac_sim::game::domain::object::component::mob::detector::closest_enemy_detector::ClosestEnemyDetector;
 use ac_sim::game::domain::object::component::mob::detector::detector::Detector;
+use ac_sim::game::domain::object::component::mob::detector::multi_enemy_detector::MultiEnemyDetector;
+use ac_sim::game::domain::object::component::mob::detector::priority_enemy_detector::PriorityEnemyDetector;
+use ac_sim::game::domain::object::component::mob::detector::target_category::TargetCategory;
 use ac_sim::game::domain::object::component::mob::detector::target_mask::TargetMask;
+use ac_sim::game::domain::object::component::mob::pve_shield_component::PveShieldComponent;
 use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use ac_sim::game::domain::object::prefab::prefab_type::PrefabType;
 use ac_sim::game::domain::object::{GameObject, GameObjectRef, Vector3};
@@ -170,4 +175,44 @@ fn keeps_ground_only_detectors_unchanged() {
         ClosestEnemyDetector::new(&context, TargetMask::Ground.bit()).detect(&self_object);
 
     assert!(same(detected, &ground));
+}
+
+#[test]
+fn enemy_detectors_skip_invincible_targets_until_immunity_ends() {
+    let context = GameContext::for_test();
+    let self_object = bare_self(&context, Master::LeftPlayer);
+    let invincible = enemy_at(&context, Master::RightPlayer, 1.0);
+    let vulnerable = enemy_at(&context, Master::RightPlayer, 2.0);
+    let shield_up = Rc::new(Cell::new(true));
+    let shield_state = shield_up.clone();
+    invincible.add_component_immediately(PveShieldComponent::new(
+        &invincible,
+        Rc::new(move || shield_state.get()),
+    ));
+    register(&context, &[&invincible, &vulnerable]);
+
+    let closest = ClosestEnemyDetector::new(&context, TargetMask::Ground.bit());
+    let multi = MultiEnemyDetector::new(&context, TargetMask::Ground.bit());
+    let priority = PriorityEnemyDetector::new(
+        &context,
+        TargetMask::Ground.bit(),
+        10.0,
+        vec![TargetCategory::Building],
+    );
+    for detector in [&closest as &dyn Detector, &multi, &priority] {
+        assert!(same(detector.detect(&self_object), &vulnerable));
+    }
+    let targets = multi.detect_in_range(&self_object, 2, 10.0);
+    assert_eq!(targets.len(), 1);
+    assert!(Rc::ptr_eq(&targets[0], &vulnerable));
+
+    vulnerable.destroy();
+    for detector in [&closest as &dyn Detector, &multi, &priority] {
+        assert!(detector.detect(&self_object).is_none());
+    }
+
+    shield_up.set(false);
+    for detector in [&closest as &dyn Detector, &multi, &priority] {
+        assert!(same(detector.detect(&self_object), &invincible));
+    }
 }

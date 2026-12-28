@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ac_sim::component_interfaces;
-use ac_sim::game::domain::attack_info::AttackInfo;
 use ac_sim::game::domain::object::component::component::{Component, ComponentBase};
 use ac_sim::game::domain::object::component::damage_immunity::DamageImmunity;
 use ac_sim::game::domain::object::game_object::GameObject;
@@ -27,9 +26,9 @@ impl PlaygroundImmunity {
 }
 
 impl DamageImmunity for PlaygroundImmunity {
-    // The object's current master is read on every hit, so a converted unit follows its new side.
-    fn is_immune_to(&self, attack_info: &AttackInfo) -> bool {
-        attack_info.get_damage() > 0 && self.state.is_immune(self.game_object().get_master())
+    // 소속이 바뀐 유닛은 바뀐 진영의 무적 상태를 따른다.
+    fn is_invincible(&self) -> bool {
+        self.state.is_immune(self.game_object().get_master())
     }
 }
 

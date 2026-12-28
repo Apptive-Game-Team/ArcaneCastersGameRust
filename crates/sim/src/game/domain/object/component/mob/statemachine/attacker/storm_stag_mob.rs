@@ -222,7 +222,7 @@ impl StormStagMob {
             return false;
         };
         candidate.get_status() != Status::Destroyed
-            && target_relation::can_attack(&self.game_object(), candidate)
+            && target_relation::can_target(&self.game_object(), candidate)
     }
 
     fn detect_threat(&self) -> Option<GameObjectRef> {

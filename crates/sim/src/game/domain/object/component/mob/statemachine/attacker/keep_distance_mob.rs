@@ -62,7 +62,7 @@ impl KeepDistanceMob {
             return false;
         };
         target.get_status() != Status::Destroyed
-            && target_relation::can_attack(&self.game_object(), target)
+            && target_relation::can_target(&self.game_object(), target)
     }
 
     fn move_toward_target(&self, target: &GameObject) {

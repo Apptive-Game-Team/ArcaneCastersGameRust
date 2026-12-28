@@ -9,6 +9,7 @@ use ac_sim::component_interfaces;
 use ac_sim::game::config::game_config;
 use ac_sim::game::domain::object::component::mob::detector::target_mask::TargetMask;
 use ac_sim::game::domain::object::component::mob::directive::movement_directive::MovementDirective;
+use ac_sim::game::domain::object::component::mob::pve_shield_component::PveShieldComponent;
 use ac_sim::game::domain::object::component::mob::simple::dummy_mob::DummyMob;
 use ac_sim::game::domain::object::component::mob::statemachine::attacker::behavior_mob::{
     Behavior, BehaviorMob,
@@ -149,6 +150,33 @@ mod attack_timing {
             .get_attack_interval()
             .borrow_mut()
             .add_percent(-0.5);
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 2);
+    }
+
+    #[test]
+    fn attack_stops_when_the_current_target_becomes_invincible() {
+        let fixture = Fixture::new();
+        let shield_up = Rc::new(Cell::new(false));
+        let shield_state = shield_up.clone();
+        fixture
+            .target
+            .add_component_immediately(PveShieldComponent::new(
+                &fixture.target,
+                Rc::new(move || shield_state.get()),
+            ));
+        fixture.tick(1);
+        assert_eq!(fixture.attacks.get(), 1);
+
+        shield_up.set(true);
+        fixture.tick(1);
+        assert!(fixture.mob.get_target().is_none());
+        fixture.tick(8);
+        assert_eq!(fixture.attacks.get(), 1);
+
+        shield_up.set(false);
+        fixture.mob.take_target(fixture.target.clone());
+        fixture.mob.set_attack();
         fixture.tick(1);
         assert_eq!(fixture.attacks.get(), 2);
     }

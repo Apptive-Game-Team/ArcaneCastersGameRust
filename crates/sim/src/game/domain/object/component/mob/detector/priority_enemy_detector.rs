@@ -38,7 +38,7 @@ impl PriorityEnemyDetector {
         if target.get_status() == Status::Destroyed {
             return false;
         }
-        if !target_relation::can_attack(self_object, target) {
+        if !target_relation::can_target(self_object, target) {
             return false;
         }
         if !target.has_component::<dyn Damageable>() {

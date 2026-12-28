@@ -250,17 +250,16 @@ impl Component for HealingTotem {
 }
 
 impl DamageImmunity for HealingTotem {
-    fn is_immune_to(&self, attack: &AttackInfo) -> bool {
+    fn is_invincible(&self) -> bool {
         let owner = self.game_object();
-        attack.get_damage() > 0
-            && owner
-                .get_component::<Item>()
-                .and_then(|item| item.get_parent())
-                .is_some_and(|carrier| {
-                    carrier.is_active()
-                        && !carrier.is_dying()
-                        && carrier.get_master() == owner.get_master()
-                })
+        owner
+            .get_component::<Item>()
+            .and_then(|item| item.get_parent())
+            .is_some_and(|carrier| {
+                carrier.is_active()
+                    && !carrier.is_dying()
+                    && carrier.get_master() == owner.get_master()
+            })
     }
 }
 
