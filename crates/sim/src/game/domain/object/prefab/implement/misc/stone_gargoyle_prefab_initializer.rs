@@ -32,7 +32,7 @@ impl PrefabInitializer for StoneGargoylePrefabInitializer {
         ));
         game_object.add_component_immediately(ZPhysics::with_hover_velocity(
             game_object,
-            AERIAL_MOB_INIT_HEIGHT,
+            p.spawn_height_or(AERIAL_MOB_INIT_HEIGHT),
             RETURN_VELOCITY,
         ));
         game_object.add_collider(CircleCollider::new(

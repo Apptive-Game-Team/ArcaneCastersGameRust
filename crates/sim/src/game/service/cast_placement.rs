@@ -29,7 +29,7 @@ pub fn is_blocked(game_context: &GameContext, magic: &BoundMagic, position: Vect
     let Some(summoning) = magic.as_object_summoning() else {
         return false;
     };
-    if summoning.summons_airborne() {
+    if summoning.summons_airborne(game_context.get_parameters()) {
         return false;
     }
 
@@ -162,7 +162,7 @@ pub(crate) mod test_support {
             PrefabType::GroundTower
         }
 
-        fn summons_airborne(&self) -> bool {
+        fn summons_airborne(&self, _: &crate::game::domain::parameters::Parameters) -> bool {
             self.airborne
         }
     }

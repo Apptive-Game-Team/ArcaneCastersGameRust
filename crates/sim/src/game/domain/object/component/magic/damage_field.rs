@@ -19,7 +19,8 @@ use crate::game::util::source_key::SourceKey;
 pub struct DamageField {
     base: ComponentBase,
     radius: f32,
-    damage_per_second: i32,
+    damage_per_hit: i32,
+    interval: f64,
     duration: f32,
     slow_percent: f32,
     friendly_fire: bool,
@@ -31,7 +32,8 @@ impl DamageField {
     pub fn new(
         object: &GameObject,
         radius: f32,
-        damage_per_second: i32,
+        damage_per_hit: i32,
+        interval: f64,
         duration: f32,
         slow_percent: f32,
         friendly_fire: bool,
@@ -39,7 +41,12 @@ impl DamageField {
         Rc::new(Self {
             base: ComponentBase::new(object),
             radius,
-            damage_per_second,
+            damage_per_hit,
+            interval: if interval.is_finite() && interval > 0.0 {
+                interval
+            } else {
+                1.0
+            },
             duration,
             slow_percent,
             friendly_fire,
@@ -121,10 +128,10 @@ impl Component for DamageField {
             let remainder = previous
                 .remove(&target.get_id())
                 .map_or(0.0, |(_, amount)| amount);
-            // 1초 단위로 타격한다. 작은 피해를 매 프레임 보내면 원소 상성의 정수 반올림이 누적된다.
-            let amount = remainder + self.damage_per_second as f64 * dt;
-            let tick_damage = self.damage_per_second.max(1);
-            let damage = ((amount + 0.00001) / tick_damage as f64).floor() as i32 * tick_damage;
+            // 대상별로 남은 시간을 보존해 긴 프레임에서도 타격을 빠뜨리지 않는다.
+            let elapsed = remainder + dt;
+            let hits = (elapsed / self.interval + 1e-7).floor();
+            let damage = self.damage_per_hit.saturating_mul(hits as i32);
             if self.slow_percent > 0.0 {
                 if let Some(speed) = target.get_component::<dyn SpeedHolder>() {
                     speed
@@ -135,7 +142,10 @@ impl Component for DamageField {
             }
             current.insert(
                 target.get_id(),
-                (Rc::downgrade(&target), (amount - damage as f64).max(0.0)),
+                (
+                    Rc::downgrade(&target),
+                    (elapsed - hits * self.interval).max(0.0),
+                ),
             );
             if damage > 0 {
                 target.set_status(Status::Damaged);
@@ -175,8 +185,13 @@ mod tests {
     use crate::game::dto::Master;
 
     #[test]
-    fn one_second_ticks_reach_exact_totals_and_stop_at_lifetime() {
-        for (dps, duration, total) in [(30, 5.0, 150), (35, 10.0, 350)] {
+    fn ticks_follow_the_interval_and_stop_at_lifetime() {
+        for (per_hit, interval, duration, total) in [
+            (30, 1.0, 5.0, 150),
+            (35, 1.0, 10.0, 350),
+            (30, 0.5, 5.0, 300),
+            (30, 1.5, 5.0, 90),
+        ] {
             let context = context();
             context.set_delta_time(0.05);
             let object = detached(
@@ -196,7 +211,7 @@ mod tests {
             let physics = Rc::new(FixedPhysics::default());
             physics.objects.borrow_mut().push(victim.clone());
             context.set_physics(physics);
-            let field = DamageField::new(&object, 2.0, dps, duration, 0.0, true);
+            let field = DamageField::new(&object, 2.0, per_hit, interval, duration, 0.0, true);
             for _ in 0..(duration * 20.0) as usize {
                 field.update();
             }
@@ -209,7 +224,7 @@ mod tests {
                     .sum::<i32>(),
                 total
             );
-            assert_eq!(damageable.hits.borrow().len(), duration as usize);
+            assert_eq!(damageable.hits.borrow().len(), (total / per_hit) as usize);
             assert!(object.is_destroyed());
         }
     }
@@ -235,7 +250,7 @@ mod tests {
         let physics = Rc::new(FixedPhysics::default());
         physics.objects.borrow_mut().push(victim.clone());
         context.set_physics(physics.clone());
-        let field = DamageField::new(&object, 2.0, 35, 10.0, 0.5, false);
+        let field = DamageField::new(&object, 2.0, 35, 1.0, 10.0, 0.5, false);
         mob.get_speed().borrow_mut().set_modifier_percent(-0.2);
         field.update();
         assert_eq!(mob.get_speed().borrow().total(), 4.0);
@@ -270,7 +285,9 @@ mod tests {
             let physics = Rc::new(FixedPhysics::default());
             physics.objects.borrow_mut().push(victim.clone());
             context.set_physics(physics);
-            object.add_component_immediately(DamageField::new(&object, 2.0, 35, 10.0, 0.5, false));
+            object.add_component_immediately(DamageField::new(
+                &object, 2.0, 35, 1.0, 10.0, 0.5, false,
+            ));
 
             object.update();
             assert_eq!(mob.get_speed().borrow().total(), 3.0);

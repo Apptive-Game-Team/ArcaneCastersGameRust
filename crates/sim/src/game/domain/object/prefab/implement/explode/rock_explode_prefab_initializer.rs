@@ -15,6 +15,20 @@ impl RockExplodePrefabInitializer {
         Self(AbstractExplodePrefabInitializer::new(ElementType::Rock))
     }
 
+    pub(crate) fn initialize_small_blast(game_object: &GameObjectRef) {
+        let context = game_object.get_game_context();
+        let parameters = context.get_parameters();
+        let radius = parameters
+            .object(GameObjectKey::RockExplode)
+            .float_value(ParameterKey::Radius);
+        let damage = parameters
+            .object(GameObjectKey::RockBlast)
+            .int_value(ParameterKey::Damage);
+        Self::new()
+            .0
+            .initialize_with_radius_and_damage(game_object, radius, damage);
+    }
+
     pub(crate) fn initialize_medium_blast(game_object: &GameObjectRef) {
         let context = game_object.get_game_context();
         let parameters = context.get_parameters();
@@ -26,9 +40,9 @@ impl RockExplodePrefabInitializer {
             base_radius,
         );
         let damage = parameters.get_value_or_default(
-            GameObjectKey::RockExplode,
+            GameObjectKey::RockBlast,
             "medium_blast_damage",
-            parameters.get_value(GameObjectKey::RockExplode, ParameterKey::Damage),
+            parameters.get_value(GameObjectKey::RockBlast, ParameterKey::Damage),
         );
         Self::new()
             .0

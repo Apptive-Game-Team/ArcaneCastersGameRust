@@ -22,11 +22,10 @@ impl PrefabInitializer for FireworkShellPrefabInitializer {
         let parameters = context
             .get_parameters()
             .object(GameObjectKey::FireworkShell);
-        // firework_shell.radius doubles as both the collider size and the OnStartAttacker blast
-        // range below. It must stay equal to firework_tower.attack_range (checked by the
-        // database migration) or the client indicator will advertise a blast area that does not
-        // match this explosion.
-        let radius = parameters.float_value(ParameterKey::Radius);
+        let radius = context
+            .get_parameters()
+            .object(GameObjectKey::FireworkTower)
+            .float_value(ParameterKey::AttackRange);
         game_object.add_collider(CircleCollider::new(game_object, radius, true));
         game_object.set_element(ElementType::Fire);
         game_object.add_component(TimedSelfDestroyer::new(
@@ -66,7 +65,7 @@ mod tests {
     #[test]
     fn wires_radius_duration_and_element_from_parameters() {
         let context = context_with_parameters(&[
-            ("firework_shell", "radius", 2.5),
+            ("firework_tower", "attack_range", 2.5),
             ("firework_shell", "damage", 40.0),
             ("firework_shell", "duration", 1.5),
         ]);
@@ -94,7 +93,7 @@ mod tests {
     #[test]
     fn on_start_attacker_uses_the_same_radius_as_the_collider_to_damage_enemies_in_range() {
         let context = context_with_parameters(&[
-            ("firework_shell", "radius", 2.0),
+            ("firework_tower", "attack_range", 2.0),
             ("firework_shell", "damage", 40.0),
             ("firework_shell", "duration", 1.5),
         ]);

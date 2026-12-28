@@ -58,14 +58,24 @@ impl AbstractSpawnMagic {
             .int_value_or_default(ParameterKey::Quantity, DEFAULT_QUANTITY)
     }
 
+    fn height(&self, parameters: &Parameters) -> f32 {
+        if self.spawn_height == 0.0 {
+            return 0.0;
+        }
+        parameters
+            .object(self.game_object_key)
+            .spawn_height_or(self.spawn_height)
+    }
+
     fn spawn_position(
         &self,
         game_context: &GameContext,
         position: Vector3,
         quantity: i32,
+        height: f32,
     ) -> Vector3 {
         if quantity == 1 {
-            return Vector3::new(position.get_x(), self.spawn_height, position.get_z());
+            return Vector3::new(position.get_x(), height, position.get_z());
         }
 
         let random_x = game_context
@@ -76,7 +86,7 @@ impl AbstractSpawnMagic {
             .next_float_range(-SPAWN_RANGE, SPAWN_RANGE);
         Vector3::new(
             position.get_x() + random_x,
-            self.spawn_height,
+            height,
             position.get_z() + random_z,
         )
     }
@@ -89,10 +99,11 @@ fn identity_master(master: Master) -> Master {
 impl Magic for AbstractSpawnMagic {
     fn run(&self, game_context: &GameContext, master: Master, position: Vector3) {
         let quantity = self.quantity(game_context.get_parameters());
+        let height = self.height(game_context.get_parameters());
         let current_master = self.get_master(master);
 
         for _ in 0..quantity {
-            let spawn_position = self.spawn_position(game_context, position, quantity);
+            let spawn_position = self.spawn_position(game_context, position, quantity, height);
             GameObject::new(
                 current_master,
                 self.prefab_type,
@@ -120,8 +131,8 @@ impl ObjectSummoningMagic for AbstractSpawnMagic {
         self.quantity(parameters)
     }
 
-    fn summons_airborne(&self) -> bool {
-        self.spawn_height >= AERIAL_STANDARD_HEIGHT
+    fn summons_airborne(&self, parameters: &Parameters) -> bool {
+        self.height(parameters) >= AERIAL_STANDARD_HEIGHT
     }
 }
 
@@ -135,7 +146,11 @@ mod tests {
 
     #[test]
     fn one_body_lands_on_the_aim_at_the_spawn_height() {
-        let context = GameContext::for_test();
+        let source = MapParameterSource::new().with("aqua_archer", "spawn_height", 4.5);
+        let context = GameContext::for_test_with(
+            Parameters::new(Arc::new(source)),
+            Arc::new(PrefabProvider::standard()),
+        );
         let magic = AbstractSpawnMagic::with_spawn_height(
             PrefabType::AquaArcher,
             GameObjectKey::AquaArcher,
@@ -148,8 +163,8 @@ mod tests {
             .get_game_session_data()
             .game_objects_to_add_snapshot();
         assert_eq!(spawned.len(), 1);
-        assert_eq!(spawned[0].get_position(), Vector3::new(4.0, 3.0, 5.0));
-        assert!(magic.summons_airborne());
+        assert_eq!(spawned[0].get_position(), Vector3::new(4.0, 4.5, 5.0));
+        assert!(magic.summons_airborne(context.get_parameters()));
         assert_eq!(magic.summoned_quantity(context.get_parameters()), 1);
     }
 
@@ -174,6 +189,6 @@ mod tests {
             assert_eq!(position.y, 0.0);
         }
         assert_eq!(magic.summoned_quantity(context.get_parameters()), 3);
-        assert!(!magic.summons_airborne());
+        assert!(!magic.summons_airborne(context.get_parameters()));
     }
 }

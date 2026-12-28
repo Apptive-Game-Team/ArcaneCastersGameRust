@@ -121,6 +121,60 @@ fn current_snapshot_changes_damage_and_swarm_quantity() {
 }
 
 #[test]
+fn preview_reads_combat_values_from_the_owning_object() {
+    let recorder = recorder();
+    let magics = magics();
+    let mut inputs = inputs();
+    for (name, key, value, obsolete) in [
+        (
+            "ember_spirit_swarm",
+            "ember_spirit.hp",
+            27.0,
+            "fire_slime.hp",
+        ),
+        (
+            "magma_spirit",
+            "magma_spirit.damage",
+            123.0,
+            "magma_fist.damage",
+        ),
+        (
+            "firework_tower",
+            "firework_tower.attack_range",
+            1.8,
+            "firework_shell.radius",
+        ),
+        (
+            "rock_blast",
+            "rock_blast.damage",
+            160.0,
+            "rock_explode.damage",
+        ),
+        (
+            "rock_blast",
+            "rock_blast.medium_blast_damage",
+            375.0,
+            "rock_explode.medium_blast_damage",
+        ),
+    ] {
+        inputs.insert(key.into(), value);
+        let clip = recorder.record(name, &inputs, &magics).unwrap();
+        assert!(
+            clip.scenarios
+                .iter()
+                .any(|s| s.parameters.get(key) == Some(&value)),
+            "{key}"
+        );
+        assert!(
+            clip.scenarios
+                .iter()
+                .all(|s| !s.parameters.contains_key(obsolete)),
+            "{obsolete}"
+        );
+    }
+}
+
+#[test]
 fn all_production_magic_scenarios_run() {
     let recorder = recorder();
     let inputs = inputs();

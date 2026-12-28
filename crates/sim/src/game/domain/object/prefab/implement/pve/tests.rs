@@ -670,6 +670,7 @@ mod simple_pve_boss {
 /// `PveCorruptedSpiritPrefabInitializerTest` (the bean names are in the registration test above).
 mod corrupted_spirits {
     use super::*;
+    use crate::game::domain::object::component::mob::statemachine::attacker::behavior_mob::AsBehaviorMob;
     use crate::game::domain::object::component::mob::statemachine::attacker::self_destruct_mob::SelfDestructMob;
     use crate::game::domain::object::component::physic::z_physics::ZPhysics;
 
@@ -700,24 +701,38 @@ mod corrupted_spirits {
         built.game_object.flush_components();
 
         let go = &built.game_object;
-        assert!(go.get_component::<MeleeAttackMob>().is_some());
+        assert_eq!(
+            go.get_component::<MeleeAttackMob>()
+                .unwrap()
+                .as_behavior_mob()
+                .get_attack_range(),
+            1.5
+        );
         assert!(!go.get_component::<ZPhysics>().unwrap().is_aerial());
         assert!(go.get_element().native_has(ElementType::Nature));
     }
 
     #[test]
     fn corrupted_wind_spirit_is_an_aerial_self_destruct_mob() {
+        let mut values = rows();
+        values.push(("pve_corrupted_wind_spirit", "spawn_height", 4.5));
         let built = initialize(
             &PveCorruptedWindSpiritPrefabInitializer,
             Master::RightPlayer,
             Vector3::new(14.0, 0.0, 5.0),
-            &rows(),
+            &values,
         );
         built.game_object.flush_components();
 
         let go = &built.game_object;
         assert!(go.get_component::<SelfDestructMob>().is_some());
-        assert!(go.get_component::<ZPhysics>().unwrap().is_aerial());
+        let physics = go.get_component::<ZPhysics>().unwrap();
+        assert!(physics.is_aerial());
+        go.get_game_context().set_delta_time(1.0);
+        for _ in 0..10 {
+            physics.apply_hover();
+        }
+        assert_eq!(go.get_position().y, 4.5);
         assert!(go.get_element().native_has(ElementType::Wind));
     }
 }

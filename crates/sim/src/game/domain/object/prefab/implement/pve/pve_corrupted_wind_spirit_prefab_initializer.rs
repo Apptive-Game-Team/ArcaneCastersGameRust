@@ -35,7 +35,10 @@ impl PrefabInitializer for PveCorruptedWindSpiritPrefabInitializer {
             game_object,
             corrupted_parameters.int_value(ParameterKey::Mass),
         ));
-        game_object.add_component(ZPhysics::with_hover(game_object, AERIAL_MOB_INIT_HEIGHT));
+        game_object.add_component(ZPhysics::with_hover(
+            game_object,
+            corrupted_parameters.spawn_height_or(AERIAL_MOB_INIT_HEIGHT),
+        ));
         game_object.add_collider(CircleCollider::new(
             game_object,
             corrupted_parameters.float_value(ParameterKey::Radius),

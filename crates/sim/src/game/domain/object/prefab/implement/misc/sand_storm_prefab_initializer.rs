@@ -32,6 +32,7 @@ impl PrefabInitializer for SandStormPrefabInitializer {
             context
                 .get_parameters()
                 .get_value_or_default(GameObjectKey::SandStorm, "damage", 35.0) as i32,
+            1.0,
             p.float_value(ParameterKey::Duration),
             context.get_parameters().get_value_or_default(
                 GameObjectKey::SandStorm,

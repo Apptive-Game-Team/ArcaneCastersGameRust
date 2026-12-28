@@ -36,7 +36,10 @@ impl PrefabInitializer for MagmaFistPrefabInitializer {
         game_object.add_component(OnStartAttacker::new(
             game_object,
             parameters.float_value(ParameterKey::Radius),
-            parameters.int_value(ParameterKey::Damage),
+            context
+                .get_parameters()
+                .object(GameObjectKey::MagmaSpirit)
+                .int_value(ParameterKey::Damage),
         ));
     }
 }

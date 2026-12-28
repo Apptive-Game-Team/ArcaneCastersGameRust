@@ -471,6 +471,7 @@ impl State for CowardMoveState {
             return;
         };
 
+        game_object.face_x(velocity.x);
         rigid_body.add_velocity(velocity);
     }
 }
@@ -578,6 +579,7 @@ impl State for PanicState {
                 .flee_direction
                 .get()
                 .multiply(mob.speed_total() * coward.panic_speed_multiplier);
+            game_object.face_x(velocity.x);
             rigid_body.add_velocity(velocity);
         } else {
             warn!(
