@@ -159,10 +159,12 @@ mod attack_timing {
         let fixture = Fixture::new();
         let shield_up = Rc::new(Cell::new(false));
         let shield_state = shield_up.clone();
-        fixture.target.add_component_immediately(PveShieldComponent::new(
-            &fixture.target,
-            Rc::new(move || shield_state.get()),
-        ));
+        fixture
+            .target
+            .add_component_immediately(PveShieldComponent::new(
+                &fixture.target,
+                Rc::new(move || shield_state.get()),
+            ));
         fixture.tick(1);
         assert_eq!(fixture.attacks.get(), 1);
 
