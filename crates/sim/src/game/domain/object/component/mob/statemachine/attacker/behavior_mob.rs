@@ -436,7 +436,7 @@ impl BehaviorMob {
             return false;
         };
         target.get_status() != Status::Destroyed
-            && target_relation::can_attack(&self.game_object(), target)
+            && target_relation::can_target(&self.game_object(), target)
             && (TargetMask::of(target) & self.target_mask) != 0
     }
 

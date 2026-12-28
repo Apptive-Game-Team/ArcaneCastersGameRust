@@ -9,7 +9,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::component_interfaces;
-use crate::game::domain::attack_info::AttackInfo;
 use crate::game::domain::object::component::component::{Component, ComponentBase};
 use crate::game::domain::object::component::damage_immunity::DamageImmunity;
 use crate::game::domain::object::game_object::GameObject;
@@ -51,8 +50,8 @@ impl PveShieldComponent {
 }
 
 impl DamageImmunity for PveShieldComponent {
-    fn is_immune_to(&self, attack_info: &AttackInfo) -> bool {
-        attack_info.get_damage() > 0 && self.is_shield_up()
+    fn is_invincible(&self) -> bool {
+        self.is_shield_up()
     }
 }
 

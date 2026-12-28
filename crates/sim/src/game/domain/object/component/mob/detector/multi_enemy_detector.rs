@@ -54,7 +54,7 @@ impl MultiEnemyDetector {
             if target.get_status() == Status::Destroyed {
                 continue;
             }
-            if !target_relation::can_attack(self_object, &target) {
+            if !target_relation::can_target(self_object, &target) {
                 continue;
             }
             if !target.has_component::<dyn Damageable>() {

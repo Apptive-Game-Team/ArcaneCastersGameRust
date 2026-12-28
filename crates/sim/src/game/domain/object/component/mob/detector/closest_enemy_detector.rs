@@ -37,7 +37,7 @@ impl Detector for ClosestEnemyDetector {
             if !target.is_active() {
                 continue;
             }
-            if !target_relation::can_attack(self_object, &target)
+            if !target_relation::can_target(self_object, &target)
                 || !target.has_component::<dyn Damageable>()
             {
                 continue;
