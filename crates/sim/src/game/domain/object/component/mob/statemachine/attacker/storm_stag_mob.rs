@@ -499,6 +499,7 @@ fn follow_path(
     if let Some(waypoint) = waypoint {
         let offset = waypoint.subtract(position);
         let step_speed = speed.min(position.distance(waypoint) as f32 / delta);
+        body.game_object().face_x(offset.x);
         body.add_velocity(offset.normalize().multiply(step_speed));
     }
 }

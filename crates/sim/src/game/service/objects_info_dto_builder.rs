@@ -157,6 +157,7 @@ impl ObjectsInfoDtoBuilder {
                 let mut updated_object_dto = frame.updated_object_dtos[index].clone();
                 drop(frame);
                 updated_object_dto.position = game_object.get_position();
+                updated_object_dto.facing_x = game_object.facing_x();
                 updated_object_dto.status = game_object.get_status();
                 updated_object_dto.effects = game_object.get_effects();
                 updated_object_dto.master = game_object.get_master();

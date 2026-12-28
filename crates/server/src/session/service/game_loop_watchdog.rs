@@ -110,5 +110,9 @@ impl GameLoopWatchdog {
 /// comfortable rate of the frame before it started struggling.
 fn frame_rate(handle: &GameLoopHandle, stall_millis: i64) -> Option<f64> {
     let frame_seconds = f64::from(handle.get_delta_time()).max(stall_millis as f64 / 1000.0);
-    (frame_seconds > 0.0).then(|| 1.0 / frame_seconds)
+    if frame_seconds > 0.0 {
+        Some(1.0 / frame_seconds)
+    } else {
+        None
+    }
 }
