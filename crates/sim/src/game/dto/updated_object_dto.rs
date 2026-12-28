@@ -12,6 +12,8 @@ pub struct UpdatedObjectDto {
     pub id: i32,
     #[serde(rename = "carrierId", default, skip_serializing_if = "Option::is_none")]
     pub carrier_id: Option<i32>,
+    #[serde(rename = "facingX", default, skip_serializing_if = "Option::is_none")]
+    pub facing_x: Option<i8>,
     pub status: Status,
     pub effects: Vec<Effect>,
     pub master: Master,
@@ -24,6 +26,7 @@ impl UpdatedObjectDto {
     pub fn from_game_object(game_object: &GameObject) -> Self {
         let mut dto = Self {
             id: game_object.get_id(),
+            facing_x: game_object.facing_x(),
             carrier_id: crate::game::domain::object::component::item::Item::carrier_id(game_object),
             status: game_object.get_status(),
             effects: Vec::new(),

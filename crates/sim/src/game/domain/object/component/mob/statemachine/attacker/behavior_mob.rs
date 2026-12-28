@@ -310,6 +310,8 @@ impl BehaviorMob {
 
     // 쿨다운 중에는 현재 공격 상태를 유지하도록 true를 반환한다.
     pub fn try_attack_target(&self, target: &GameObjectRef) -> bool {
+        let actor = self.game_object();
+        actor.face_x(target.get_position().x - actor.get_position().x);
         let attack_interval = self.attack_interval.borrow().total();
         if !self.attack_ready.get() && self.attack_timer.get() < attack_interval {
             return true;
@@ -601,6 +603,7 @@ impl BehaviorMob {
             );
             return false;
         };
+        game_object.face_x(velocity.x);
         rigid_body.add_velocity(velocity);
         true
     }

@@ -86,6 +86,7 @@ impl KeepDistanceMob {
         if normalized.distance(Vector3::ZERO) == 0.0 {
             return;
         }
+        self.game_object().face_x(normalized.x);
         rigid_body.add_velocity(normalized.multiply(self.mob.speed().borrow().total()));
     }
 }

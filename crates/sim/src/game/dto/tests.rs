@@ -46,6 +46,7 @@ fn updated() -> UpdatedObjectDto {
     UpdatedObjectDto {
         id: 4,
         carrier_id: None,
+        facing_x: None,
         status: Status::Move,
         effects: vec![Effect::Burn],
         master: Master::LeftPlayer,
@@ -161,6 +162,7 @@ fn sync() {
         frame: 10,
         objects: vec![SnapshotObjectDto {
             carrier_id: None,
+            facing_x: None,
             id: 1,
             prefab: "FireShot".into(),
             x: 1.0,

@@ -35,6 +35,7 @@ pub struct GameObject {
     effects: RefCell<Vec<Effect>>,
     element: RefCell<Element>,
     position: Cell<Vector3>,
+    facing_x: Cell<Option<i8>>,
 
     game_context: Weak<GameContext>,
     colliders: RefCell<Vec<ColliderRef>>,
@@ -125,6 +126,7 @@ impl GameObject {
             effects: RefCell::new(Vec::new()),
             element: RefCell::new(Element::new()),
             position: Cell::new(position),
+            facing_x: Cell::new(None),
             game_context: game_context.downgrade(),
             colliders: RefCell::new(Vec::new()),
             components: RefCell::new(Vec::new()),
@@ -172,6 +174,20 @@ impl GameObject {
 
     pub fn get_status(&self) -> Status {
         self.status.get()
+    }
+
+    pub fn facing_x(&self) -> Option<i8> {
+        self.facing_x.get()
+    }
+
+    pub fn face_x(&self, dx: f32) {
+        if dx.abs() < 0.001 {
+            return;
+        }
+        let facing = Some(if dx < 0.0 { -1 } else { 1 });
+        if self.facing_x.replace(facing) != facing {
+            self.apply_update();
+        }
     }
 
     pub fn get_position(&self) -> Vector3 {
@@ -670,6 +686,45 @@ mod tests {
             Vector3::new(5.0, 0.0, 5.0),
             context,
         )
+    }
+
+    #[test]
+    fn frame_merges_facing_and_omits_unknown_direction() {
+        use crate::game::service::objects_info_dto_builder::ObjectsInfoDtoBuilder;
+
+        let context = GameContext::for_test();
+        let unit = object(&context);
+        let builder = ObjectsInfoDtoBuilder::new();
+        builder.update_game_object(&unit);
+        let initial = serde_json::to_value(builder.get_objects_info_dto()).unwrap();
+        assert!(initial["update"][0].get("facingX").is_none());
+
+        unit.face_x(1.0);
+        builder.update_game_object(&unit);
+        unit.face_x(-1.0);
+        builder.update_game_object(&unit);
+        let frame = builder.get_objects_info_dto();
+        assert_eq!(frame.update.len(), 1);
+        assert_eq!(
+            serde_json::to_value(frame).unwrap()["update"][0]["facingX"],
+            -1
+        );
+    }
+
+    #[test]
+    fn facing_survives_displacement_and_vertical_movement() {
+        let context = GameContext::for_test();
+        let unit = object(&context);
+        assert_eq!(unit.facing_x(), None);
+        unit.face_x(-1.0);
+        unit.set_position(Vector3::new(6.0, 0.0, 5.0));
+        unit.face_x(0.0001);
+        assert_eq!(
+            crate::game::util::snapshot_mapper::to_dto(&unit).facing_x,
+            Some(-1)
+        );
+        unit.face_x(1.0);
+        assert_eq!(unit.facing_x(), Some(1));
     }
 
     #[test]
